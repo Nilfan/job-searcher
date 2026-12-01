@@ -1,0 +1,40 @@
+{
+  "name": "job-searcher",
+  "main": "out/main/index.js",
+  "scripts": {
+    "dev": "electron-vite dev --watch",
+    "build": "electron-vite build",
+    "start": "electron-vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run",
+    "smoke": "tsx scripts/smoke.ts",
+    "postinstall": "node node_modules/electron/install.js",
+    "search:preview": "tsx scripts/preview-search.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "dev:demo": "JOB_SEARCHER_FAKE_CODEX=1 electron-vite dev --watch"
+  },
+  "type": "module",
+  "private": true,
+  "dependencies": {
+    "@openai/codex-sdk": "0.172.0",
+    "unpdf": "2.2.3",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "@vitejs/plugin-react": "6.3.0",
+    "electron": "45.5.0",
+    "electron-vite": "6.0.0",
+    "prettier": "3.10.1",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "vitest": "4.1.12"
+  },
+  "version": "0.1.0"
+}

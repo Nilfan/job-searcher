@@ -1,0 +1,53 @@
+/**
+ * User-facing errors cross the IPC boundary as `E:<code>` or `E:<code>|<detail>`,
+ * so the renderer can show them in the selected language. Detail is raw text (e.g. Codex's own message).
+ */
+export const ERROR_CODES = [
+  'searchBusy',
+  'signInFirst',
+  'needResumeOrWishes',
+  'needCountry',
+  'schemaFailedTwice',
+  'cancelled',
+  'timeout',
+  'usageLimit',
+  'notLoggedIn',
+  'network',
+  'noAnswer',
+  'unknownCurrency',
+  'unknownStatus',
+  'badId',
+  'badDate',
+  'resumeType',
+  'resumeTooBig',
+  'resumeNoText',
+  'resumeEmpty',
+  'resumeTooLong',
+  'chatBusy',
+  'chatStopped',
+  'recentRun',
+  'promptExpired',
+  'noUrl',
+  'badSchedule',
+  'notFound'
+] as const
+
+export type ErrorCode = (typeof ERROR_CODES)[number]
+
+export function errorMessage(code: ErrorCode, detail?: string): string {
+  return detail ? `E:${code}|${detail}` : `E:${code}`
+}
+
+export function appError(code: ErrorCode, detail?: string): Error {
+  return new Error(errorMessage(code, detail))
+}
+
+export function parseErrorMessage(message: string): { code: ErrorCode; detail: string | null } | null {
+  const m = message.match(/E:([A-Za-z]+)(?:\|([\s\S]*))?/)
+  if (!m) return null
+  const code = ERROR_CODES.find((c) => c === m[1])
+  return code ? { code, detail: m[2] ?? null } : null
+}
+
+/** Progress steps of a search run, translated in the renderer. */
+export type ProgressKey = 'sent' | 'repair' | 'done' | 'webSearch' | 'opened' | 'fake'

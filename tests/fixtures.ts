@@ -1,0 +1,54 @@
+import type { JobFinding, SearchResult } from '../src/shared/search/result'
+
+export const NOW = '2026-12-01T09:00:00.000Z'
+const ev = { url: 'https://jobs.example.com/1', quote: 'We use React and TypeScript', checkedAt: NOW }
+
+/** DEMO data for tests only, not a real vacancy. */
+export function makeJob(overrides: Partial<JobFinding> = {}): JobFinding {
+  return {
+    company: 'Example GmbH (DEMO)',
+    companyWebsite: null,
+    companyAlreadyKnown: false,
+    title: 'Senior Frontend Engineer',
+    url: 'https://jobs.ashbyhq.com/example/123',
+    atsProvider: 'ashby',
+    atsJobId: '123',
+    locations: [{ text: 'Berlin', country: 'Germany', mode: 'hybrid' }],
+    liveness: { status: 'open_confirmed', reason: 'Listed on the Ashby board', evidence: [ev] },
+    countryFits: [
+      { country: 'Germany', status: 'eligible', reasons: ['Hybrid in Berlin'], evidence: [ev] },
+      { country: 'Armenia', status: 'unclear', reasons: ['Remote EMEA does not confirm Armenia'], evidence: [] }
+    ],
+    workAuthorization: { status: 'not_disclosed', evidence: [] },
+    salaries: [
+      {
+        min: 90000,
+        max: 110000,
+        currency: 'EUR',
+        period: 'year',
+        component: 'base',
+        country: 'Germany',
+        sourceKind: 'job_posting_range',
+        sourceUrl: 'https://jobs.ashbyhq.com/example/123',
+        quote: '€90,000 – €110,000',
+        checkedAt: NOW
+      }
+    ],
+    techStack: ['React', 'TypeScript', 'D3'],
+    frontendShare: { level: 'dominant', frameworks: ['React'], evidence: [ev] },
+    productFit: {
+      domain: 'observability',
+      userScenario: 'Trace waterfall: the user finds the slow span',
+      evidence: [ev]
+    },
+    experienceMatch: { matches: [{ requirement: 'React', candidateExperience: '7+ years' }], gaps: [] },
+    ukraineTies: { result: 'no_evidence_found', summary: 'Checked imprint and careers page', evidence: [] },
+    suggestedBucket: 'needs_answer',
+    summary: 'Strong frontend role; work authorization not disclosed.',
+    ...overrides
+  }
+}
+
+export function makeResult(jobs: JobFinding[] = [makeJob()]): SearchResult {
+  return { searchedAt: NOW, queries: ['senior frontend react berlin'], jobs, rejected: [], notes: '' }
+}

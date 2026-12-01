@@ -1,0 +1,275 @@
+/** Contract between the Electron main process and the renderer. No secrets cross this boundary. */
+
+import type { ErrorCode, ProgressKey } from './errors'
+import type { Preferences } from './search/request'
+import type { JobFinding, RejectedCandidate } from './search/result'
+
+export type AuthMode = 'chatgpt' | 'api_key' | 'unknown'
+
+/** Sign-in state of the app's own Codex home (separate from ~/.codex). */
+export type AuthStatus =
+  | { state: 'signed_out'; version: string }
+  | { state: 'logging_in' }
+  | { state: 'signed_in'; version: string }
+  /** Signed in, but not with ChatGPT (e.g. API key): the chat stays locked. */
+  | { state: 'rejected'; version: string; mode: AuthMode; detail: string }
+  | { state: 'error'; detail: string }
+
+export interface ModelInfo {
+  slug: string
+  displayName: string
+  description: string
+  defaultEffort: string | null
+  efforts: { effort: string; description: string }[]
+}
+
+/** null = let Codex use its default. */
+export interface ChatSettings {
+  model: string | null
+  reasoningEffort: string | null
+}
+
+export const LANGUAGES = ['en', 'ru'] as const
+export type Language = (typeof LANGUAGES)[number]
+
+/** One usage window of the ChatGPT plan (e.g. 5 hours, weekly). */
+export interface LimitWindow {
+  durationMins: number | null
+  /** 0–100; 100 = nothing left in this window. */
+  usedPercent: number
+  resetsAt: string | null
+}
+
+/** Plan usage as reported by Codex (`account/rateLimits/read`). */
+export interface UsageLimits {
+  windows: LimitWindow[]
+  /** false = Codex says ordinary use is blocked now; null = not reported. */
+  allowed: boolean | null
+  /** Set when a limit is reached (Codex's own code). */
+  reached: string | null
+  planType: string | null
+  checkedAt: string
+}
+
+export type LimitsState = { state: 'ok'; limits: UsageLimits } | { state: 'error'; message: string } | { state: 'none' }
+
+export interface ResumeInfo {
+  /** Uploaded file name; null when the text was typed in the app. */
+  fileName: string | null
+  uploadedAt: string | null
+  /** Set when the text was changed by hand after upload (or typed). */
+  editedAt: string | null
+  /** Full text used in the search prompt. */
+  text: string
+}
+
+export interface ProfileData {
+  resume: ResumeInfo | null
+  preferences: Preferences
+}
+
+/** The user's own progress with a job. null = not set. */
+export const JOB_STATUSES = ['applied', 'interview', 'rejected', 'not_suitable'] as const
+export type JobStatus = (typeof JOB_STATUSES)[number]
+
+export type JobDateField = 'appliedAt' | 'rejectedAt'
+
+export interface JobRow {
+  id: number
+  company: string
+  title: string
+  url: string
+  techStack: string[]
+  status: JobStatus | null
+  /** Day the user applied, YYYY-MM-DD. Set automatically on "applied", editable. */
+  appliedAt: string | null
+  /** Day of the rejection, YYYY-MM-DD (useful to re-apply later). Set automatically on "rejected", editable. */
+  rejectedAt: string | null
+  /** Added by the user from "Dropped jobs"; not verified by the model. */
+  addedManually: boolean
+  isDemo: boolean
+  firstSeenAt: string
+  lastSeenAt: string
+  finding: JobFinding
+}
+
+/** A job as seen in one run: new, or already stored before. */
+export interface RunJob extends JobRow {
+  change: 'new' | 'seen'
+}
+
+/** A job a search dropped, with the reason. Kept across runs; can be added to the jobs list by hand. */
+export interface DroppedJob {
+  id: number
+  company: string
+  title: string | null
+  url: string | null
+  reason: RejectedCandidate['reason']
+  details: string
+  summary: string
+  locations: string[]
+  techStack: string[]
+  firstSeenAt: string
+  lastSeenAt: string
+  timesSeen: number
+  /** Set when the user added it to the jobs list. */
+  restoredJobId: number | null
+  restoredAt: string | null
+}
+
+export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
+
+export type RunTrigger = 'manual' | 'schedule'
+
+/** Repeat rule of a scheduled search, like a calendar event's "Repeat". */
+export type ScheduleKind = 'dates' | 'weekly' | 'biweekly'
+
+export interface ScheduleInput {
+  kind: ScheduleKind
+  /** kind "dates": one or more days, YYYY-MM-DD. */
+  dates: string[]
+  /** kind "weekly" / "biweekly": ISO weekdays, 1 = Monday … 7 = Sunday. */
+  weekdays: number[]
+  /** Local time of day, HH:MM (system time zone). */
+  time: string
+  /** kind "biweekly": a day in the first active week, YYYY-MM-DD. */
+  anchorDate: string | null
+  enabled: boolean
+  /** Start even if a search ran in the last 2 hours (still never while one is running). */
+  runIfRecent: boolean
+}
+
+/** What happened when a schedule last came due. */
+export type ScheduleResult = 'started' | 'skipped_running' | ErrorCode
+
+export interface Schedule extends ScheduleInput {
+  id: number
+  createdAt: string
+  lastResult: ScheduleResult | null
+  lastResultAt: string | null
+  lastRunId: number | null
+  /** Next launch time (ISO), null if none (e.g. all dates are in the past or the plan is off). */
+  nextRunAt: string | null
+}
+
+export interface RunSummary {
+  id: number
+  status: RunStatus
+  trigger: RunTrigger
+  adapter: 'codex' | 'fake'
+  model: string | null
+  startedAt: string
+  finishedAt: string | null
+  error: string | null
+  notes: string | null
+  queries: string[]
+  /** The exact prompt sent to the model in this run. */
+  prompt: string | null
+  jobs: RunJob[]
+  rejected: RejectedCandidate[]
+}
+
+/** A prompt built for a manual search, shown to the user before it is sent. */
+export interface PromptPreview {
+  id: string
+  prompt: string
+  /** Size of the JSON schema for the answer, sent alongside the prompt. */
+  schemaChars: number
+  model: string | null
+  createdAt: string
+}
+
+export type ChatErrorKind = 'not_logged_in' | 'usage_limit' | 'network' | 'aborted' | 'busy' | 'unknown'
+
+/** Events streamed from main to renderer. */
+export type AppEvent =
+  | { type: 'text'; itemId: string; text: string }
+  | { type: 'web_search'; itemId: string; query: string }
+  | { type: 'done'; usage: { input: number; cachedInput: number; output: number; reasoning: number } | null }
+  | { type: 'error'; kind: ChatErrorKind; message: string }
+  | { type: 'login_url'; url: string }
+  | { type: 'search_progress'; key: ProgressKey; detail: string | null }
+  /** Sent to every window, for manual and scheduled runs alike. */
+  | { type: 'search_started'; trigger: RunTrigger }
+  | { type: 'search_finished'; run: RunSummary }
+  | { type: 'schedules_changed' }
+  | { type: 'limits_changed'; limits: LimitsState }
+  /** Jobs changed outside a search (e.g. a dropped job was added). */
+  | { type: 'jobs_changed' }
+
+export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
+
+export interface AppInfo {
+  /** True when the test adapter replaces Codex: results are demo data. */
+  demoMode: boolean
+}
+
+export interface AppApi {
+  app: {
+    info(): Promise<AppInfo>
+  }
+  auth: {
+    status(): Promise<AuthStatus>
+    /** Opens the ChatGPT sign-in page; resolves when the login process ends. */
+    login(): Promise<AuthStatus>
+    cancelLogin(): Promise<void>
+    logout(): Promise<AuthStatus>
+  }
+  models: {
+    list(): Promise<ModelInfo[]>
+  }
+  limits: {
+    /** Plan usage limits; `refresh` asks Codex again instead of returning the cached value. */
+    get(refresh?: boolean): Promise<LimitsState>
+  }
+  settings: {
+    get(): Promise<ChatSettings>
+    /** Saving new settings starts a new chat thread. */
+    set(settings: ChatSettings): Promise<ChatSettings>
+    getLanguage(): Promise<Language>
+    setLanguage(language: Language): Promise<Language>
+  }
+  profile: {
+    get(): Promise<ProfileData>
+    /** Opens a file dialog (PDF, TXT, MD); null when the user cancels. Throws if no text can be extracted. */
+    pickResume(): Promise<ProfileData | null>
+    removeResume(): Promise<ProfileData>
+    /** Saves the resume text as edited by the user (also works without an uploaded file). */
+    saveResumeText(text: string): Promise<ProfileData>
+    savePreferences(preferences: Preferences): Promise<ProfileData>
+  }
+  search: {
+    /** Builds the prompt for a manual search without sending it. Throws if the search cannot start. */
+    preview(): Promise<PromptPreview>
+    /** Sends exactly the previewed prompt; resolves when the run ends (completed, failed or cancelled). */
+    start(previewId: string): Promise<RunSummary>
+    cancel(): Promise<void>
+    isRunning(): Promise<boolean>
+    lastRun(): Promise<RunSummary | null>
+  }
+  dropped: {
+    list(): Promise<DroppedJob[]>
+    /** Adds the dropped job to "Found jobs" (marked as added manually). */
+    restore(id: number): Promise<DroppedJob[]>
+  }
+  schedules: {
+    list(): Promise<Schedule[]>
+    create(input: ScheduleInput): Promise<Schedule[]>
+    update(id: number, input: ScheduleInput): Promise<Schedule[]>
+    remove(id: number): Promise<Schedule[]>
+  }
+  jobs: {
+    list(): Promise<JobRow[]>
+    setStatus(id: number, status: JobStatus | null): Promise<JobRow[]>
+    /** date = YYYY-MM-DD or null to clear. */
+    setDate(id: number, field: JobDateField, date: string | null): Promise<JobRow[]>
+  }
+  chat: {
+    send(text: string): Promise<void>
+    abort(): Promise<void>
+    reset(): Promise<void>
+  }
+  /** Returns a subscription id; functions are not passed back across the context bridge. */
+  onEvent(listener: (event: AppEvent) => void): number
+  offEvent(id: number): void
+}

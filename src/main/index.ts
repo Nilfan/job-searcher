@@ -1,0 +1,352 @@
+import { copyFileSync, mkdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { Codex, type ModelReasoningEffort, type ThreadOptions } from '@openai/codex-sdk'
+import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
+import { appError, errorMessage, type ProgressKey } from '../shared/errors'
+import type { Preferences } from '../shared/search/request'
+import {
+  LANGUAGES,
+  type AppEvent,
+  type ChatSettings,
+  type JobDateField,
+  type JobStatus,
+  type LimitsState,
+  type Language,
+  type ScheduleInput,
+  type ModelInfo
+} from '../shared/types'
+import { CodexAuth } from './auth'
+import { CodexChat } from './codex-chat'
+import { codexEnv } from './codex-cli'
+import { AppDb } from './db'
+import { listModels } from './models'
+import { demoLimits, readRateLimits } from './rate-limits'
+import { readResume, RESUME_EXTENSIONS } from './resume'
+import { CodexResearchAdapter, FakeResearchAdapter } from './search/adapters'
+import { restoreDropped } from './search/dropped'
+import { SearchService } from './search/service'
+import { Scheduler } from './scheduler'
+import { AppTray } from './tray'
+import { SettingsStore } from './settings'
+
+const here = fileURLToPath(new URL('.', import.meta.url))
+
+let mainWindow: BrowserWindow | null = null
+let tray: AppTray | null = null
+/** True once the user really quits (menu bar "Quit" or Cmd+Q); until then closing the window only hides it. */
+let quitting = false
+
+/** Search and schedule events go to every window: a scheduled run has no "sender". */
+function broadcast(event: AppEvent): void {
+  for (const win of BrowserWindow.getAllWindows()) {
+    if (!win.webContents.isDestroyed()) win.webContents.send('app:event', event)
+  }
+  if (event.type === 'search_started' || event.type === 'search_finished' || event.type === 'schedules_changed')
+    tray?.refresh()
+}
+
+/** Shows the window, creating it if needed, and brings the Dock icon back. */
+function showWindow(): void {
+  if (!mainWindow || mainWindow.isDestroyed()) mainWindow = createWindow()
+  if (mainWindow.isMinimized()) mainWindow.restore()
+  void app.dock?.show()
+  mainWindow.show()
+  // The user asked for the window (menu bar, Dock, second launch): bring the app to the front.
+  app.focus({ steal: true })
+  mainWindow.focus()
+}
+
+/** Test adapter instead of Codex: no plan usage, demo data in a separate data folder. */
+const DEMO_MODE = process.env.JOB_SEARCHER_FAKE_CODEX === '1'
+// Demo mode gets its own data folder (database, settings, sign-in) and its own single-instance lock,
+// so it can run next to the real app without touching it.
+if (DEMO_MODE) app.setPath('userData', join(app.getPath('appData'), 'job-searcher-demo'))
+
+// One copy only: a second launch just shows the running one (two schedulers would search twice).
+const isFirstInstance = app.requestSingleInstanceLock()
+if (!isFirstInstance) app.quit()
+else app.on('second-instance', () => showWindow())
+
+function createWindow(): BrowserWindow {
+  const win = new BrowserWindow({
+    width: 1180,
+    height: 820,
+    title: DEMO_MODE ? 'Job Searcher — DEMO' : 'Job Searcher',
+    webPreferences: {
+      preload: join(here, '../preload/index.cjs'),
+      contextIsolation: true,
+      sandbox: true,
+      nodeIntegration: false
+    }
+  })
+  // Links (job posts, answers, sign-in page) open in the system browser, never inside the app.
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//.test(url)) void shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  // Closing the window keeps the app (and scheduled searches) running in the menu bar.
+  win.on('close', (event) => {
+    if (quitting) return
+    event.preventDefault()
+    win.hide()
+    app.dock?.hide()
+  })
+
+  const devUrl = process.env.ELECTRON_RENDERER_URL
+  if (!app.isPackaged && devUrl) void win.loadURL(devUrl)
+  else void win.loadFile(join(here, '../renderer/index.html'))
+  return win
+}
+
+function threadOptionsFrom(settings: ChatSettings): Partial<ThreadOptions> {
+  return {
+    model: settings.model ?? undefined,
+    modelReasoningEffort: (settings.reasoningEffort ?? undefined) as ModelReasoningEffort | undefined
+  }
+}
+
+app.whenReady().then(() => {
+  if (!isFirstInstance) return
+  const userData = app.getPath('userData')
+  // The app's own Codex home: a login in ~/.codex is NOT reused; the user signs in here explicitly.
+  const codexHome = join(userData, 'codex-home')
+  const workDir = join(userData, 'codex-work')
+  const dataDir = userData
+  const resumeDir = join(dataDir, 'resume')
+  for (const dir of [codexHome, workDir, dataDir, resumeDir]) mkdirSync(dir, { recursive: true, mode: 0o700 })
+
+  const db = new AppDb(join(dataDir, 'app.db'))
+  db.markInterruptedRuns()
+  const auth = new CodexAuth(codexHome)
+  const settings = new SettingsStore(join(userData, 'settings.json'))
+  const codex = new Codex({ env: codexEnv(codexHome) })
+  const baseThread: ThreadOptions = {
+    workingDirectory: workDir, // empty folder: Codex has no access to project files
+    skipGitRepoCheck: true,
+    sandboxMode: 'read-only',
+    approvalPolicy: 'never',
+    webSearchMode: 'live'
+  }
+  const chat = new CodexChat({ ...baseThread, ...threadOptionsFrom(settings.get()) }, codex)
+  const search = new SearchService({
+    db,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter(undefined, 1500)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    model: () => (DEMO_MODE ? null : settings.get().model),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onStarted: (_runId, trigger) => broadcast({ type: 'search_started', trigger }),
+    onFinished: (run) => {
+      broadcast({ type: 'search_finished', run })
+      if (!DEMO_MODE) void refreshLimits() // a search spends plan usage
+    }
+  })
+  const onProgress = (key: ProgressKey, detail?: string) =>
+    broadcast({ type: 'search_progress', key, detail: detail ?? null })
+  const scheduler = new Scheduler({
+    db,
+    search,
+    onProgress,
+    onChanged: () => broadcast({ type: 'schedules_changed' })
+  })
+  let models: ModelInfo[] = []
+
+  const emitTo = (sender: WebContents) => (event: AppEvent) => {
+    if (!sender.isDestroyed()) sender.send('app:event', event)
+  }
+
+  ipcMain.handle('app:info', () => ({ demoMode: DEMO_MODE }))
+
+  ipcMain.handle('auth:status', () => auth.status())
+  // Plan usage limits, read from Codex only when signed in; one request at a time.
+  let limits: LimitsState = { state: 'none' }
+  let limitsInFlight: Promise<LimitsState> | null = null
+  const refreshLimits = (): Promise<LimitsState> => {
+    limitsInFlight ??= (async () => {
+      if (DEMO_MODE) limits = { state: 'ok', limits: demoLimits() }
+      else if (!(await auth.canUse())) limits = { state: 'none' }
+      else {
+        try {
+          limits = { state: 'ok', limits: await readRateLimits(codexHome) }
+        } catch (e) {
+          limits = { state: 'error', message: e instanceof Error ? e.message : String(e) }
+        }
+      }
+      broadcast({ type: 'limits_changed', limits })
+      return limits
+    })().finally(() => {
+      limitsInFlight = null
+    })
+    return limitsInFlight
+  }
+  ipcMain.handle('limits:get', (_event, refresh: unknown) =>
+    refresh === true || limits.state === 'none' ? refreshLimits() : limits
+  )
+  const limitsTimer = setInterval(() => void refreshLimits(), 5 * 60_000)
+
+  ipcMain.handle('auth:login', async (event) => {
+    const status = await auth.login((url) => emitTo(event.sender)({ type: 'login_url', url }))
+    void refreshLimits()
+    return status
+  })
+  ipcMain.handle('auth:cancel', () => auth.cancelLogin())
+  ipcMain.handle('auth:logout', async () => {
+    chat.reset()
+    search.cancel()
+    const status = await auth.logout()
+    limits = { state: 'none' }
+    broadcast({ type: 'limits_changed', limits })
+    return status
+  })
+
+  ipcMain.handle('models:list', async () => {
+    if (!(await auth.canUse())) return []
+    models = await listModels(codexHome)
+    return models
+  })
+
+  ipcMain.handle('settings:get', () => settings.get())
+  ipcMain.handle('settings:set', (_event, next: ChatSettings) => {
+    const model = models.find((m) => m.slug === next?.model)
+    const effortOk = model?.efforts.some((e) => e.effort === next?.reasoningEffort) ?? false
+    const saved = settings.set({
+      model: model ? model.slug : null,
+      reasoningEffort: model && effortOk ? next.reasoningEffort : null
+    })
+    chat.configure(threadOptionsFrom(saved))
+    return saved
+  })
+
+  ipcMain.handle('settings:getLanguage', () => settings.getLanguage())
+  ipcMain.handle('settings:setLanguage', (_event, language: unknown) => {
+    const lang = LANGUAGES.find((l) => l === language)
+    if (!lang) throw new Error('Unknown language')
+    const saved = settings.setLanguage(lang as Language)
+    tray?.refresh()
+    return saved
+  })
+
+  ipcMain.handle('profile:get', () => db.getProfile())
+  ipcMain.handle('profile:pickResume', async (event) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    const ru = settings.getLanguage() === 'ru'
+    const options = {
+      title: ru ? 'Выберите резюме' : 'Choose your resume',
+      properties: ['openFile' as const],
+      filters: [{ name: ru ? 'Резюме (PDF, TXT, MD)' : 'Resume (PDF, TXT, MD)', extensions: RESUME_EXTENSIONS }]
+    }
+    const picked = win ? await dialog.showOpenDialog(win, options) : await dialog.showOpenDialog(options)
+    if (picked.canceled || !picked.filePaths[0]) return null
+    const path = picked.filePaths[0]
+    const resume = await readResume(path)
+    copyFileSync(path, join(resumeDir, resume.fileName))
+    db.setResume(resume.fileName, resume.text)
+    return db.getProfile()
+  })
+  ipcMain.handle('profile:saveResumeText', (_event, text: unknown) => {
+    db.saveResumeText(typeof text === 'string' ? text : '')
+    return db.getProfile()
+  })
+  ipcMain.handle('profile:removeResume', () => {
+    db.clearResume()
+    return db.getProfile()
+  })
+  ipcMain.handle('profile:savePreferences', (_event, preferences: Preferences) => {
+    db.savePreferences(preferences)
+    return db.getProfile()
+  })
+
+  ipcMain.handle('search:preview', () => search.preview())
+  // A manual search always sends a prompt the user has seen and confirmed.
+  ipcMain.handle('search:start', (_event, previewId: unknown) => {
+    if (typeof previewId !== 'string') throw appError('promptExpired')
+    return search.run(onProgress, 'manual', previewId)
+  })
+  ipcMain.handle('search:cancel', () => search.cancel())
+  ipcMain.handle('search:isRunning', () => search.running)
+  ipcMain.handle('search:lastRun', () => db.lastRun())
+  ipcMain.handle('dropped:list', () => db.listDropped())
+  ipcMain.handle('dropped:restore', (_event, id: unknown) => {
+    if (typeof id !== 'number') throw appError('badId')
+    restoreDropped(db, id, DEMO_MODE)
+    broadcast({ type: 'jobs_changed' })
+    return db.listDropped()
+  })
+
+  ipcMain.handle('schedules:list', () => scheduler.list())
+  const changedSchedules = <T>(result: T): T => {
+    broadcast({ type: 'schedules_changed' })
+    return result
+  }
+  ipcMain.handle('schedules:create', (_event, input: ScheduleInput) => changedSchedules(scheduler.create(input)))
+  ipcMain.handle('schedules:update', (_event, id: unknown, input: ScheduleInput) => {
+    if (typeof id !== 'number') throw appError('badId')
+    return changedSchedules(scheduler.update(id, input))
+  })
+  ipcMain.handle('schedules:remove', (_event, id: unknown) => {
+    if (typeof id !== 'number') throw appError('badId')
+    return changedSchedules(scheduler.remove(id))
+  })
+
+  ipcMain.handle('jobs:list', () => db.listJobs())
+  ipcMain.handle('jobs:setStatus', (_event, id: unknown, status: unknown) => {
+    if (typeof id !== 'number') throw appError('badId')
+    db.setJobStatus(id, (status ?? null) as JobStatus | null)
+    return db.listJobs()
+  })
+  ipcMain.handle('jobs:setDate', (_event, id: unknown, field: unknown, date: unknown) => {
+    if (typeof id !== 'number') throw appError('badId')
+    if (field !== 'appliedAt' && field !== 'rejectedAt') throw appError('badDate')
+    if (date !== null && typeof date !== 'string') throw appError('badDate')
+    db.setJobDate(id, field as JobDateField, date === '' ? null : (date as string | null))
+    return db.listJobs()
+  })
+
+  ipcMain.handle('chat:send', async (event, text: unknown) => {
+    if (typeof text !== 'string' || !text.trim()) return
+    const emit = emitTo(event.sender)
+    if (!(await auth.canUse())) {
+      emit({ type: 'error', kind: 'not_logged_in', message: errorMessage('signInFirst') })
+      return
+    }
+    return chat.send(text, emit)
+  })
+  ipcMain.handle('chat:abort', () => chat.abort())
+  ipcMain.handle('chat:reset', () => chat.reset())
+
+  mainWindow = createWindow()
+  tray = new AppTray(join(app.getAppPath(), 'resources', 'trayTemplate.png'), {
+    state: () => ({
+      running: search.running,
+      nextRunAt:
+        scheduler
+          .list()
+          .map((s) => s.nextRunAt)
+          .filter((x): x is string => x !== null)
+          .sort()[0] ?? null,
+      language: settings.getLanguage()
+    }),
+    open: showWindow,
+    quit: () => app.quit()
+  })
+  // Started after the window exists, so a catch-up run right after launch is visible.
+  scheduler.start()
+  app.on('activate', showWindow)
+  app.on('before-quit', () => {
+    quitting = true
+    clearInterval(limitsTimer)
+    tray?.destroy()
+    scheduler.stop()
+    chat.abort()
+    search.cancel()
+    auth.cancelLogin()
+    db.close()
+  })
+})
+
+app.on('window-all-closed', () => {
+  if (process.platform !== 'darwin') app.quit()
+})
