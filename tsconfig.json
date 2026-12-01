@@ -11,7 +11,11 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
-    "types": ["node", "vite/client"]
+    "types": ["node", "vite/client"],
+    "paths": {
+      "@/*": ["./src/renderer/src/*"],
+      "@contract/*": ["./src/shared/*"]
+    }
   },
-  "include": ["src", "tests", "scripts", "electron.vite.config.ts"]
+  "include": ["src", "tests", "scripts", "electron.vite.config.ts", "vitest.config.ts"]
 }

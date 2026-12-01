@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { DatabaseSync } from 'node:sqlite'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { errorMessage, parseErrorMessage } from '../src/shared/errors'
 import { AppDb, today } from '../src/main/db'
 import { SettingsStore } from '../src/main/settings'
-import { makeTranslate, translateError } from '../src/renderer/src/i18n'
+import { makeTranslate, translateError } from '../src/renderer/src/shared/i18n/translate'
 import { makeJob } from './fixtures'
 
 let dir: string
@@ -135,8 +135,23 @@ describe('settings language', () => {
     expect(JSON.parse(readFileSync(file, 'utf8'))).toEqual({
       model: 'gpt-6.2-sol',
       reasoningEffort: 'low',
-      language: 'ru'
+      language: 'ru',
+      theme: 'system'
     })
+  })
+})
+
+describe('settings theme', () => {
+  it('defaults to system, is saved, and falls back to system for an unknown value', () => {
+    const file = join(dir, 'settings.json')
+    const store = new SettingsStore(file)
+    expect(store.getTheme()).toBe('system')
+    store.setTheme('dark')
+    store.setLanguage('ru')
+    expect(new SettingsStore(file).getTheme()).toBe('dark')
+    writeFileSync(file, JSON.stringify({ language: 'ru', theme: 'sepia' }))
+    expect(store.getTheme()).toBe('system')
+    expect(store.getLanguage()).toBe('ru')
   })
 })
 

@@ -32,6 +32,10 @@ export interface ChatSettings {
 export const LANGUAGES = ['en', 'ru'] as const
 export type Language = (typeof LANGUAGES)[number]
 
+/** Window appearance; 'system' follows the macOS setting. */
+export const THEMES = ['system', 'light', 'dark'] as const
+export type Theme = (typeof THEMES)[number]
+
 /** One usage window of the ChatGPT plan (e.g. 5 hours, weekly). */
 export interface LimitWindow {
   durationMins: number | null
@@ -228,6 +232,9 @@ export interface AppApi {
     set(settings: ChatSettings): Promise<ChatSettings>
     getLanguage(): Promise<Language>
     setLanguage(language: Language): Promise<Language>
+    getTheme(): Promise<Theme>
+    /** Applies at once to the whole window, native controls included. */
+    setTheme(theme: Theme): Promise<Theme>
   }
   profile: {
     get(): Promise<ProfileData>

@@ -2,11 +2,12 @@ import { copyFileSync, mkdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { Codex, type ModelReasoningEffort, type ThreadOptions } from '@openai/codex-sdk'
-import { app, BrowserWindow, dialog, ipcMain, shell, type WebContents } from 'electron'
+import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
 import { appError, errorMessage, type ProgressKey } from '../shared/errors'
 import type { Preferences } from '../shared/search/request'
 import {
   LANGUAGES,
+  THEMES,
   type AppEvent,
   type ChatSettings,
   type JobDateField,
@@ -121,6 +122,8 @@ app.whenReady().then(() => {
   db.markInterruptedRuns()
   const auth = new CodexAuth(codexHome)
   const settings = new SettingsStore(join(userData, 'settings.json'))
+  // Before the window exists, so a saved theme shows from the first frame.
+  nativeTheme.themeSource = settings.getTheme()
   const codex = new Codex({ env: codexEnv(codexHome) })
   const baseThread: ThreadOptions = {
     workingDirectory: workDir, // empty folder: Codex has no access to project files
@@ -227,6 +230,15 @@ app.whenReady().then(() => {
     const saved = settings.setLanguage(lang as Language)
     tray?.refresh()
     return saved
+  })
+
+  ipcMain.handle('settings:getTheme', () => settings.getTheme())
+  ipcMain.handle('settings:setTheme', (_event, theme: unknown) => {
+    const valid = THEMES.find((t) => t === theme)
+    if (!valid) throw new Error('Unknown theme')
+    // The renderer's colors are system colors and `color-scheme`, so the whole window follows this.
+    nativeTheme.themeSource = valid
+    return settings.setTheme(valid)
   })
 
   ipcMain.handle('profile:get', () => db.getProfile())

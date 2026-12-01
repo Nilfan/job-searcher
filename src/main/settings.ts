@@ -1,11 +1,12 @@
 import { readFileSync, writeFileSync } from 'node:fs'
-import { LANGUAGES, type ChatSettings, type Language } from '../shared/types'
+import { LANGUAGES, THEMES, type ChatSettings, type Language, type Theme } from '../shared/types'
 
 interface StoredSettings extends ChatSettings {
   language: Language
+  theme: Theme
 }
 
-const DEFAULTS: StoredSettings = { model: null, reasoningEffort: null, language: 'en' }
+const DEFAULTS: StoredSettings = { model: null, reasoningEffort: null, language: 'en', theme: 'system' }
 
 /** Small JSON settings file in the app's data folder. Holds no credentials. */
 export class SettingsStore {
@@ -17,7 +18,8 @@ export class SettingsStore {
       return {
         model: typeof raw.model === 'string' ? raw.model : null,
         reasoningEffort: typeof raw.reasoningEffort === 'string' ? raw.reasoningEffort : null,
-        language: LANGUAGES.find((l) => l === raw.language) ?? DEFAULTS.language
+        language: LANGUAGES.find((l) => l === raw.language) ?? DEFAULTS.language,
+        theme: THEMES.find((t) => t === raw.theme) ?? DEFAULTS.theme
       }
     } catch {
       return { ...DEFAULTS }
@@ -49,5 +51,14 @@ export class SettingsStore {
   setLanguage(language: Language): Language {
     this.write({ ...this.read(), language })
     return language
+  }
+
+  getTheme(): Theme {
+    return this.read().theme
+  }
+
+  setTheme(theme: Theme): Theme {
+    this.write({ ...this.read(), theme })
+    return theme
   }
 }

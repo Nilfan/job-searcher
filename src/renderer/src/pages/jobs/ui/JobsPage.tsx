@@ -1,0 +1,56 @@
+import { useState } from 'react'
+import type { JobRow } from '@contract/types'
+import { useJobs } from '@/entities/job'
+import { translateError, useI18n } from '@/shared/i18n'
+import { JobsTable } from '@/widgets/jobs-table'
+
+type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
+
+export function JobsPage() {
+  const { t } = useI18n()
+  const { jobs, error: loadError } = useJobs()
+  const [filter, setFilter] = useState<Filter>('all')
+  /** Unsuitable jobs are hidden by default; this is separate from the status filter. */
+  const [showUnsuitable, setShowUnsuitable] = useState(false)
+  /** Error of the last status or date change made here. */
+  const [actionError, setActionError] = useState<unknown>(null)
+  const error = actionError ?? loadError
+
+  const unsuitable = jobs.filter((j) => j.status === 'not_suitable').length
+  const pool = showUnsuitable ? jobs : jobs.filter((j) => j.status !== 'not_suitable')
+  const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
+  const visible = pool.filter((j) => matches(j, filter))
+  const label = (f: Filter) => {
+    const n = pool.filter((j) => matches(j, f)).length
+    if (f === 'all') return t('jobs.filterAll', { n })
+    if (f === 'none') return t('jobs.filterNone', { n })
+    return `${t(`status.${f}`)} (${n})`
+  }
+
+  return (
+    <div className="section wide">
+      <h2>{t('jobs.title')}</h2>
+      <p className="muted">{t('jobs.intro')}</p>
+
+      <div className="toolbar">
+        <div className="tabs">
+          {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
+            <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
+              {label(f)}
+            </button>
+          ))}
+        </div>
+        <label className="checkbox">
+          <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
+          {t('jobs.showUnsuitable', { n: unsuitable })}
+        </label>
+      </div>
+
+      {error ? <div className="error-box">{translateError(t, error)}</div> : null}
+      {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
+      {jobs.length > 0 && pool.length === 0 && <p className="muted">{t('jobs.allHidden')}</p>}
+
+      {visible.length > 0 && <JobsTable jobs={visible} showDates onResult={setActionError} />}
+    </div>
+  )
+}

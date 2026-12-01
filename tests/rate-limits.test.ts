@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { parseRateLimits, readRateLimits } from '../src/main/rate-limits'
-import { windowLevel } from '../src/renderer/src/components/UsageLimitsPanel'
+import { windowLevel } from '../src/renderer/src/entities/usage-limits/model/levels'
 
 const NOW = new Date('2026-12-01T10:00:00Z')
 

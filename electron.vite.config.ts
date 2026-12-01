@@ -2,6 +2,12 @@ import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
 import react from '@vitejs/plugin-react'
 
+/** Same aliases as `paths` in tsconfig.json and in vitest.config.ts. */
+const rendererAliases = {
+  '@contract': resolve('src/shared'),
+  '@': resolve('src/renderer/src')
+}
+
 export default defineConfig({
   main: {
     build: {
@@ -19,6 +25,7 @@ export default defineConfig({
   },
   renderer: {
     root: 'src/renderer',
+    resolve: { alias: rendererAliases },
     build: {
       rollupOptions: { input: { index: resolve('src/renderer/index.html') } }
     },

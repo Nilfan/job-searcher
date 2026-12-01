@@ -27,7 +27,9 @@ const api: AppApi = {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (settings) => ipcRenderer.invoke('settings:set', settings),
     getLanguage: () => ipcRenderer.invoke('settings:getLanguage'),
-    setLanguage: (language) => ipcRenderer.invoke('settings:setLanguage', language)
+    setLanguage: (language) => ipcRenderer.invoke('settings:setLanguage', language),
+    getTheme: () => ipcRenderer.invoke('settings:getTheme'),
+    setTheme: (theme) => ipcRenderer.invoke('settings:setTheme', theme)
   },
   profile: {
     get: () => ipcRenderer.invoke('profile:get'),
