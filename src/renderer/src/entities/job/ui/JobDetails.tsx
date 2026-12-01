@@ -1,3 +1,4 @@
+import { countryCode, countryName } from '@contract/search/countries'
 import type { JobFinding } from '@contract/search/result'
 import { useI18n } from '@/shared/i18n'
 import { formatDateTime, formatMoney } from '@/shared/lib'
@@ -6,7 +7,7 @@ const COMPONENT_LABELS = { base: 'base', bonus: 'bonus', equity: 'equity', total
 
 /** Everything a search found out about one job, with sources. */
 export function JobDetails({ f }: { f: JobFinding }) {
-  const { t, locale } = useI18n()
+  const { t, locale, language } = useI18n()
   const source = (url: string) => (
     <a href={url} target="_blank" rel="noreferrer">
       {t('details.source')}
@@ -64,13 +65,18 @@ export function JobDetails({ f }: { f: JobFinding }) {
           </div>
         ))}
       </section>
-      <section>
-        <h4>{t('details.ukraine')}</h4>
-        <div>
-          {t(`ukraine.${f.ukraineTies.result}`)}
-          {f.ukraineTies.summary && ` — ${f.ukraineTies.summary}`}
-        </div>
-      </section>
+      {f.countryTies.length > 0 && (
+        <section>
+          <h4>{t('details.countryTies')}</h4>
+          {f.countryTies.map((tie, i) => (
+            <div key={i}>
+              <b>{countryName(countryCode(tie.country) ?? tie.country, language)}</b>: {t(`countryTie.${tie.result}`)}
+              {tie.links.length > 0 && ` (${tie.links.map((l) => t(`countryTie.link.${l}`)).join(', ')})`}
+              {tie.summary && ` — ${tie.summary}`}
+            </div>
+          ))}
+        </section>
+      )}
       <section>
         <h4>{t('details.liveness')}</h4>
         <div>

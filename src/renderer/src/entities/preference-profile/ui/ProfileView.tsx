@@ -1,100 +1,73 @@
-import { PROFILE_FORMAT } from '@contract/search/preference-constants'
-import type { CompanyInput, JobInput, PreferenceCards } from '@contract/search/preferences'
-import type { PreferenceProfile } from '@contract/types'
+import { MAX_PREFERENCES, PROFILE_FORMAT } from '@contract/search/preference-constants'
+import type { CompanyInput, JobInput, PreferenceCards, PreferenceItem } from '@contract/search/preferences'
+import type { PreferenceState } from '@contract/types'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { ChevronDownIcon } from '@/shared/ui'
 import { useState } from 'react'
-import { setPreferenceEnabled } from '../model/preferences'
+import {
+  deleteCustomPreference,
+  dismissPreference,
+  setCustomPreferenceEnabled,
+  setPreferenceEnabled,
+  updateCustomPreference
+} from '../model/preferences'
+import { CustomPreferenceForm } from './CustomPreferenceForm'
 import { LegacyProfileView } from './LegacyProfileView'
 
 type SourceRecord = CompanyInput | JobInput
 
 /**
- * A saved profile. Card format (Stage 3.5): one card per preference with its title and direction; the
- * conclusion, explanation, confidence and the rated records it rests on are in the card's details.
- * Older versions are shown in their own format.
+ * One profile as the user manages it (Stage 3.7): the latest build's summary, the entries — the user's own
+ * preferences and the generated cards they did not delete — with a Custom/Generated tag, an on/off checkbox and
+ * delete (own ones also edit), the N/MAX counter, and what the build could not tell. Generated cards keep the
+ * Stage 3.5 details: conclusion, explanation, confidence and the rated records they rest on. A version in the
+ * old section format is shown as it was, with the user's own entries after it.
  */
-export function ProfileView({ profile }: { profile: PreferenceProfile }) {
+export function ProfileView({ state }: { state: PreferenceState }) {
   const { t } = useI18n()
-  const [toggleError, setToggleError] = useState<string | null>(null)
-  const c = profile.content
-  if (c.format !== PROFILE_FORMAT) return <LegacyProfileView profile={profile} />
-  const answer = c.answer as PreferenceCards
-  const records = new Map(profile.records.map((r) => [r.id, r]))
-  const onlyName = profile.records.filter((r) => r.onlyName)
-  const off = new Set(profile.disabled)
+  const [error, setError] = useState<string | null>(null)
+  const { profile, items } = state
+  const c = profile?.content
+  const cards = c && c.format === PROFILE_FORMAT ? (c.answer as PreferenceCards) : null
+  const records = new Map((profile?.records ?? []).map((r) => [r.id, r]))
+  const onlyName = (profile?.records ?? []).filter((r) => r.onlyName)
 
-  async function toggle(index: number, enabled: boolean) {
-    setToggleError(null)
+  async function run(action: () => Promise<void>) {
+    setError(null)
     try {
-      await setPreferenceEnabled(profile.id, index, enabled)
+      await action()
     } catch (e) {
-      setToggleError(translateError(t, e))
+      setError(translateError(t, e))
     }
   }
 
   return (
     <div className="profile-view">
-      {c.preliminary && <div className="warn-box">{t('prefs.preliminary')}</div>}
-      <p>{answer.summary}</p>
+      {profile && c && !cards && <LegacyProfileView profile={profile} />}
+      {cards && c?.preliminary && <div className="warn-box">{t('prefs.preliminary')}</div>}
+      {cards && <p>{cards.summary}</p>}
+      {cards && cards.preferences.length === 0 && <div className="warn-box">{t('prefs.noCards')}</div>}
 
-      {answer.preferences.length === 0 ? (
-        <div className="warn-box">{t('prefs.noCards')}</div>
-      ) : (
-        <>
-          {toggleError && <div className="error-box">{toggleError}</div>}
-          <ul className="preference-cards">
-            {answer.preferences.map((p, n) => (
-              <li key={n} className={`preference-item ${p.direction}${off.has(n) ? ' off' : ''}`}>
-                <input
-                  type="checkbox"
-                  className="preference-toggle"
-                  checked={!off.has(n)}
-                  onChange={(e) => void toggle(n, e.target.checked)}
-                  aria-label={t('prefs.useInSearch', { title: p.title })}
-                  title={t(off.has(n) ? 'prefs.offHint' : 'prefs.onHint')}
-                />
-                <details>
-                  <summary>
-                    <span className={`badge ${p.direction === 'more' ? 'ok' : 'warn'}`}>
-                      {t(`prefs.direction.${p.direction}`)}
-                    </span>
-                    <b>{p.title}</b>
-                    {p.tentative && <span className="badge">{t('prefs.tentative')}</span>}
-                    <span className="preference-chevron" aria-hidden="true">
-                      <ChevronDownIcon />
-                    </span>
-                  </summary>
-                  <div className="preference-details">
-                    <p>{p.conclusion}</p>
-                    <p className="small">{p.explanation}</p>
-                    <p className="small muted">
-                      {t(`prefs.confidence.${p.confidence}`)} · {t(`prefs.aspect.${p.aspect}` as MessageKey)}
-                    </p>
-                    <SourceList title={t('prefs.basedOn')} ids={p.supportingIds} records={records} />
-                    {p.counterIds.length > 0 && (
-                      <SourceList title={t('prefs.counter')} ids={p.counterIds} records={records} />
-                    )}
-                    {p.caveats.length > 0 && (
-                      <div className="small">
-                        {t('prefs.caveats')}:
-                        <ul>
-                          {p.caveats.map((x, k) => (
-                            <li key={k}>{x}</li>
-                          ))}
-                        </ul>
-                      </div>
-                    )}
-                    {p.direction === 'less' && <p className="muted small">{t('prefs.lessIsNotBan')}</p>}
-                  </div>
-                </details>
-              </li>
-            ))}
-          </ul>
-        </>
+      <h4 className="preference-count">
+        {t('prefs.entries')}{' '}
+        <span className={`badge${items.length >= MAX_PREFERENCES ? ' warn' : ''}`}>
+          {items.length}/{MAX_PREFERENCES}
+        </span>
+      </h4>
+      {error && <div className="error-box">{error}</div>}
+      {items.length > 0 && (
+        <ul className="preference-cards">
+          {items.map((item) =>
+            item.origin === 'custom' ? (
+              <CustomItem key={`c${item.custom.id}`} item={item} run={run} />
+            ) : (
+              <GeneratedItem key={`g${item.index}`} item={item} records={records} run={run} />
+            )
+          )}
+        </ul>
       )}
 
-      {onlyName.length > 0 && (
+      {onlyName.length > 0 && c && (
         <div className="warn-box">
           {t(`prefs.onlyNameUsed.${c.kind}`, {
             n: onlyName.length,
@@ -103,17 +76,180 @@ export function ProfileView({ profile }: { profile: PreferenceProfile }) {
         </div>
       )}
 
-      {answer.gaps.length > 0 && (
+      {cards && cards.gaps.length > 0 && (
         <section>
           <h4>{t('prefs.unknown')}</h4>
           <ul className="small">
-            {answer.gaps.map((g, n) => (
+            {cards.gaps.map((g, n) => (
               <li key={n}>{g}</li>
             ))}
           </ul>
         </section>
       )}
     </div>
+  )
+}
+
+type Run = (action: () => Promise<void>) => Promise<void>
+
+/** On/off checkbox shared by both kinds of entries. Switched-off entries stay and still take a place. */
+function Toggle(props: { title: string; enabled: boolean; onChange: (enabled: boolean) => void }) {
+  const { t } = useI18n()
+  return (
+    <input
+      type="checkbox"
+      className="preference-toggle"
+      checked={props.enabled}
+      onChange={(e) => props.onChange(e.target.checked)}
+      aria-label={t('prefs.useInSearch', { title: props.title })}
+      title={t(props.enabled ? 'prefs.onHint' : 'prefs.offHint')}
+    />
+  )
+}
+
+/** Small oval tag: who made the entry. Separate from the checkbox and the direction. */
+function OriginTag({ origin }: { origin: PreferenceItem['origin'] }) {
+  const { t } = useI18n()
+  return (
+    <span className={`origin-tag ${origin}`} title={t(`prefs.origin.${origin}Hint`)}>
+      {t(`prefs.origin.${origin}`)}
+    </span>
+  )
+}
+
+/** Delete with a second click to confirm; deleting frees a place, switching off does not. */
+function DeleteButton(props: { title: string; hint: string; onDelete: () => Promise<void> }) {
+  const { t } = useI18n()
+  const [confirming, setConfirming] = useState(false)
+  if (!confirming)
+    return (
+      <button className="link small" title={props.hint} onClick={() => setConfirming(true)}>
+        {t('prefs.delete')}
+      </button>
+    )
+  return (
+    <span className="preference-confirm small">
+      <button
+        className="link small danger-text"
+        onClick={() => void props.onDelete()}
+        aria-label={`${t('prefs.deleteConfirm')}: ${props.title}`}
+        autoFocus
+      >
+        {t('prefs.deleteConfirm')}
+      </button>
+      <button className="link small" onClick={() => setConfirming(false)}>
+        {t('prefs.cancel')}
+      </button>
+    </span>
+  )
+}
+
+function CustomItem({ item, run }: { item: Extract<PreferenceItem, { origin: 'custom' }>; run: Run }) {
+  const { t } = useI18n()
+  const [editing, setEditing] = useState(false)
+  const p = item.custom
+  return (
+    <li className={`preference-item custom ${p.direction}${p.enabled ? '' : ' off'}`}>
+      <Toggle
+        title={p.text}
+        enabled={p.enabled}
+        onChange={(on) => void run(() => setCustomPreferenceEnabled(p.id, on))}
+      />
+      <div className="preference-body">
+        {editing ? (
+          <CustomPreferenceForm
+            initialText={p.text}
+            initialDirection={p.direction}
+            submitLabel={t('prefs.custom.save')}
+            onSubmit={async (text, direction) => {
+              await updateCustomPreference(p.id, text, direction)
+              setEditing(false)
+            }}
+            onCancel={() => setEditing(false)}
+          />
+        ) : (
+          <>
+            <div className="preference-head">
+              <span className={`badge ${p.direction === 'more' ? 'ok' : 'warn'}`}>
+                {t(`prefs.direction.${p.direction}`)}
+              </span>
+              <OriginTag origin="custom" />
+              <span className="preference-actions">
+                <button className="link small" onClick={() => setEditing(true)}>
+                  {t('prefs.edit')}
+                </button>
+                <DeleteButton
+                  title={p.text}
+                  hint={t('prefs.deleteHint')}
+                  onDelete={() => run(() => deleteCustomPreference(p.id))}
+                />
+              </span>
+            </div>
+            <p className="preference-text">{p.text}</p>
+            {p.direction === 'less' && <p className="muted small">{t('prefs.lessIsNotBan')}</p>}
+          </>
+        )}
+      </div>
+    </li>
+  )
+}
+
+function GeneratedItem(props: {
+  item: Extract<PreferenceItem, { origin: 'generated' }>
+  records: Map<number, SourceRecord>
+  run: Run
+}) {
+  const { t } = useI18n()
+  const { item, records, run } = props
+  const p = item.card
+  return (
+    <li className={`preference-item ${p.direction}${item.enabled ? '' : ' off'}`}>
+      <Toggle
+        title={p.title}
+        enabled={item.enabled}
+        onChange={(on) => void run(() => setPreferenceEnabled(item.profileId, item.index, on))}
+      />
+      <details>
+        <summary>
+          <span className={`badge ${p.direction === 'more' ? 'ok' : 'warn'}`}>
+            {t(`prefs.direction.${p.direction}`)}
+          </span>
+          <b>{p.title}</b>
+          {p.tentative && <span className="badge">{t('prefs.tentative')}</span>}
+          <OriginTag origin="generated" />
+          <span className="preference-chevron" aria-hidden="true">
+            <ChevronDownIcon />
+          </span>
+        </summary>
+        <div className="preference-details">
+          <p>{p.conclusion}</p>
+          <p className="small">{p.explanation}</p>
+          <p className="small muted">
+            {t(`prefs.confidence.${p.confidence}`)} · {t(`prefs.aspect.${p.aspect}` as MessageKey)}
+          </p>
+          <SourceList title={t('prefs.basedOn')} ids={p.supportingIds} records={records} />
+          {p.counterIds.length > 0 && <SourceList title={t('prefs.counter')} ids={p.counterIds} records={records} />}
+          {p.caveats.length > 0 && (
+            <div className="small">
+              {t('prefs.caveats')}:
+              <ul>
+                {p.caveats.map((x, k) => (
+                  <li key={k}>{x}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {p.direction === 'less' && <p className="muted small">{t('prefs.lessIsNotBan')}</p>}
+        </div>
+      </details>
+      <span className="preference-actions">
+        <DeleteButton
+          title={p.title}
+          hint={t('prefs.dismissHint')}
+          onDelete={() => run(() => dismissPreference(item.profileId, item.index))}
+        />
+      </span>
+    </li>
   )
 }
 

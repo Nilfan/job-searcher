@@ -35,11 +35,13 @@ export function demoPreferenceAnswer(prompt: string): string {
           }
         ]
       : []
+  // Stage 3.7: only the places the user's own preferences leave free.
+  const limit = Number(/Return from 1 to (\d+) preferences/.exec(prompt)?.[1] ?? 10)
   return JSON.stringify({
     summary: records.length
       ? `DEMO profile from ${records.length} described record(s). Codex was not called.`
       : 'DEMO: no record has facts or a note, so there is nothing to conclude. Codex was not called.',
-    preferences: [...card('more', high, low), ...card('less', low, high)],
+    preferences: [...card('more', high, low), ...card('less', low, high)].slice(0, limit),
     gaps: ['DEMO']
   })
 }

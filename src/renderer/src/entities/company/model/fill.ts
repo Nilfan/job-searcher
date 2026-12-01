@@ -2,7 +2,15 @@ import type { FillPlan, FillRunState } from '@contract/search/company-info-const
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
 
-const IDLE: FillRunState = { running: false, model: null, effort: null, startedAt: null, finishedAt: null, items: [] }
+const IDLE: FillRunState = {
+  running: false,
+  updateExisting: false,
+  model: null,
+  effort: null,
+  startedAt: null,
+  finishedAt: null,
+  items: []
+}
 
 const store = createStore<FillRunState>(IDLE, (s) => {
   void window.api.companyInfo.state().then((state) => s.set(state))
@@ -16,13 +24,18 @@ export function useCompanyFill(): FillRunState {
   return useStore(store)
 }
 
-export function planCompanyFill(ids: number[]): Promise<FillPlan> {
-  return window.api.companyInfo.plan(ids)
+export function planCompanyFill(ids: number[], updateExisting: boolean): Promise<FillPlan> {
+  return window.api.companyInfo.plan(ids, updateExisting)
 }
 
 /** Starts the fill; resolves when every company is done. Progress arrives as `company_info_state` events. */
-export async function startCompanyFill(ids: number[], model: string | null, effort: string | null): Promise<void> {
-  store.set(await window.api.companyInfo.fill(ids, model, effort))
+export async function startCompanyFill(
+  ids: number[],
+  model: string | null,
+  effort: string | null,
+  updateExisting: boolean
+): Promise<void> {
+  store.set(await window.api.companyInfo.fill(ids, model, effort, updateExisting))
 }
 
 export function cancelCompanyFill(): Promise<void> {

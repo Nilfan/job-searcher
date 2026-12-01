@@ -1,3 +1,4 @@
+import { countryName } from '../../shared/search/countries'
 import type { SearchRequest } from '../../shared/search/request'
 
 function resumeSource(r: NonNullable<SearchRequest['resume']>): string {
@@ -17,11 +18,16 @@ function hardRuleLines(hard: SearchRequest['criteria']['hard']): string[] {
   if (hard.excludedSeniority.length) lines.push(`- Excluded seniority levels: ${list(hard.excludedSeniority)}.`)
   if (hard.excludedRoleTypes.length) lines.push(`- Excluded role types: ${list(hard.excludedRoleTypes)}.`)
   if (hard.excludedDomains.length) lines.push(`- Excluded product domains: ${list(hard.excludedDomains)}.`)
-  if (hard.excludeUkraineLinkedCompanies)
+  if (hard.excludedCompanyCountries.length)
     lines.push(
-      '- Exclude companies with a confirmed Ukrainian origin, office or engineering center (reason "ukraine_ties").'
+      `- Exclude companies with a CONFIRMED origin, office or engineering center in any of these countries: ${countryList(hard.excludedCompanyCountries)}. One confirmed link of one kind is enough. Use reason "company_country" and name the country and the kind of link in "details". A suspicion, an unavailable source or missing information is not a confirmation: such a company is not excluded by this rule.`
     )
   return lines
+}
+
+/** "Ukraine (UA), Poland (PL)": English names with the codes the answer must use. */
+function countryList(codes: string[]): string {
+  return codes.map((c) => `${countryName(c, 'en')} (${c})`).join(', ')
 }
 
 /** Soft preferences: ranking only. */
@@ -77,8 +83,14 @@ ${softLines(criteria.soft).join('\n')}
 `
 }
 
-/** How one role is checked at its source: shared by the search and by verifying one job. */
-export function verificationSteps(now: string): string {
+/**
+ * How one role is checked at its source: shared by the search and by verifying one job. `countries` = the
+ * exclusion countries of the hard rules (Stage 3.8), checked at company level only when there are any.
+ */
+export function verificationSteps(now: string, countries: string[]): string {
+  const ties = countries.length
+    ? `7. Company links to the excluded countries (company level, public corporate sources only: official site, imprint, about/careers/office pages, official filings, reputable press about the company). Fill "countryTies" with exactly one entry per country, in this order: ${countryList(countries)}. "country" is the code. "confirmed" only when a source states the company's origin (founded or headquartered there), an office, or an engineering center in that country; list the confirmed kinds in "links" and give the evidence. Otherwise "no_evidence_found" (you checked and found nothing) or "unverified" (sources unavailable or unclear), with empty "links". Never infer a link from employees' nationality or names, the website's language, or the product being sold or available in the country. Do not research individual employees.`
+    : '7. "countryTies" is an empty list: no country rule is set.'
   return `1. Open the official employer or ATS URL (Ashby, Greenhouse, Lever, SmartRecruiters, Workday, Personio, company careers page). Aggregators are for discovery only.
 2. Read responsibilities and requirements; judge the real frontend share. List the role's tech stack in "techStack".
 3. Check the location of this specific role.
@@ -89,7 +101,7 @@ export function verificationSteps(now: string): string {
    - auto-generated aggregator estimates are not evidence; do not include them.
 5. Work authorization: "sponsors_visa" only if the post or official page says the company sponsors or hires candidates who need a permit; "requires_existing_right_to_work" if it demands it; otherwise "not_disclosed". No relocation package is NOT a refusal to sponsor. The candidate paying for relocation does NOT satisfy a right-to-work requirement.
 6. Liveness: "open_confirmed" only with positive evidence (listed on the employer ATS today, an apply form that accepts applications). A 403, timeout, empty or JavaScript-only page is "unconfirmed", never "closed". "closed" needs positive evidence (e.g. "no longer accepting applications", removed from a working ATS board).
-7. Ukraine ties (company level, public corporate sources only): "confirmed" for a confirmed Ukrainian origin, office or engineering center; otherwise "no_evidence_found" or "unverified". Never infer from people's names and do not research individual employees.
+${ties}
 8. Every claim needs evidence: URL, a short verbatim quote, and checkedAt = ${now}.
 9. If a search snippet contradicts the page itself, trust the page.
 
@@ -118,7 +130,7 @@ ${data(request.seenJobs)}
 Do not report these again, even under a different URL or ATS ID. A very similar re-post goes to "rejected" with reason "already_seen" and the new URL in details.
 
 # Verification, for every reported role
-${verificationSteps(params.now)}# Output
+${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}# Output
 - Report at most ${params.maxJobs} roles. Zero to three strong roles are better than many weak ones; never pad the list.
 - List at most ${params.maxRejected} notable rejected candidates. For each: "summary" = one sentence about the role (what the team builds), its locations and tech stack if known, the official URL when you have it, and in "details" one short sentence naming the concrete reason (e.g. "Requires existing right to work in Germany").
 - experienceMatch.gaps must name concrete missing requirements.

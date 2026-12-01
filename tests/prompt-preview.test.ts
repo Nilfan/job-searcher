@@ -50,6 +50,14 @@ describe('prompt preview before a manual search', () => {
     await expect(search.run(() => {}, 'manual', 'made-up')).rejects.toThrow(/E:promptExpired/)
   })
 
+  it('is out of date after the preferences the search would use change (Stage 3.7)', async () => {
+    const stale = await search.preview()
+    db.addCustomPreference('company', 'Developer tools', 'more')
+    await expect(search.run(() => {}, 'manual', stale.id)).rejects.toThrow(/E:promptExpired/)
+    const fresh = await search.preview()
+    await search.run(() => {}, 'manual', fresh.id)
+  })
+
   it('is out of date after another run or after 30 minutes', async () => {
     const stale = await search.preview()
     await search.run(() => {}) // e.g. a scheduled run in between: seen jobs changed

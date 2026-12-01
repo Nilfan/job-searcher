@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
-import { JobFinding, RejectedCandidate } from '../../shared/search/result'
+import { RejectedCandidate, StoredJobFinding, upgradeRejectedReason } from '../../shared/search/result'
 import { briefFromFinding } from '../search/brief'
 import { DEFAULT_CRITERIA } from '../search/defaults'
 import { droppedKey, normalizeCompany } from './normalize'
@@ -359,7 +359,9 @@ const json = <T>(value: unknown, fallback: T): T => {
 
 /** Reads a stored rejected candidate; older runs lack summary/locations/techStack. */
 export function readRejected(x: unknown): RejectedCandidate[] {
-  const parsed = RejectedCandidate.safeParse({ summary: '', locations: [], techStack: [], ...(x as object) })
+  const raw = { summary: '', locations: [], techStack: [], ...(x as object) } as Record<string, unknown>
+  if (typeof raw.reason === 'string') raw.reason = upgradeRejectedReason(raw.reason)
+  const parsed = RejectedCandidate.safeParse(raw)
   return parsed.success ? [parsed.data] : []
 }
 
@@ -413,7 +415,7 @@ function linkJobsV8(db: DatabaseSync, now: string): void {
     const companyId = found
       ? Number(found.id)
       : Number(insertCompany.run(name.trim(), normalized, r.is_demo === 1 ? 1 : 0, now, now).lastInsertRowid)
-    const parsed = JobFinding.safeParse(json<unknown>(r.finding_json, null))
+    const parsed = StoredJobFinding.safeParse(json<unknown>(r.finding_json, null))
     if (!parsed.success) {
       db.prepare(`UPDATE jobs SET company_id = ? WHERE id = ?`).run(companyId, Number(r.id))
       continue

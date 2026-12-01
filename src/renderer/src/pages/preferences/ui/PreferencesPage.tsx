@@ -1,11 +1,15 @@
 import type { PreferenceState } from '@contract/types'
 import { ProfileInfo, ProfileView, usePreferences } from '@/entities/preference-profile'
+import { AddPreference } from '@/features/add-preference'
 import { BuildPreferences } from '@/features/build-preferences'
 import { ClearPreferences } from '@/features/clear-preferences'
 import { translateError, useI18n } from '@/shared/i18n'
 import { PageTitle } from '@/shared/ui'
 
-/** Company and job preference profiles: state, build on request, and the latest version. */
+/**
+ * Company and job preference profiles: state, build on request, the latest version, and the user's own
+ * preferences (Stage 3.7) next to the generated ones.
+ */
 export function PreferencesPage() {
   const { t } = useI18n()
   const { states, error } = usePreferences()
@@ -44,7 +48,8 @@ export function PreferencesPage() {
               </>
             }
           />
-          {s.profile && <ProfileView profile={s.profile} />}
+          <ProfileView state={s} />
+          <AddPreference state={s} />
         </div>
       ))}
     </div>

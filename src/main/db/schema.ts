@@ -35,6 +35,7 @@ import {
   type ValiditySource
 } from '../../shared/search/records'
 import { JOB_STATUSES, type JobStatus, type RunStatus, type ScheduleKind } from '../../shared/types'
+import { PREFERENCE_DIRECTIONS, type PreferenceDirection } from '../../shared/search/preference-constants'
 
 /**
  * The database schema, as Drizzle tables. It describes exactly what the frozen migrations v1–v8 (legacy.ts)
@@ -283,9 +284,54 @@ export const feedbackRevisions = sqliteTable(
   'feedback_revisions',
   {
     kind: text('kind').$type<ProfileKind>().primaryKey(),
-    revision: integer('revision').notNull().default(0)
+    revision: integer('revision').notNull().default(0),
+    /**
+     * Stage 3.7: revision of the effective preference set of this kind (cards on/off/deleted, the user's own
+     * preferences, a new build or a clean-up). A search prompt prepared at another revision is outdated.
+     */
+    setRevision: integer('set_revision').notNull().default(0)
   },
   () => [check('feedback_revisions_kind_check', oneOf('kind', PROFILE_KINDS))]
+)
+
+/** Stage 3.7: preferences the user wrote; kept apart from model output, never rewritten by a build. */
+export const customPreferences = sqliteTable(
+  'custom_preferences',
+  {
+    id: integer('id').primaryKey(),
+    kind: text('kind').$type<ProfileKind>().notNull(),
+    text: text('text').notNull(),
+    direction: text('direction').$type<PreferenceDirection>().notNull(),
+    enabled: integer('enabled', { mode: 'boolean' }).notNull().default(true),
+    createdAt: text('created_at').notNull(),
+    updatedAt: text('updated_at').notNull()
+  },
+  (t) => [
+    index('custom_preferences_kind').on(t.kind),
+    check('custom_preferences_kind_check', oneOf('kind', PROFILE_KINDS)),
+    check('custom_preferences_direction_check', oneOf('direction', PREFERENCE_DIRECTIONS)),
+    check('custom_preferences_enabled_check', oneOf('enabled', [0, 1]))
+  ]
+)
+
+/**
+ * Stage 3.7: generated cards the user deleted, by title key. Hidden in the version they came from and dropped
+ * from later builds, so a rebuild never brings the same conclusion back unnoticed. Cleared with the profile.
+ */
+export const dismissedPreferences = sqliteTable(
+  'dismissed_preferences',
+  {
+    id: integer('id').primaryKey(),
+    kind: text('kind').$type<ProfileKind>().notNull(),
+    titleKey: text('title_key').notNull(),
+    title: text('title').notNull(),
+    conclusion: text('conclusion').notNull(),
+    dismissedAt: text('dismissed_at').notNull()
+  },
+  (t) => [
+    unique('dismissed_preferences_kind_key').on(t.kind, t.titleKey),
+    check('dismissed_preferences_kind_check', oneOf('kind', PROFILE_KINDS))
+  ]
 )
 
 export const preferenceProfiles = sqliteTable(

@@ -39,7 +39,7 @@ export const DEFAULT_CRITERIA: SearchCriteria = {
       'Web3-heavy',
       'employee monitoring / intrusive productivity surveillance'
     ],
-    excludeUkraineLinkedCompanies: true,
+    excludedCompanyCountries: [],
     mustNotClaim: ['production ML experience', 'deep Python or Go', 'a completed university degree']
   },
   soft: {

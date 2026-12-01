@@ -42,7 +42,7 @@ export function demoJobVerifyAnswer(prompt: string): string {
       matches: [{ requirement: 'DEMO: React', candidateExperience: 'DEMO: not checked' }],
       gaps: ['DEMO: match was not checked']
     },
-    ukraineTies: { result: 'unverified', summary: 'DEMO', evidence: [] },
+    countryTies: [],
     suggestedBucket: 'watch',
     summary: 'DEMO: verified by the test adapter. Not real information.'
   }

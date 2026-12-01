@@ -17,7 +17,13 @@ import type {
 import type { LastFill } from './search/records'
 import type { AiActivity } from './ai-activity'
 import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
-import type { CompanyInput, JobInput, StoredProfileContent } from './search/preferences'
+import type {
+  CompanyInput,
+  JobInput,
+  PreferenceDirection,
+  PreferenceItem,
+  StoredProfileContent
+} from './search/preferences'
 import type { ProfileKind } from './search/feedback'
 import type { JobFinding, RejectedCandidate } from './search/result'
 
@@ -204,11 +210,21 @@ export interface PreferenceState {
   /** Of those (within the size limit): records with only a name and a rating, which cannot support a preference. */
   onlyNameCount: number
   building: boolean
+  /**
+   * Stage 3.7: what the user manages: their own preferences, then the generated cards of the latest version
+   * they did not delete. Their number (switched off included) is limited to MAX_PREFERENCES.
+   */
+  items: PreferenceItem[]
 }
 
 export type PreferenceBuildResult =
-  /** changedDuringBuild: the data changed while the model worked; the new version is already outdated. */
-  | { status: 'built'; profile: PreferenceProfile; changedDuringBuild: boolean }
+  /**
+   * changedDuringBuild: the data changed while the model worked; the new version is already outdated.
+   * trimmed: cards left out because the user added own preferences during the build and the profile was full.
+   */
+  | { status: 'built'; profile: PreferenceProfile; changedDuringBuild: boolean; trimmed: number }
+  /** The user's own preferences take every place: no model call was made, nothing saved. */
+  | { status: 'no_room' }
   /** Nothing rated or noted: no model call was made. */
   | { status: 'no_input' }
   /** Every rated record has only a name (no facts, no note): no model call was made, nothing saved. */
@@ -420,6 +436,13 @@ export interface AppApi {
     clear(kind: ProfileKind): Promise<{ deleted: number }>
     /** Switches one preference card of a saved version on or off. Does not make the profile outdated. */
     setEnabled(profileId: number, index: number, enabled: boolean): Promise<void>
+    /** Deletes a generated card: hidden now and not brought back by a rebuild. Frees a place. */
+    dismiss(profileId: number, index: number): Promise<void>
+    /** Adds the user's own preference, switched on; no model call. Refused when the profile is full. */
+    addCustom(kind: ProfileKind, text: string, direction: PreferenceDirection): Promise<void>
+    updateCustom(id: number, text: string, direction: PreferenceDirection): Promise<void>
+    setCustomEnabled(id: number, enabled: boolean): Promise<void>
+    deleteCustom(id: number): Promise<void>
   }
   companies: {
     list(): Promise<CompanyRecord[]>
@@ -438,10 +461,17 @@ export interface AppApi {
     current(): Promise<AiActivity | null>
   }
   companyInfo: {
-    /** Which selected companies would be researched and which skipped; no model call. */
-    plan(ids: number[]): Promise<FillPlan>
-    /** Fills the missing basic fields of the selected companies with a short web lookup each. */
-    fill(ids: number[], model: string | null, effort: string | null): Promise<FillRunState>
+    /**
+     * Which selected companies would be researched and which skipped; no model call. With `updateExisting`
+     * complete companies are researched too.
+     */
+    plan(ids: number[], updateExisting: boolean): Promise<FillPlan>
+    /**
+     * Fills the missing basic fields of the selected companies with a short web lookup each. With
+     * `updateExisting` it also researches complete companies and replaces basic fields and stack with valid new
+     * values; notes, ratings and statuses never change.
+     */
+    fill(ids: number[], model: string | null, effort: string | null, updateExisting: boolean): Promise<FillRunState>
     state(): Promise<FillRunState>
     cancel(): Promise<void>
   }

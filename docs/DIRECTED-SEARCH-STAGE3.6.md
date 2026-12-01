@@ -136,3 +136,51 @@ When a rated or noted company changes, the company feedback revision goes up, so
   - whether it refrains from inferring the stack;
   - whether the light-model suggestion picks a sensible model from the real catalog.
 - **Plan §7.1 (the shared indicator for Codex requests)** is not implemented. Progress is shown on the Companies page only.
+
+## 4. Follow-up: update existing information
+
+Date: 2026-12-02. Plan Stage 3.6, "Доработка: повторное заполнение существующих сведений".
+
+**What the user gets.** The existing Fill Basic Information dialog (no second dialog) has a checkbox:
+
+- **Update existing information** (RU: «Обновить уже заполненные сведения»);
+- explanation: research the selected companies again and replace the existing basic information with what is found; notes, ratings and statuses are kept.
+
+It is off every time the dialog opens.
+
+- **Off:** as before. Only gaps are filled and complete companies are skipped.
+- **On:** every selected company is researched, complete ones included ("complete; existing information will be updated").
+
+Toggling it asks the main process for the plan again, so the list and the counts change in the same dialog. While a run is in this mode, its result card shows "updating existing information".
+
+**How it works.**
+
+- **Mode in the request.** `companyInfo:plan(ids, updateExisting)` and `companyInfo:fill(ids, model, effort, updateExisting)` carry the mode to `CompanyInfoService`. `FillPlan` and `FillRunState` record the mode, so it does not live only in the UI.
+- **Prompt (update mode).** Known values may be outdated. The model checks every field, stack included, and returns the current values. A field it cannot back with a page stays null.
+- **Snapshot.** Before each lookup, the service takes a `FillSnapshot` of the card: the five basic fields and the stack names. `AppDb.applyCompanyBasicInfo(…, snapshot)` then works as follows:
+  - a basic field with a valid new value replaces the stored one. This includes a description the user typed, as the explanation in the dialog says;
+  - a null value keeps what is there;
+  - a non-empty confirmed stack replaces the stored stack; an empty stack keeps it;
+  - a field (or the stack) that no longer matches the snapshot was changed by the user during the lookup. It is kept, and is returned in `kept`. The progress card shows "Kept your changes made during the lookup: …".
+- **Sources and dates** are recorded for every field the answer backs and that was saved, also when the value did not change. A kept or not-backed field keeps its sources and its "user" origin.
+- **Nothing emptied.** An ambiguous or unknown company, an error or a cancel stores only the outcome. Known fields stay.
+- **Never touched in either mode:** notes, ratings, list status and job links.
+- **Outdated profile.** The company preference profile becomes outdated only when a rated or noted company's facts actually changed.
+
+**Verification.**
+
+- 7 tests in `tests/company-info.test.ts`:
+  - the plan with the option off and on;
+  - off is unchanged;
+  - on replaces fields (also user-typed ones) and the stack, with sources, and keeps notes, rating and status;
+  - null values and an empty stack keep data, and the revision does not move;
+  - ambiguous, not found, error and cancel keep everything;
+  - a field and the stack edited during the lookup are kept and reported;
+  - the mode is not remembered by the next run.
+- `npm test` (273 passed), `typecheck`, `format:check` and `build` pass.
+- **Demo app** (Playwright, separate data folder): two companies were filled, then selected again.
+  - The dialog showed both as skipped.
+  - Ticking the option recounted them as "Will be researched (2)".
+  - The run finished with the "updating existing information" badge.
+  - Reopening the dialog showed the option off again.
+- **Not checked:** EN/RU strings are in both locales, but only EN was looked at in the app. The real Codex call was not made.

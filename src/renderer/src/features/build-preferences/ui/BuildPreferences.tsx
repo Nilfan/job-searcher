@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import type { PreferenceState } from '@contract/types'
-import { MAX_PROFILE_RECORDS, PRELIMINARY_BELOW } from '@contract/search/preference-constants'
+import { MAX_PREFERENCES, MAX_PROFILE_RECORDS, PRELIMINARY_BELOW } from '@contract/search/preference-constants'
 import { buildPreferences, cancelPreferencesBuild } from '@/entities/preference-profile'
 import { translateError, useI18n } from '@/shared/i18n'
 import { AlertIcon } from '@/shared/ui'
@@ -9,7 +9,7 @@ import { useAiBusy } from '@/entities/ai-activity'
 /**
  * "Build company preferences" / "Build job preferences". Runs only on click; reads stored ratings only, with
  * web access off. Without ratings, or when every rated record has only a name, it explains the next step and
- * makes no model call.
+ * makes no model call. So it does when the user's own preferences take every place (Stage 3.7).
  */
 export function BuildPreferences(props: {
   state: PreferenceState
@@ -21,8 +21,10 @@ export function BuildPreferences(props: {
   const { kind, inputCount, onlyNameCount, building, profile } = props.state
   // Every rated record has only a name: nothing to conclude from, so the build is not offered.
   const onlyNames = inputCount > 0 && onlyNameCount >= Math.min(inputCount, MAX_PROFILE_RECORDS)
-  /** Nothing to build from: the button is disabled and the hint says why. */
-  const blocked = inputCount === 0 || onlyNames
+  // Stage 3.7: the user's own preferences keep their places; when they take all of them the model is not asked.
+  const noRoom = props.state.items.filter((x) => x.origin === 'custom').length >= MAX_PREFERENCES
+  /** Nothing to build from, or no place for it: the button is disabled and the hint says why. */
+  const blocked = inputCount === 0 || onlyNames || noRoom
   const ai = useAiBusy('preferences')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
@@ -32,7 +34,9 @@ export function BuildPreferences(props: {
       const result = await buildPreferences(kind)
       if (result.status === 'no_input') setMessage({ ok: false, text: t(`prefs.noInput.${kind}`) })
       else if (result.status === 'insufficient') setMessage({ ok: false, text: t(`prefs.onlyNames.${kind}`) })
+      else if (result.status === 'no_room') setMessage({ ok: false, text: t('prefs.noRoom', { max: MAX_PREFERENCES }) })
       else if (result.changedDuringBuild) setMessage({ ok: false, text: t('prefs.changedDuring') })
+      else if (result.trimmed > 0) setMessage({ ok: false, text: t('prefs.trimmed', { n: result.trimmed }) })
       else setMessage({ ok: true, text: t('prefs.built') })
     } catch (e) {
       setMessage({ ok: false, text: translateError(t, e) })
@@ -61,7 +65,13 @@ export function BuildPreferences(props: {
         // Says why the button is disabled: shown as an error, not as a muted hint.
         <p className="blocked-hint error small" role="note">
           <AlertIcon />
-          <span>{inputCount === 0 ? t(`prefs.noInput.${kind}`) : t(`prefs.onlyNames.${kind}`)}</span>
+          <span>
+            {noRoom
+              ? t('prefs.noRoom', { max: MAX_PREFERENCES })
+              : inputCount === 0
+                ? t(`prefs.noInput.${kind}`)
+                : t(`prefs.onlyNames.${kind}`)}
+          </span>
         </p>
       ) : (
         <small className="muted">

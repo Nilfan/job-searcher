@@ -99,7 +99,7 @@ export const ru: Record<MessageKey, string> = {
   'reason.work_authorization': 'право на работу',
   'reason.salary': 'зарплата',
   'reason.domain': 'домен',
-  'reason.ukraine_ties': 'связи с Украиной',
+  'reason.company_country': 'компания связана с исключённой страной',
   'reason.closed': 'закрыта',
   'reason.other': 'другое',
 
@@ -180,9 +180,12 @@ export const ru: Record<MessageKey, string> = {
   'salarySource.company_salary_guide': 'зарплатный ориентир компании',
   'salarySource.employee_reported': 'данные сотрудников',
   'salarySource.estimate': 'оценка',
-  'ukraine.confirmed': 'подтверждены',
-  'ukraine.no_evidence_found': 'свидетельств не найдено в проверенных источниках',
-  'ukraine.unverified': 'не удалось проверить',
+  'countryTie.confirmed': 'связь подтверждена',
+  'countryTie.no_evidence_found': 'свидетельств не найдено в проверенных источниках',
+  'countryTie.unverified': 'не удалось проверить',
+  'countryTie.link.origin': 'происхождение',
+  'countryTie.link.office': 'офис',
+  'countryTie.link.engineering_center': 'инженерный центр',
 
   'details.countries': 'Страны',
   'details.salary': 'Зарплата',
@@ -193,7 +196,7 @@ export const ru: Record<MessageKey, string> = {
   'details.frontendLine': 'доля: {level}; фреймворки: {frameworks}',
   'details.scenario': 'Сценарий продукта: {scenario}',
   'details.match': 'Соответствие опыту',
-  'details.ukraine': 'Связи с Украиной',
+  'details.countryTies': 'Связи с исключёнными странами',
   'details.liveness': 'Актуальность',
   'details.evidence': 'Доказательства',
 
@@ -240,8 +243,17 @@ export const ru: Record<MessageKey, string> = {
   'rules.excludedRoleTypes': 'Исключённые типы ролей',
   'rules.excludedDomains': 'Исключённые предметные области',
   'rules.mustNotClaim': 'Никогда не приписывать мне',
-  'rules.excludeUkraineLinkedCompanies':
-    'Исключать компании с подтверждённым украинским происхождением, офисом или инженерным центром',
+  'rules.excludedCompanyCountries':
+    'Исключать компании с подтверждённым происхождением, офисом или инженерным центром в странах',
+  'rules.excludedCompanyCountriesHint':
+    'Достаточно одной подтверждённой связи: происхождение, офис или инженерный центр. Предположение, недоступный источник или отсутствие сведений компанию не исключают, как и национальность сотрудников, язык сайта или доступность продукта в стране. Пустой список — правило не применяется. Оценки, заметки и ваш blacklist не меняются.',
+  'rules.countryPlaceholder': 'Страны через запятую, например: Польша, Германия',
+  'rules.countryAddMore': 'Добавить страну…',
+  'rules.countryRemove': 'Убрать: {country}',
+  'rules.countryDismiss': 'Убрать «{input}»',
+  'rules.countryUnknownNoOptions': '«{input}» — страна не распознана. Проверьте написание.',
+  'rules.countryAmbiguous': '«{input}» может означать несколько стран. Выберите:',
+  'rules.countryUnknown': '«{input}» — страна не распознана. Проверьте написание или выберите:',
   'rules.softTitle': 'Мягкие пожелания',
   'rules.softHint':
     'Влияют на ранжирование; вакансия не отсеивается только из-за несоответствия им. Один пункт на строку.',
@@ -401,6 +413,7 @@ export const ru: Record<MessageKey, string> = {
   'companies.field.product': 'Продукт',
   'companies.field.industry': 'Индустрия',
   'companies.field.productType': 'Тип продукта',
+  'companies.field.stack': 'Стек',
   'companies.field.description': 'Описание',
   'companies.byUser': 'введено вами',
   'companies.stackUnknown': 'не подтверждён источником (на заполненность не влияет)',
@@ -421,7 +434,14 @@ export const ru: Record<MessageKey, string> = {
   'fill.button': 'Заполнить базовую информацию',
   'fill.title': 'Заполнение базовой информации',
   'fill.what':
-    'Короткий поиск в интернете по каждой компании: официальный сайт, страницы продукта и «о компании», при необходимости ещё один источник. Без вакансий, зарплат и географии найма. Заполняются только пустые поля, ваши значения сохраняются. Расходует лимиты плана ChatGPT.',
+    'Короткий поиск в интернете по каждой компании: официальный сайт, страницы продукта и «о компании», при необходимости ещё один источник. Без вакансий, зарплат и географии найма. По умолчанию заполняются только пустые поля, ваши значения сохраняются. Расходует лимиты плана ChatGPT.',
+  'fill.update': 'Обновить уже заполненные сведения',
+  'fill.updateHint':
+    'Повторно исследовать выбранные компании и заменить существующие базовые сведения найденными данными. Заметки, оценки и статусы сохранятся.',
+  'fill.willResearch': 'Будут исследованы ({n})',
+  'fill.willUpdate': 'заполнена; существующие сведения будут обновлены',
+  'fill.updateBadge': 'обновление существующих сведений',
+  'fill.kept': 'Сохранены ваши изменения, сделанные во время поиска: {fields}',
   'fill.willFill': 'Будут заполнены ({n})',
   'fill.missing': 'не хватает: {fields}',
   'fill.willSkip': 'Уже заполнены, будут пропущены ({n})',
@@ -534,10 +554,11 @@ export const ru: Record<MessageKey, string> = {
   'prefs.builtModel': 'Модель: {model}',
   'prefs.useInSearch': 'Учитывать «{title}» в поиске',
   'prefs.onHint': 'Учитывается в поиске. Снимите отметку, чтобы отключить.',
-  'prefs.offHint': 'Отключено: не учитывается в поиске. Отметьте, чтобы снова учитывать.',
+  'prefs.offHint': 'Отключено: не учитывается в поиске, но занимает место. Отметьте, чтобы снова учитывать.',
   'prefs.clear.company': 'Очистить предпочтения компаний',
   'prefs.clear.job': 'Очистить предпочтения по вакансиям',
-  'prefs.clearWhat': 'Собранные предпочтения будут удалены, включая отключённые карточки.',
+  'prefs.clearWhat':
+    'Собранные предпочтения будут удалены, включая отключённые карточки. Удалённые вами предложения могут вернуться при следующей сборке. Ваши собственные предпочтения сохранятся.',
   'prefs.clearKeeps.company':
     'Оценки компаний, заметки и сведения о компаниях сохранятся, предпочтения по вакансиям тоже. Профиль можно собрать заново в любой момент.',
   'prefs.clearKeeps.job':
@@ -553,6 +574,30 @@ export const ru: Record<MessageKey, string> = {
   'prefs.tentative': 'предварительно',
   'prefs.counter': 'Противоречащие примеры',
   'prefs.caveats': 'Оговорки',
+  'prefs.entries': 'Предпочтения',
+  'prefs.origin.custom': 'Своё',
+  'prefs.origin.generated': 'Сгенерировано',
+  'prefs.origin.customHint': 'Задано вами. Учитывается как ваше явное пожелание, но не как обязательное правило.',
+  'prefs.origin.generatedHint': 'Предложено моделью по вашим оценкам и заметкам.',
+  'prefs.edit': 'Изменить',
+  'prefs.delete': 'Удалить',
+  'prefs.deleteConfirm': 'Да, удалить',
+  'prefs.deleteHint': 'Удалить предпочтение и освободить место. Отключение место не освобождает.',
+  'prefs.dismissHint':
+    'Удалить предложение и освободить место. Пересборка не предложит его снова. Отключение место не освобождает.',
+  'prefs.custom.add': 'Добавить своё предпочтение',
+  'prefs.custom.save': 'Сохранить',
+  'prefs.custom.text': 'Текст предпочтения',
+  'prefs.custom.direction': 'Влияние на поиск',
+  'prefs.custom.placeholder': 'Например: инструменты для инженерных команд',
+  'prefs.custom.hint':
+    'Сохраняется сразу, без ChatGPT и без оценок. Пересборка его не меняет. «Снизить приоритет» — не запрет: blacklist и обязательные правила не меняются.',
+  'prefs.custom.full':
+    'В профиле уже {max} предпочтений — это максимум (отключённые тоже считаются). Чтобы добавить своё, удалите одно из них: отключение место не освобождает.',
+  'prefs.noRoom':
+    'Ваши собственные предпочтения занимают все {max} мест, для предложений модели места нет. Удалите одно из них, чтобы собрать профиль.',
+  'prefs.trimmed':
+    'Предпочтения сохранены. Не поместилось предложений: {n} — во время сборки вы добавили свои предпочтения. Освободите место и пересоберите профиль.',
   'prefs.lessIsNotBan':
     'Только снижение приоритета: такие записи по-прежнему показываются. Blacklist и обязательные правила не меняются.',
   'prefs.ratingOf': '{n} из {max} звёзд',
@@ -579,6 +624,10 @@ export const ru: Record<MessageKey, string> = {
   'prefs.aspect.work_format': 'формат работы',
   'prefs.aspect.seniority': 'уровень',
   'prefs.aspect.other': 'другое',
+  'errors.preferenceEmpty': 'Сначала напишите предпочтение: пустое не сохраняется.',
+  'errors.preferenceTooLong': 'Слишком длинное предпочтение. Не больше 500 символов.',
+  'errors.preferencesFull':
+    'В профиле уже 10 предпочтений. Удалите одно, чтобы добавить новое: отключение место не освобождает.',
   'errors.preferencesBusy': 'Профиль предпочтений уже собирается. Дождитесь окончания или отмените сборку.',
 
   'validity.not_found': 'не существует',

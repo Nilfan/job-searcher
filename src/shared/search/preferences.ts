@@ -5,6 +5,7 @@ import {
   MAX_PREFERENCES,
   PREFERENCE_DIRECTIONS,
   PROFILE_FORMAT,
+  preferenceTitleKey,
   type PreferenceDirection
 } from './preference-constants'
 
@@ -209,40 +210,96 @@ export function hasCards(
   return content.format === PROFILE_FORMAT
 }
 
+// ---- Stage 3.7: the user's own preferences and the effective set ----
+
+/** A preference the user wrote. No model basis and no confidence: it is the user's explicit wish. */
+export interface CustomPreference {
+  id: number
+  kind: 'company' | 'job'
+  text: string
+  direction: PreferenceDirection
+  enabled: boolean
+  createdAt: string
+  updatedAt: string
+}
+
 /**
- * Preferences as the search will get them (Stage 5/6): each a separate conclusion with what it rests on.
- * Cards the user switched off are left out. "more" raises priority, "less" lowers it; neither is a hard rule, and hard rules are checked on their own.
- * The old section format gives nothing: it has to be rebuilt first.
+ * One entry of a profile as the user manages it: a card the model suggested in the latest version, or the
+ * user's own preference. Deleted generated cards are not entries. Switched-off entries are, and count toward
+ * MAX_PREFERENCES.
  */
-export function searchSignals(
-  content: StoredProfileContent,
-  records: (CompanyInput | JobInput)[],
-  /** Indexes of cards the user switched off: they are not passed on. */
-  disabled: readonly number[] = []
-): {
+export type PreferenceItem =
+  | { origin: 'custom'; enabled: boolean; custom: CustomPreference }
+  | { origin: 'generated'; enabled: boolean; profileId: number; index: number; card: Preference }
+
+/**
+ * The entries of one profile: the user's own preferences first, then the cards of the latest version that the
+ * user did not delete (by title key). The old section format has no cards, so only custom entries then.
+ */
+export function preferenceItems(
+  profile: { id: number; content: StoredProfileContent; disabled: readonly number[] } | null,
+  custom: readonly CustomPreference[],
+  dismissedKeys: readonly string[]
+): PreferenceItem[] {
+  const own: PreferenceItem[] = custom.map((c) => ({ origin: 'custom', enabled: c.enabled, custom: c }))
+  if (!profile || !hasCards(profile.content)) return own
+  const off = new Set(profile.disabled)
+  const gone = new Set(dismissedKeys)
+  const generated = profile.content.answer.preferences.flatMap((card, index): PreferenceItem[] =>
+    gone.has(preferenceTitleKey(card.title))
+      ? []
+      : [{ origin: 'generated', enabled: !off.has(index), profileId: profile.id, index, card }]
+  )
+  return [...own, ...generated]
+}
+
+/** One preference as the search will get it. */
+export interface SearchSignal {
+  origin: PreferenceItem['origin']
   title: string
   conclusion: string
   direction: PreferenceDirection
   tentative: boolean
-  confidence: Preference['confidence']
+  /** Null for the user's own preference: it is a stated wish, not a model conclusion. */
+  confidence: Preference['confidence'] | null
   basis: { id: number; label: string; rating: number | null; note: string | null }[]
-}[] {
-  if (!hasCards(content)) return []
+}
+
+/**
+ * Preferences as the search will get them (Stage 5/6): each a separate conclusion with what it rests on.
+ * Only switched-on entries of both origins are passed. The user's own preferences are explicit wishes and
+ * weigh more than a model conclusion. "more" raises priority, "less" lowers it; neither is a hard rule, and
+ * hard rules are checked on their own. The old section format gives no generated signals: it has to be rebuilt.
+ */
+export function searchSignals(items: readonly PreferenceItem[], records: (CompanyInput | JobInput)[]): SearchSignal[] {
   const byId = new Map(records.map((r) => [r.id, r]))
-  const off = new Set(disabled)
-  return content.answer.preferences
-    .flatMap((p, i) => (off.has(i) ? [] : [p]))
-    .map((p) => ({
-      title: p.title,
-      conclusion: p.conclusion,
-      direction: p.direction,
-      tentative: p.tentative,
-      confidence: p.confidence,
-      basis: p.supportingIds.flatMap((id) => {
-        const r = byId.get(id)
-        return r
-          ? [{ id, label: 'name' in r ? r.name : `${r.title} — ${r.company}`, rating: r.rating, note: r.note }]
-          : []
-      })
-    }))
+  return items
+    .filter((x) => x.enabled)
+    .map((x): SearchSignal => {
+      if (x.origin === 'custom')
+        return {
+          origin: 'custom',
+          title: x.custom.text,
+          conclusion: x.custom.text,
+          direction: x.custom.direction,
+          tentative: false,
+          confidence: null,
+          basis: []
+        }
+      const p = x.card
+      return {
+        origin: 'generated',
+        title: p.title,
+        conclusion: p.conclusion,
+        direction: p.direction,
+        tentative: p.tentative,
+        confidence: p.confidence,
+        basis: p.supportingIds.flatMap((id) => {
+          const r = byId.get(id)
+          return r
+            ? [{ id, label: 'name' in r ? r.name : `${r.title} — ${r.company}`, rating: r.rating, note: r.note }]
+            : []
+        })
+      }
+    })
 }

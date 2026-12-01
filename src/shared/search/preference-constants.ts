@@ -17,10 +17,15 @@ export const PRELIMINARY_BELOW = 5
 /** Most records sent to the model in one build. */
 export const MAX_PROFILE_RECORDS = 150
 
-/** Stage 3.5: a profile is a list of separate, ready conclusions; at most this many per profile. */
+/**
+ * Stage 3.5: a profile is a list of separate, ready conclusions. Stage 3.7: at most this many entries per profile
+ * in total, the user's own and generated, switched off included.
+ */
 export const MAX_PREFERENCES = 10
 /** Version of the stored profile content. Versions without the field are the Stage 3 section format. */
 export const PROFILE_FORMAT = 2
+/** Stage 3.7: longest text of a preference the user writes. */
+export const MAX_CUSTOM_PREFERENCE_LENGTH = 500
 
 /** How a preference changes the search: suggest such records more often, or lower their priority. */
 export const PREFERENCE_DIRECTIONS = ['more', 'less'] as const

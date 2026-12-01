@@ -37,7 +37,7 @@ ${JSON.stringify(job, null, 2)}
 
 ${candidateSections(request)}
 # Verification
-${verificationSteps(params.now)}
+${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}
 # Output
 - "finding" describes this role. "url" is the official page you verified (or the given URL if none could be opened).
 - If the page cannot be opened, still return the record: liveness "unconfirmed" with the reason, the facts you could confirm elsewhere, and unknown fields left empty. Explain in "notes".

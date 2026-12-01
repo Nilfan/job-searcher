@@ -1,9 +1,11 @@
 import { appError, errorMessage } from '../../shared/errors'
 import { PROFILE_KINDS, type ProfileKind } from '../../shared/search/feedback'
 import {
+  MAX_PREFERENCES,
   PRELIMINARY_BELOW,
   PROFILE_FORMAT,
   preferenceJsonSchema,
+  type PreferenceDirection,
   type StoredProfileContent
 } from '../../shared/search/preferences'
 import type { Language, PreferenceBuildResult, PreferenceState } from '../../shared/types'
@@ -35,6 +37,8 @@ export interface PreferenceServiceDeps {
  * Builds preference profiles on request only, as separate preference cards (Stage 3.5). Reads rated or noted records from the database, asks the model
  * in a session with web access switched off, validates the answer (one repair at most), and saves a new version
  * in one transaction. A failed, cancelled or timed-out build saves nothing: the previous version stays.
+ * Stage 3.7: the user's own preferences are never rewritten; the model gets only the places they leave free
+ * (MAX_PREFERENCES in total) and is told which cards the user deleted, which are also dropped on save.
  */
 export class PreferenceService {
   private building: { kind: ProfileKind; controller: AbortController } | null = null
@@ -69,7 +73,8 @@ export class PreferenceService {
         inputCount: total,
         versionCount: db.preferenceProfileCount(kind),
         onlyNameCount: records.filter((r) => r.onlyName).length,
-        building: this.building?.kind === kind
+        building: this.building?.kind === kind,
+        items: db.preferenceItems(kind)
       }
     })
   }
@@ -91,6 +96,34 @@ export class PreferenceService {
     this.deps.onChanged?.()
   }
 
+  // ---- Stage 3.7: managing entries by hand. No model call; allowed during a build (the save re-checks room). ----
+
+  /** Deletes a generated card; a rebuild will not bring it back. */
+  dismiss(profileId: number, index: number): void {
+    this.deps.db.dismissPreference(profileId, index, this.now())
+    this.deps.onChanged?.()
+  }
+
+  addCustom(kind: ProfileKind, text: string, direction: PreferenceDirection): void {
+    this.deps.db.addCustomPreference(kind, text, direction, this.now())
+    this.deps.onChanged?.()
+  }
+
+  updateCustom(id: number, text: string, direction: PreferenceDirection): void {
+    this.deps.db.updateCustomPreference(id, text, direction, this.now())
+    this.deps.onChanged?.()
+  }
+
+  setCustomEnabled(id: number, enabled: boolean): void {
+    this.deps.db.setCustomPreferenceEnabled(id, enabled, this.now())
+    this.deps.onChanged?.()
+  }
+
+  deleteCustom(id: number): void {
+    this.deps.db.deleteCustomPreference(id)
+    this.deps.onChanged?.()
+  }
+
   async build(kind: ProfileKind, onProgress: ProgressFn = () => {}): Promise<PreferenceBuildResult> {
     const { db, adapter } = this.deps
     if (this.building) throw appError('preferencesBusy')
@@ -101,6 +134,10 @@ export class PreferenceService {
     this.deps.onChanged?.()
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
+      // The user's own preferences keep their places; the model may fill only what is left.
+      const custom = db.customPreferences(kind)
+      const room = MAX_PREFERENCES - custom.length
+      if (room <= 0) return { status: 'no_room' }
       // Records and their revision are read together; nothing is read from the web.
       const { records, revision, total } = db.preferenceInputs(kind)
       if (records.length === 0) return { status: 'no_input' }
@@ -111,15 +148,23 @@ export class PreferenceService {
       const preliminary = total < PRELIMINARY_BELOW
       const schema = preferenceJsonSchema(kind)
       const session = adapter.startSession({ web: 'off' })
-      const prompt = buildPreferencePrompt({ kind, records, preliminary, language: this.deps.language?.() ?? 'en' })
+      const prompt = buildPreferencePrompt({
+        kind,
+        records,
+        preliminary,
+        language: this.deps.language?.() ?? 'en',
+        limit: room,
+        custom: custom.map((c) => ({ text: c.text, direction: c.direction })),
+        dismissed: db.dismissedPreferences(kind)
+      })
 
       onProgress('sent')
       let raw = await session.ask(prompt, schema, controller.signal, onProgress)
-      let outcome = parsePreferenceOutput(kind, raw, records)
+      let outcome = parsePreferenceOutput(kind, raw, records, room)
       if (!outcome.ok) {
         onProgress('repair', String(outcome.errors.length))
         raw = await session.ask(buildPreferenceRepairPrompt(outcome.errors), schema, controller.signal, onProgress)
-        outcome = parsePreferenceOutput(kind, raw, records)
+        outcome = parsePreferenceOutput(kind, raw, records, room)
       }
       if (!outcome.ok) throw appError('schemaFailedTwice', outcome.errors.slice(0, 5).join('; '))
 
@@ -131,13 +176,13 @@ export class PreferenceService {
         recordCount: records.length,
         truncated: total - records.length
       } as StoredProfileContent
-      const profile = db.savePreferenceProfile(
+      const { profile, trimmed } = db.savePreferenceProfile(
         { content, records, inputRevision: revision, model: this.deps.model() },
         this.now()
       )
       onProgress('done', '1')
       // Ratings changed while the model worked: the version is saved, but it is already outdated.
-      return { status: 'built', profile, changedDuringBuild: db.feedbackRevision(kind) !== revision }
+      return { status: 'built', profile, changedDuringBuild: db.feedbackRevision(kind) !== revision, trimmed }
     } catch (error) {
       const reason = controller.signal.reason
       if (reason === 'cancelled') throw appError('cancelled')

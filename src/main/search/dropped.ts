@@ -26,7 +26,7 @@ export function findingFromDropped(d: DroppedJob): JobFinding {
     frontendShare: { level: 'unknown', frameworks: [], evidence: [] },
     productFit: { domain: '', userScenario: null, evidence: [] },
     experienceMatch: { matches: [], gaps: [] },
-    ukraineTies: { result: 'unverified', summary: '', evidence: [] },
+    countryTies: [],
     suggestedBucket: 'liveness_unconfirmed',
     summary: d.summary || d.details
   }

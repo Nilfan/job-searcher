@@ -78,11 +78,24 @@ export const ExperienceMatch = z.strictObject({
   gaps: z.array(z.string())
 })
 
-export const UkraineTies = z.strictObject({
+/** Kinds of company link that the country rule (Stage 3.8) looks for. */
+export const COUNTRY_LINKS = ['origin', 'office', 'engineering_center'] as const
+
+/**
+ * Stage 3.8: whether the company has a link to one country from the user's exclusion list. "confirmed" needs
+ * evidence (public corporate sources, with dates) and names the confirmed kinds of link; anything else is
+ * "no_evidence_found" or "unverified", which never excludes a company.
+ */
+export const CountryTie = z.strictObject({
+  /** ISO 3166-1 alpha-2 code of the checked country, as given in the rule. */
+  country: z.string(),
   result: z.enum(['confirmed', 'no_evidence_found', 'unverified']),
+  /** Confirmed kinds of link; empty unless "confirmed". Empty for evidence kept from before Stage 3.8. */
+  links: z.array(z.enum(COUNTRY_LINKS)),
   summary: z.string(),
   evidence: z.array(Evidence)
 })
+export type CountryTie = z.infer<typeof CountryTie>
 
 export const JobFinding = z.strictObject({
   company: z.string(),
@@ -104,7 +117,8 @@ export const JobFinding = z.strictObject({
   frontendShare: FrontendShare,
   productFit: ProductFit,
   experienceMatch: ExperienceMatch,
-  ukraineTies: UkraineTies,
+  /** One entry per country of the exclusion rule, in its order; empty when the rule is off. */
+  countryTies: z.array(CountryTie),
   /** The model's suggestion only; the app recomputes the bucket with its own rules. */
   suggestedBucket: z.enum(['ready_to_apply', 'needs_answer', 'watch', 'excluded', 'liveness_unconfirmed']),
   summary: z.string()
@@ -129,7 +143,7 @@ export const RejectedCandidate = z.strictObject({
     'work_authorization',
     'salary',
     'domain',
-    'ukraine_ties',
+    'company_country',
     'closed',
     'other'
   ]),
@@ -151,6 +165,32 @@ export type CountryFit = z.infer<typeof CountryFit>
 export type JobFinding = z.infer<typeof JobFinding>
 export type RejectedCandidate = z.infer<typeof RejectedCandidate>
 export type SearchResult = z.infer<typeof SearchResult>
+
+/**
+ * A finding stored before Stage 3.8 has `ukraineTies` instead of `countryTies`: it becomes the Ukraine entry, with
+ * its result, summary and evidence kept and no kind of link (the old check did not record one). The migration
+ * rewrites stored rows the same way; this keeps any row it missed readable.
+ */
+export function upgradeStoredFinding(value: unknown): unknown {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+  const { ukraineTies, ...rest } = value as Record<string, unknown>
+  if (ukraineTies === undefined || 'countryTies' in rest) return value
+  const t = ukraineTies && typeof ukraineTies === 'object' ? (ukraineTies as Record<string, unknown>) : null
+  return {
+    ...rest,
+    countryTies: t
+      ? [{ country: 'UA', result: t.result, links: [], summary: t.summary ?? '', evidence: t.evidence ?? [] }]
+      : []
+  }
+}
+
+/** A finding read from the database (any version). */
+export const StoredJobFinding = z.preprocess(upgradeStoredFinding, JobFinding)
+
+/** Drop reasons stored before Stage 3.8. */
+export function upgradeRejectedReason(reason: string): string {
+  return reason === 'ukraine_ties' ? 'company_country' : reason
+}
 
 /** JSON Schema for Codex `outputSchema` / `--output-schema`. */
 export function searchResultJsonSchema(): Record<string, unknown> {

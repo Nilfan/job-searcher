@@ -29,22 +29,31 @@ import {
   BASIC_FIELDS,
   DESCRIPTION_MAX,
   missingBasicFields,
+  stackKey,
   type BasicField,
   type BasicValues,
   type CompanyInfoAnswer,
   type FillOutcome,
+  type FillSnapshot,
   type SourcedField
 } from '../../shared/search/company-info'
 import {
+  MAX_CUSTOM_PREFERENCE_LENGTH,
+  MAX_PREFERENCES,
   MAX_PROFILE_RECORDS,
+  PREFERENCE_DIRECTIONS,
   StoredProfileContent,
   hasCards,
+  preferenceItems,
   preferenceTitleKey,
+  type CustomPreference,
   type PreferenceCards,
+  type PreferenceDirection,
+  type PreferenceItem,
   type CompanyInput,
   type JobInput
 } from '../../shared/search/preferences'
-import { JobFinding, type RejectedCandidate } from '../../shared/search/result'
+import { JobFinding, StoredJobFinding, upgradeRejectedReason, type RejectedCandidate } from '../../shared/search/result'
 import {
   JOB_STATUSES,
   type CompanyRecord,
@@ -71,6 +80,8 @@ import { checkForeignKeys, runDrizzleMigrations, runLegacyMigrations } from './m
 import { companyKey, droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
 import {
   companies,
+  customPreferences,
+  dismissedPreferences,
   droppedJobs,
   feedbackRevisions,
   jobs,
@@ -317,7 +328,11 @@ export class AppDb {
     })
   }
 
-  /** Saves a new version (next number for this kind) in one transaction. Earlier versions are kept. */
+  /**
+   * Saves a new version (next number for this kind) in one transaction. Earlier versions are kept. Stage 3.7:
+   * cards the user deleted (by title key) are dropped, and the cards are cut to the places the user's own
+   * preferences leave free (they may have added some during the build); `trimmed` says how many were cut.
+   */
   savePreferenceProfile(
     input: {
       content: StoredProfileContent
@@ -326,9 +341,9 @@ export class AppDb {
       model: string | null
     },
     now = new Date()
-  ): PreferenceProfile {
+  ): { profile: PreferenceProfile; trimmed: number } {
     const kind = input.content.kind
-    const id = this.orm.transaction((tx) => {
+    const { id, trimmed } = this.orm.transaction((tx) => {
       const previous = tx
         .select()
         .from(preferenceProfiles)
@@ -336,25 +351,41 @@ export class AppDb {
         .orderBy(desc(preferenceProfiles.version))
         .limit(1)
         .get()
+      let content = input.content
+      let trimmed = 0
+      if (hasCards(content)) {
+        const gone = new Set(this.dismissedKeys(tx, kind))
+        const kept = content.answer.preferences.filter((p) => !gone.has(preferenceTitleKey(p.title)))
+        const room = Math.max(0, MAX_PREFERENCES - this.customCount(tx, kind))
+        trimmed = Math.max(0, kept.length - room)
+        content = { ...content, answer: { ...content.answer, preferences: kept.slice(0, room) } }
+      }
       const last = previous?.version
-      return Number(
+      const id = Number(
         tx
           .insert(preferenceProfiles)
           .values({
             kind,
             version: (last ?? 0) + 1,
-            content: input.content,
+            content,
             sourceRefs: input.records.map((r) => ({ type: kind, id: r.id })),
             snapshot: input.records,
             inputRevision: input.inputRevision,
             model: input.model,
             createdAt: now.toISOString(),
-            disabled: carriedOverDisabled(previous, input.content)
+            disabled: carriedOverDisabled(previous, content)
           })
           .run().lastInsertRowid
       )
+      this.bumpSetRevision(tx, kind)
+      return { id, trimmed }
     })
-    return toPreferenceProfile(this.orm.select().from(preferenceProfiles).where(eq(preferenceProfiles.id, id)).get()!)!
+    return {
+      profile: toPreferenceProfile(
+        this.orm.select().from(preferenceProfiles).where(eq(preferenceProfiles.id, id)).get()!
+      )!,
+      trimmed
+    }
   }
 
   /** Latest saved version of a profile, or null. */
@@ -371,7 +402,7 @@ export class AppDb {
 
   /**
    * Switches one preference card of a saved version on or off. A user choice: the profile content and the
-   * feedback revision do not change. Returns the updated profile.
+   * feedback revision do not change; the preference set revision does. Returns the updated profile.
    */
   setPreferenceEnabled(profileId: number, index: number, enabled: boolean): PreferenceProfile {
     return this.orm.transaction((tx) => {
@@ -385,6 +416,7 @@ export class AppDb {
       else set.add(index)
       const disabled = [...set].sort((a, b) => a - b)
       tx.update(preferenceProfiles).set({ disabled }).where(eq(preferenceProfiles.id, profileId)).run()
+      this.bumpSetRevision(tx, profile.kind)
       return { ...profile, disabled }
     })
   }
@@ -397,12 +429,15 @@ export class AppDb {
   }
 
   /**
-   * Deletes every saved version of one profile, on the user's explicit request. Ratings, notes, facts and the
-   * other profile are not touched, and the feedback revision stays as it is. Search directions that used these
-   * versions keep their record but lose the link. One transaction; returns how many versions were deleted.
+   * Deletes every saved version of one profile, on the user's explicit request, and the list of cards the user
+   * deleted from them. Ratings, notes, facts, the user's own preferences and the other profile are not touched,
+   * and the feedback revision stays as it is. Search directions that used these versions keep their record but
+   * lose the link. One transaction; returns how many versions were deleted.
    */
   clearPreferenceProfiles(kind: ProfileKind): number {
     return this.orm.transaction((tx) => {
+      tx.delete(dismissedPreferences).where(eq(dismissedPreferences.kind, kind)).run()
+      this.bumpSetRevision(tx, kind)
       const ids = tx
         .select({ id: preferenceProfiles.id })
         .from(preferenceProfiles)
@@ -416,6 +451,147 @@ export class AppDb {
         .where(inArray(column, ids))
         .run()
       return Number(tx.delete(preferenceProfiles).where(inArray(preferenceProfiles.id, ids)).run().changes)
+    })
+  }
+
+  // ---- the effective preference set (Stage 3.7) ----
+
+  /** Revision of the entries of one profile that the search would use; changes on every change to them. */
+  preferenceSetRevision(kind: ProfileKind): number {
+    return this.orm.select().from(feedbackRevisions).where(eq(feedbackRevisions.kind, kind)).get()?.setRevision ?? 0
+  }
+
+  private bumpSetRevision(q: Executor, kind: ProfileKind): void {
+    q.update(feedbackRevisions)
+      .set({ setRevision: sql`${feedbackRevisions.setRevision} + 1` })
+      .where(eq(feedbackRevisions.kind, kind))
+      .run()
+  }
+
+  /** The user's own preferences of one kind, oldest first. */
+  customPreferences(kind: ProfileKind, q: Executor = this.orm): CustomPreference[] {
+    return q
+      .select()
+      .from(customPreferences)
+      .where(eq(customPreferences.kind, kind))
+      .orderBy(asc(customPreferences.id))
+      .all()
+  }
+
+  /** Title and conclusion of the generated cards the user deleted, so a rebuild does not suggest them again. */
+  dismissedPreferences(kind: ProfileKind): { title: string; conclusion: string }[] {
+    return this.orm
+      .select({ title: dismissedPreferences.title, conclusion: dismissedPreferences.conclusion })
+      .from(dismissedPreferences)
+      .where(eq(dismissedPreferences.kind, kind))
+      .orderBy(asc(dismissedPreferences.id))
+      .all()
+  }
+
+  private dismissedKeys(q: Executor, kind: ProfileKind): string[] {
+    return q
+      .select({ key: dismissedPreferences.titleKey })
+      .from(dismissedPreferences)
+      .where(eq(dismissedPreferences.kind, kind))
+      .all()
+      .map((r) => r.key)
+  }
+
+  private customCount(q: Executor, kind: ProfileKind): number {
+    return q.select({ n: count() }).from(customPreferences).where(eq(customPreferences.kind, kind)).get()?.n ?? 0
+  }
+
+  /** The entries the user manages for one profile: own preferences, then generated cards not deleted. */
+  preferenceItems(kind: ProfileKind, q: Executor = this.orm): PreferenceItem[] {
+    const row = q
+      .select()
+      .from(preferenceProfiles)
+      .where(eq(preferenceProfiles.kind, kind))
+      .orderBy(desc(preferenceProfiles.version))
+      .limit(1)
+      .get()
+    return preferenceItems(
+      row ? toPreferenceProfile(row) : null,
+      this.customPreferences(kind, q),
+      this.dismissedKeys(q, kind)
+    )
+  }
+
+  /** Adds the user's own preference, switched on. Refused when the profile already has MAX_PREFERENCES entries. */
+  addCustomPreference(
+    kind: ProfileKind,
+    text: string,
+    direction: PreferenceDirection,
+    now = new Date()
+  ): CustomPreference {
+    const clean = customText(text)
+    if (!PREFERENCE_DIRECTIONS.includes(direction)) throw appError('badId')
+    return this.orm.transaction((tx) => {
+      if (this.preferenceItems(kind, tx).length >= MAX_PREFERENCES) throw appError('preferencesFull')
+      const at = now.toISOString()
+      const row = tx
+        .insert(customPreferences)
+        .values({ kind, text: clean, direction, enabled: true, createdAt: at, updatedAt: at })
+        .returning()
+        .get()
+      this.bumpSetRevision(tx, kind)
+      return row
+    })
+  }
+
+  /** Changes the text and direction of the user's own preference. */
+  updateCustomPreference(id: number, text: string, direction: PreferenceDirection, now = new Date()): void {
+    const clean = customText(text)
+    if (!PREFERENCE_DIRECTIONS.includes(direction)) throw appError('badId')
+    this.changeCustom(id, { text: clean, direction, updatedAt: now.toISOString() })
+  }
+
+  setCustomPreferenceEnabled(id: number, enabled: boolean, now = new Date()): void {
+    this.changeCustom(id, { enabled, updatedAt: now.toISOString() })
+  }
+
+  private changeCustom(id: number, values: Partial<typeof customPreferences.$inferInsert>): void {
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(customPreferences).where(eq(customPreferences.id, id)).get()
+      if (!row) throw appError('notFound')
+      tx.update(customPreferences).set(values).where(eq(customPreferences.id, id)).run()
+      this.bumpSetRevision(tx, row.kind)
+    })
+  }
+
+  /** Deletes the user's own preference; frees a place. */
+  deleteCustomPreference(id: number): void {
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(customPreferences).where(eq(customPreferences.id, id)).get()
+      if (!row) throw appError('notFound')
+      tx.delete(customPreferences).where(eq(customPreferences.id, id)).run()
+      this.bumpSetRevision(tx, row.kind)
+    })
+  }
+
+  /**
+   * Deletes a generated card of the latest version: remembered by title key, so it is hidden now and dropped from
+   * later builds. The version itself (model output) is not rewritten. Frees a place.
+   */
+  dismissPreference(profileId: number, index: number, now = new Date()): void {
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(preferenceProfiles).where(eq(preferenceProfiles.id, profileId)).get()
+      const profile = row ? toPreferenceProfile(row) : null
+      if (!row || !profile) throw appError('notFound')
+      const card =
+        hasCards(profile.content) && Number.isInteger(index) ? profile.content.answer.preferences[index] : null
+      if (!card) throw appError('badId')
+      tx.insert(dismissedPreferences)
+        .values({
+          kind: profile.kind,
+          titleKey: preferenceTitleKey(card.title),
+          title: card.title,
+          conclusion: card.conclusion,
+          dismissedAt: now.toISOString()
+        })
+        .onConflictDoNothing()
+        .run()
+      this.bumpSetRevision(tx, profile.kind)
     })
   }
 
@@ -635,17 +811,27 @@ export class AppDb {
   }
 
   /**
-   * Saves one basic-information lookup. Fills only fields that are still empty when saving (a value the user
-   * typed during the lookup wins), adds confirmed stack entries that are not there yet, and records the sources
-   * of what was filled. Ambiguous or unknown companies keep their fields; only the outcome is stored.
-   * Returns the outcome and the fields that were filled.
+   * Saves one basic-information lookup. Ambiguous or unknown companies keep their fields; only the outcome is
+   * stored. Returns the outcome, the fields that changed, and (update mode) the fields kept because the user
+   * changed them during the lookup.
+   *
+   * - Default (`replace` null): fills only fields that are still empty when saving (a value the user typed during
+   *   the lookup wins), and adds confirmed stack entries that are not there yet.
+   * - Update existing (`replace` = the card as it was when the lookup started): every basic field with a valid
+   *   new value replaces the stored one, including text the user typed earlier, and a non-empty confirmed stack
+   *   replaces the stored stack. A null value or an empty stack keeps what is there. A field (or the stack) that
+   *   no longer matches the snapshot was changed meanwhile: it is kept and reported in `kept`.
+   *
+   * Sources and dates are recorded for every field the answer backs and that was saved. Notes, ratings, list
+   * status and job links are never touched.
    */
   applyCompanyBasicInfo(
     id: number,
     answer: CompanyInfoAnswer,
     model: string | null,
-    now = new Date()
-  ): { outcome: FillOutcome; filled: SourcedField[]; message: string } {
+    now = new Date(),
+    replace: FillSnapshot | null = null
+  ): { outcome: FillOutcome; filled: SourcedField[]; kept: SourcedField[]; message: string } {
     return this.orm.transaction((tx) => {
       const row = tx.select().from(companies).where(eq(companies.id, id)).get()
       if (!row) throw appError('notFound')
@@ -663,42 +849,72 @@ export class AppDb {
           model
         }
         tx.update(companies).set({ basicInfo: lastFill }).where(eq(companies.id, id)).run()
-        return { outcome, filled: [], message }
+        return { outcome, filled: [], kept: [], message }
       }
 
       const urlsFor = (f: SourcedField) => answer.sources.filter((s) => s.usedFor.includes(f)).map((s) => s.url)
       const next: Partial<BasicValues> = {}
-      for (const f of BASIC_FIELDS) if (!row[f]?.trim() && answer[f]) next[f] = answer[f]
+      const kept: SourcedField[] = []
+      /** Fields the answer backs and that were saved: their sources are recorded even when the value is the same. */
+      const backed: SourcedField[] = []
+      for (const f of BASIC_FIELDS) {
+        const value = answer[f]?.trim() ? answer[f] : null
+        if (!value) continue
+        if (!replace) {
+          if (!row[f]?.trim()) {
+            next[f] = value
+            backed.push(f)
+          }
+        } else if ((row[f] ?? null) !== (replace.values[f] ?? null)) kept.push(f)
+        else {
+          if (value !== row[f]) next[f] = value
+          backed.push(f)
+        }
+      }
       const filled: SourcedField[] = Object.keys(next) as BasicField[]
 
-      const have = new Set(facts.stack.map((x) => x.name.toLowerCase()))
-      const newStack = answer.stack
-        .filter((x) => !have.has(x.name.toLowerCase()))
-        .map((x) => ({
+      const toStack = (list: CompanyInfoAnswer['stack']) =>
+        list.map((x) => ({
           name: x.name,
           confirmed: true,
           evidence: x.evidence.map((e) => ({ url: e.url, quote: e.quote.slice(0, 300), checkedAt: t }))
         }))
-      if (newStack.length) filled.push('stack')
+      let stack = facts.stack
+      if (!replace) {
+        const have = new Set(facts.stack.map((x) => x.name.toLowerCase()))
+        const added = toStack(answer.stack.filter((x) => !have.has(x.name.toLowerCase())))
+        if (added.length) {
+          stack = [...facts.stack, ...added]
+          filled.push('stack')
+          backed.push('stack')
+        }
+      } else if (answer.stack.length) {
+        if (stackKey(facts.stack) !== replace.stack) kept.push('stack')
+        else {
+          stack = toStack(answer.stack)
+          if (stackKey(stack) !== stackKey(facts.stack)) filled.push('stack')
+          backed.push('stack')
+        }
+      }
 
       const knownUrls = new Set(facts.sources.map((x) => x.url))
-      const usedUrls = new Set(filled.flatMap(urlsFor))
+      const usedUrls = new Set(backed.flatMap(urlsFor))
       const sources = [
         ...facts.sources,
         ...[...usedUrls].filter((u) => !knownUrls.has(u)).map((url) => ({ url, checkedAt: t }))
       ]
       const fieldSources = [
-        ...facts.fieldSources.filter((x) => !filled.includes(x.field)),
-        ...filled.map((f) => ({ field: f, urls: urlsFor(f), origin: 'research' as const }))
+        ...facts.fieldSources.filter((x) => !backed.includes(x.field)),
+        ...backed.map((f) => ({ field: f, urls: urlsFor(f), origin: 'research' as const }))
       ]
       const after = { ...pickBasic(row), ...next }
       const missing = missingBasicFields(after)
-      const outcome: FillOutcome = missing.length === 0 ? 'filled' : filled.length ? 'partial' : 'not_found'
+      const outcome: FillOutcome = missing.length === 0 ? 'filled' : backed.length ? 'partial' : 'not_found'
       const message = missing.length ? `missing: ${missing.join(', ')}` : ''
       const lastFill: LastFill = { outcome, at: t, message, candidates: [], model }
       const nextFacts: CompanyFacts = {
         ...facts,
-        stack: [...facts.stack, ...newStack],
+        stack,
         sources,
         fieldSources,
         unknowns: answer.unknowns.slice(0, 20)
@@ -713,7 +929,7 @@ export class AppDb {
         .where(eq(companies.id, id))
         .run()
       if (filled.length && (row.rating !== null || row.note !== null)) this.bumpRevision(tx, 'company')
-      return { outcome, filled, message }
+      return { outcome, filled, kept, message }
     })
   }
 
@@ -909,7 +1125,7 @@ export class AppDb {
         company: r.company,
         title: r.title,
         url: r.url,
-        reason: r.reason as DroppedJob['reason'],
+        reason: upgradeRejectedReason(r.reason) as DroppedJob['reason'],
         details: r.details,
         summary: r.summary,
         locations: Array.isArray(r.locations) ? r.locations : [],
@@ -926,7 +1142,7 @@ export class AppDb {
   droppedFinding(id: number): JobFinding | null {
     const r = this.orm.select({ finding: droppedJobs.finding }).from(droppedJobs).where(eq(droppedJobs.id, id)).get()
     if (!r) throw appError('notFound')
-    const parsed = JobFinding.safeParse(r.finding)
+    const parsed = StoredJobFinding.safeParse(r.finding)
     return parsed.success ? parsed.data : null
   }
 
@@ -1386,7 +1602,7 @@ function toJobRow(r: typeof jobs.$inferSelect): JobRow {
     isDemo: r.isDemo,
     firstSeenAt: r.firstSeenAt,
     lastSeenAt: r.lastSeenAt,
-    finding: JobFinding.parse(r.finding),
+    finding: StoredJobFinding.parse(r.finding),
     companyId: r.companyId,
     rating: isJobRating(r.rating) ? r.rating : null,
     note: r.note,
@@ -1459,7 +1675,7 @@ function toCompanyInput(r: typeof companies.$inferSelect, jobTitles: string[]): 
 
 function toJobInput(r: typeof jobs.$inferSelect): JobInput {
   const brief = parseWith(JobBrief, r.brief)
-  const finding = JobFinding.safeParse(r.finding)
+  const finding = StoredJobFinding.safeParse(r.finding)
   const input: JobInput = {
     id: r.id,
     title: r.title,
@@ -1530,6 +1746,14 @@ function carriedOverDisabled(
 /** Jobs whose rating or note feeds the job profile: rated or noted, and not marked as non-existent. */
 function jobFeedbackInput() {
   return and(or(isNotNull(jobs.rating), isNotNull(jobs.note)), ne(jobs.validity, 'not_found'))
+}
+
+/** Text of the user's own preference: trimmed, not empty, not too long. */
+function customText(text: unknown): string {
+  const clean = typeof text === 'string' ? text.trim() : ''
+  if (!clean) throw appError('preferenceEmpty')
+  if (clean.length > MAX_CUSTOM_PREFERENCE_LENGTH) throw appError('preferenceTooLong')
+  return clean
 }
 
 /** Trimmed note; empty = no note. */

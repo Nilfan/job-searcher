@@ -43,7 +43,7 @@ export function makeJob(overrides: Partial<JobFinding> = {}): JobFinding {
       evidence: [ev]
     },
     experienceMatch: { matches: [{ requirement: 'React', candidateExperience: '7+ years' }], gaps: [] },
-    ukraineTies: { result: 'no_evidence_found', summary: 'Checked imprint and careers page', evidence: [] },
+    countryTies: [],
     suggestedBucket: 'needs_answer',
     summary: 'Strong frontend role; work authorization not disclosed.',
     ...overrides

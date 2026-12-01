@@ -98,7 +98,7 @@ export const en = {
   'reason.work_authorization': 'work authorization',
   'reason.salary': 'salary',
   'reason.domain': 'domain',
-  'reason.ukraine_ties': 'ties to Ukraine',
+  'reason.company_country': 'company linked to an excluded country',
   'reason.closed': 'closed',
   'reason.other': 'other',
 
@@ -179,9 +179,12 @@ export const en = {
   'salarySource.company_salary_guide': 'company salary guide',
   'salarySource.employee_reported': 'employee data',
   'salarySource.estimate': 'estimate',
-  'ukraine.confirmed': 'confirmed',
-  'ukraine.no_evidence_found': 'no evidence found in checked sources',
-  'ukraine.unverified': 'could not verify',
+  'countryTie.confirmed': 'link confirmed',
+  'countryTie.no_evidence_found': 'no evidence found in checked sources',
+  'countryTie.unverified': 'could not verify',
+  'countryTie.link.origin': 'origin',
+  'countryTie.link.office': 'office',
+  'countryTie.link.engineering_center': 'engineering center',
 
   'details.countries': 'Countries',
   'details.salary': 'Salary',
@@ -192,7 +195,7 @@ export const en = {
   'details.frontendLine': 'share: {level}; frameworks: {frameworks}',
   'details.scenario': 'Product scenario: {scenario}',
   'details.match': 'Match with my experience',
-  'details.ukraine': 'Ties to Ukraine',
+  'details.countryTies': 'Links to excluded countries',
   'details.liveness': 'Is it open',
   'details.evidence': 'Evidence',
 
@@ -239,8 +242,17 @@ export const en = {
   'rules.excludedRoleTypes': 'Excluded role types',
   'rules.excludedDomains': 'Excluded product domains',
   'rules.mustNotClaim': 'Never claim on my behalf',
-  'rules.excludeUkraineLinkedCompanies':
-    'Exclude companies with a confirmed Ukrainian origin, office or engineering center',
+  'rules.excludedCompanyCountries':
+    'Exclude companies with confirmed origin, an office or an engineering center in these countries',
+  'rules.excludedCompanyCountriesHint':
+    'One confirmed link is enough: origin, an office or an engineering center. A guess, an unavailable source or missing information does not exclude a company, and neither do employees’ nationality, the website’s language or the product being available there. Empty list = the rule is off. Ratings, notes and your blacklist are not changed.',
+  'rules.countryPlaceholder': 'Type countries separated by commas, e.g. Poland, Germany',
+  'rules.countryAddMore': 'Add another country…',
+  'rules.countryRemove': 'Remove {country}',
+  'rules.countryDismiss': 'Dismiss “{input}”',
+  'rules.countryUnknownNoOptions': '“{input}” is not a recognized country. Check the spelling.',
+  'rules.countryAmbiguous': '“{input}” can mean several countries. Pick one:',
+  'rules.countryUnknown': '“{input}” is not a recognized country. Check the spelling or pick:',
   'rules.softTitle': 'Soft preferences',
   'rules.softHint': 'Used to rank results; a role is never dropped only because it misses one. One item per line.',
   'rules.preferredRoles': 'Preferred roles',
@@ -398,6 +410,7 @@ export const en = {
   'companies.field.product': 'Product',
   'companies.field.industry': 'Industry',
   'companies.field.productType': 'Product type',
+  'companies.field.stack': 'Stack',
   'companies.field.description': 'Description',
   'companies.byUser': 'entered by you',
   'companies.stackUnknown': 'not confirmed by a source (does not affect completeness)',
@@ -418,7 +431,14 @@ export const en = {
   'fill.button': 'Fill Basic Information',
   'fill.title': 'Fill basic information',
   'fill.what':
-    'A short web lookup per company: official website, product and about pages, one extra source if needed. No jobs, salaries or hiring countries. Only empty fields are filled; your values are kept. Uses your ChatGPT plan.',
+    'A short web lookup per company: official website, product and about pages, one extra source if needed. No jobs, salaries or hiring countries. By default only empty fields are filled and your values are kept. Uses your ChatGPT plan.',
+  'fill.update': 'Update existing information',
+  'fill.updateHint':
+    'Research the selected companies again and replace the existing basic information with what is found. Notes, ratings and statuses are kept.',
+  'fill.willResearch': 'Will be researched ({n})',
+  'fill.willUpdate': 'complete; existing information will be updated',
+  'fill.updateBadge': 'updating existing information',
+  'fill.kept': 'Kept your changes made during the lookup: {fields}',
   'fill.willFill': 'Will be filled ({n})',
   'fill.missing': 'missing: {fields}',
   'fill.willSkip': 'Already complete, skipped ({n})',
@@ -529,10 +549,11 @@ export const en = {
   'prefs.builtModel': 'Model: {model}',
   'prefs.useInSearch': 'Use “{title}” in the search',
   'prefs.onHint': 'Used in the search. Untick to switch it off.',
-  'prefs.offHint': 'Switched off: not used in the search. Tick to use it again.',
+  'prefs.offHint': 'Switched off: not used in the search, but still takes a place. Tick to use it again.',
   'prefs.clear.company': 'Clear company preferences',
   'prefs.clear.job': 'Clear job preferences',
-  'prefs.clearWhat': 'The built preferences will be deleted, including the cards you switched off.',
+  'prefs.clearWhat':
+    'The built preferences will be deleted, including the cards you switched off. Suggestions you deleted may be suggested again by the next build. Your own preferences stay.',
   'prefs.clearKeeps.company':
     'Your company ratings, notes and company information stay, and so do the job preferences. You can build the profile again at any time.',
   'prefs.clearKeeps.job':
@@ -548,6 +569,30 @@ export const en = {
   'prefs.tentative': 'tentative',
   'prefs.counter': 'Points the other way',
   'prefs.caveats': 'Caveats',
+  'prefs.entries': 'Preferences',
+  'prefs.origin.custom': 'Custom',
+  'prefs.origin.generated': 'Generated',
+  'prefs.origin.customHint': 'Written by you. Counts as your explicit wish; it is not a hard rule.',
+  'prefs.origin.generatedHint': 'Suggested by the model from your ratings and notes.',
+  'prefs.edit': 'Edit',
+  'prefs.delete': 'Delete',
+  'prefs.deleteConfirm': 'Yes, delete',
+  'prefs.deleteHint': 'Delete this preference and free its place. Switching it off keeps the place.',
+  'prefs.dismissHint':
+    'Delete this suggestion and free its place. A rebuild will not suggest it again. Switching it off keeps the place.',
+  'prefs.custom.add': 'Add my preference',
+  'prefs.custom.save': 'Save',
+  'prefs.custom.text': 'Preference text',
+  'prefs.custom.direction': 'Effect on the search',
+  'prefs.custom.placeholder': 'For example: Developer tools for engineering teams',
+  'prefs.custom.hint':
+    'Saved right away, without ChatGPT and without ratings. Rebuilds keep it. “Lower priority” is not a ban: the blacklist and hard rules do not change.',
+  'prefs.custom.full':
+    'The profile has {max} preferences, the most it can hold (switched-off ones count). Delete one to add your own: switching off does not free a place.',
+  'prefs.noRoom':
+    'Your own preferences take all {max} places, so there is no room for suggestions. Delete one of them to build.',
+  'prefs.trimmed':
+    'Preferences saved. {n} suggestion(s) did not fit: you added your own preferences during the build. Delete some to make room and rebuild.',
   'prefs.lessIsNotBan':
     'Lower priority only: such records are still shown. The blacklist and your hard rules are not changed.',
   'prefs.ratingOf': '{n} of {max} stars',
@@ -574,6 +619,10 @@ export const en = {
   'prefs.aspect.work_format': 'work format',
   'prefs.aspect.seniority': 'seniority',
   'prefs.aspect.other': 'other',
+  'errors.preferenceEmpty': 'Write the preference first: an empty one is not saved.',
+  'errors.preferenceTooLong': 'The preference is too long. Keep it under 500 characters.',
+  'errors.preferencesFull':
+    'The profile already has 10 preferences. Delete one to add another: switching off does not free a place.',
   'errors.preferencesBusy': 'A preference profile is already being built. Wait for it or cancel it.',
 
   'validity.not_found': 'does not exist',

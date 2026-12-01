@@ -35,6 +35,7 @@ export function FillProgress() {
             : t('fill.finished', { filled: count('filled'), n: run.items.length })}
         </b>
         {run.model && <span className="muted small">{run.model}</span>}
+        {run.updateExisting && <span className="badge">{t('fill.updateBadge')}</span>}
         {run.running && (
           <button className="danger-outline stop-button" onClick={() => void cancelCompanyFill()}>
             <StopIcon />
@@ -60,6 +61,11 @@ export function FillProgress() {
             {/* Partial: the card's completeness column shows what is missing. */}
             {i.message && i.state !== 'partial' && (
               <span className="muted"> {i.message.startsWith('E:') ? translateError(t, i.message) : i.message}</span>
+            )}
+            {i.kept && i.kept.length > 0 && (
+              <div className="muted">
+                {t('fill.kept', { fields: i.kept.map((f) => t(`companies.field.${f}` as MessageKey)).join(', ') })}
+              </div>
             )}
           </li>
         ))}

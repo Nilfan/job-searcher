@@ -1,3 +1,4 @@
+import { normalizeCountryCodes } from '../../shared/search/countries'
 import { EMPTY_CRITERIA, HARD_RULE_LISTS, SOFT_CRITERIA_LISTS, type SearchCriteria } from '../../shared/search/request'
 
 const MAX_ITEMS = 50
@@ -33,7 +34,12 @@ export function normalizeCriteria(input: unknown): SearchCriteria {
   const result: SearchCriteria = {
     hard: {
       ...EMPTY_CRITERIA.hard,
-      excludeUkraineLinkedCompanies: hard.excludeUkraineLinkedCompanies === true
+      excludedCompanyCountries: Array.isArray(hard.excludedCompanyCountries)
+        ? normalizeCountryCodes(hard.excludedCompanyCountries)
+        : // Before Stage 3.8 the rule was one checkbox for Ukraine: the same choice, kept (the migration rewrites it too).
+          hard.excludeUkraineLinkedCompanies === true
+          ? ['UA']
+          : []
     },
     soft: {
       ...EMPTY_CRITERIA.soft,

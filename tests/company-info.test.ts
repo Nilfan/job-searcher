@@ -270,3 +270,175 @@ describe('manual edit and session options', () => {
       expect(parseCompanyInfoOutput(demoCompanyInfoAnswer(`"name": "${name}"`)).ok).toBe(true)
   })
 })
+
+describe('update existing information (Stage 3.6 follow-up)', () => {
+  const OLD = {
+    website: 'https://old.example',
+    product: 'Old product',
+    industry: 'Old industry',
+    productType: 'Old type',
+    description: 'My own description.'
+  }
+  const NEW_SRC = 'https://acme.example/product'
+  const ev = (quote: string) => [{ url: 'https://acme.example/blog', quote }]
+  const run = (s: CompanyInfoService, ids: number[], update: boolean) =>
+    s.fill(ids, { model: null, effort: null }, update)
+
+  /** A complete company with a note, a rating, a list status and a stack. */
+  function complete(name = 'Acme'): number {
+    const id = db.addCompany(name)
+    db.setCompanyBasicInfo(id, OLD)
+    db.setCompanyFacts(id, {
+      facts: { ...db.getCompany(id)!.facts, stack: [{ name: 'PHP', confirmed: true, evidence: [] }] }
+    })
+    db.setCompanyRating(id, 4)
+    db.setCompanyNote(id, 'Liked the team')
+    db.setCompanyListStatusById(id, 'known', 'met them')
+    return id
+  }
+
+  it('the plan is recounted for the mode: off skips complete companies, on researches every selected one', () => {
+    const full = complete()
+    const empty = db.addCompany('Beta')
+    const s = service(new FakeResearchAdapter(() => found()))
+    expect(s.plan([full, empty])).toMatchObject({
+      updateExisting: false,
+      targets: [{ id: empty }],
+      skipped: [{ id: full }]
+    })
+    const on = s.plan([full, empty], true)
+    expect(on.updateExisting).toBe(true)
+    expect(on.skipped).toEqual([])
+    expect(on.targets.map((x) => [x.id, x.missing.length])).toEqual([
+      [full, 0],
+      [empty, 5]
+    ])
+  })
+
+  it('off: complete companies are skipped and nothing is replaced (unchanged behaviour)', async () => {
+    const full = complete()
+    const adapter = new FakeResearchAdapter(() => found())
+    const state = await run(service(adapter), [full], false)
+    expect(adapter.sessions).toEqual([])
+    expect(state).toMatchObject({ updateExisting: false, items: [{ state: 'skipped' }] })
+    expect(db.getCompany(full)).toMatchObject(OLD)
+  })
+
+  it('on: replaces basic fields (also text typed by the user) and stack, with sources; keeps notes, ratings and statuses', async () => {
+    const full = complete()
+    const revision = db.feedbackRevision('company')
+    const answer = found({
+      stack: [{ name: 'Go', evidence: ev('our backend is written in Go') }],
+      sources: [
+        { url: NEW_SRC, usedFor: ['website', 'product', 'industry', 'productType', 'description'] },
+        { url: 'https://acme.example/blog', usedFor: ['stack'] }
+      ]
+    })
+    const adapter = new FakeResearchAdapter(() => answer)
+    const state = await run(service(adapter), [full], true)
+    expect(adapter.prompts[0]).toContain('Update mode: check EVERY field')
+    expect(state).toMatchObject({ updateExisting: true, items: [{ state: 'filled', kept: [] }] })
+    const c = db.getCompany(full)!
+    expect(c).toMatchObject({
+      website: 'https://acme.example',
+      product: 'Tracing',
+      description: expect.stringContaining('tracing'),
+      rating: 4,
+      note: 'Liked the team',
+      status: 'known'
+    })
+    expect(c.facts.stack.map((x) => x.name)).toEqual(['Go'])
+    expect(c.facts.fieldSources.find((x) => x.field === 'description')).toMatchObject({
+      urls: [NEW_SRC],
+      origin: 'research'
+    })
+    expect(c.facts.sources.map((x) => x.url)).toEqual(expect.arrayContaining([NEW_SRC]))
+    // Significant facts of a rated company changed: its profile becomes outdated.
+    expect(db.feedbackRevision('company')).toBeGreaterThan(revision)
+  })
+
+  it('on: a null value or an empty stack keeps what is there; nothing new leaves the revision alone', async () => {
+    const full = complete()
+    const revision = db.feedbackRevision('company')
+    const answer = found({
+      ...OLD,
+      description: null,
+      stack: [],
+      sources: [{ url: NEW_SRC, usedFor: ['website', 'product', 'industry', 'productType'] }],
+      unknowns: ['description', 'stack']
+    })
+    const state = await run(service(new FakeResearchAdapter(() => answer)), [full], true)
+    expect(state.items[0].state).toBe('filled')
+    const c = db.getCompany(full)!
+    expect(c).toMatchObject(OLD)
+    expect(c.facts.stack.map((x) => x.name)).toEqual(['PHP'])
+    // The user's own description keeps its origin; confirmed fields get their source.
+    expect(c.facts.fieldSources.find((x) => x.field === 'description')?.origin).toBe('user')
+    expect(c.facts.fieldSources.find((x) => x.field === 'product')).toMatchObject({
+      origin: 'research',
+      urls: [NEW_SRC]
+    })
+    expect(db.feedbackRevision('company')).toBe(revision)
+  })
+
+  it('on: ambiguous, not found, error and cancel never empty known fields', async () => {
+    const ids = ['Ambig', 'Gone', 'Broken'].map((n) => complete(n))
+    const blank = { website: null, product: null, industry: null, productType: null, description: null }
+    const adapter = new FakeResearchAdapter((_n, prompt) => {
+      if (prompt.includes('"name": "Broken"')) throw new Error('network down')
+      const status = prompt.includes('"name": "Ambig"') ? 'ambiguous' : 'not_found'
+      return found({
+        identity: {
+          status,
+          matchedName: null,
+          explanation: 'unclear',
+          candidates: status === 'ambiguous' ? [{ name: 'Ambig A', website: null, note: 'one of two' }] : []
+        },
+        ...blank,
+        sources: []
+      })
+    })
+    const state = await run(service(adapter), ids, true)
+    expect(state.items.map((i) => i.state)).toEqual(['needs_clarification', 'not_found', 'error'])
+    for (const id of ids) {
+      expect(db.getCompany(id)).toMatchObject({ ...OLD, rating: 4, note: 'Liked the team' })
+      expect(db.getCompany(id)!.facts.stack.map((x) => x.name)).toEqual(['PHP'])
+    }
+
+    const slow = complete('Slow')
+    const s = service(new FakeResearchAdapter(() => found(), 150))
+    const pending = run(s, [slow], true)
+    await new Promise((r) => setTimeout(r, 20))
+    s.cancel()
+    expect((await pending).items[0].state).toBe('cancelled')
+    expect(db.getCompany(slow)).toMatchObject(OLD)
+  })
+
+  it('on: a field the user changes during the lookup is kept and reported; the others are replaced', async () => {
+    const full = complete()
+    const adapter = new FakeResearchAdapter(() => {
+      db.setCompanyBasicInfo(full, { description: 'Edited while it ran.' })
+      db.setCompanyFacts(full, {
+        facts: { ...db.getCompany(full)!.facts, stack: [{ name: 'Rust', confirmed: true, evidence: [] }] }
+      })
+      return found({ stack: [{ name: 'Go', evidence: ev('Go everywhere') }] })
+    })
+    const state = await run(service(adapter), [full], true)
+    expect(state.items[0].kept).toEqual(['description', 'stack'])
+    const c = db.getCompany(full)!
+    expect(c.description).toBe('Edited while it ran.')
+    expect(c.facts.stack.map((x) => x.name)).toEqual(['Rust'])
+    expect(c.product).toBe('Tracing')
+  })
+
+  it('the mode is not remembered: the next run without it fills only gaps again', async () => {
+    const full = complete()
+    const s = service(new FakeResearchAdapter(() => found()))
+    await run(s, [full], true)
+    db.setCompanyBasicInfo(full, { product: 'Mine again' })
+    const adapter = new FakeResearchAdapter(() => found())
+    await run(service(adapter), [full], false)
+    expect(adapter.sessions).toEqual([])
+    expect(db.getCompany(full)!.product).toBe('Mine again')
+  })
+})

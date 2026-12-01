@@ -4,6 +4,7 @@ import type { Language } from '../../shared/types'
 import type { AppDb } from '../db'
 import type { AiGate } from '../ai-gate'
 import type { ResearchAdapter } from '../search/adapters'
+import { confirmedCountryTie, countryTieReason } from '../search/country-rule'
 import { userMessage } from '../search/service'
 import { buildJobVerifyPrompt, buildJobVerifyRepairPrompt } from './prompt'
 import { parseJobVerifyOutput } from './validate'
@@ -91,7 +92,10 @@ export class JobVerifyService {
         )
       if (!outcome.ok) throw appError('schemaFailedTwice', outcome.errors.slice(0, 5).join('; '))
       db.applyVerifiedJob(jobId, outcome.answer.finding, this.now())
-      return { notes: outcome.answer.notes }
+      // The user added this job by hand, so it stays; the country rule (Stage 3.8) is reported, not applied.
+      const tie = confirmedCountryTie(outcome.answer.finding, db.getCriteria().hard.excludedCompanyCountries)
+      const rule = tie ? `Breaks your company-country rule: ${countryTieReason(tie)}.` : ''
+      return { notes: [rule, outcome.answer.notes].filter(Boolean).join('\n') }
     } catch (error) {
       const reason = controller.signal.reason
       if (reason === 'cancelled') throw appError('cancelled')

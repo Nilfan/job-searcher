@@ -36,8 +36,12 @@ export interface HardRules {
   excludedSeniority: string[]
   excludedRoleTypes: string[]
   excludedDomains: string[]
-  /** Exclude companies with a confirmed Ukrainian origin, office or engineering center. */
-  excludeUkraineLinkedCompanies: boolean
+  /**
+   * Stage 3.8: ISO 3166-1 alpha-2 codes. Exclude a company with a CONFIRMED origin, office or engineering center
+   * in any of these countries (one confirmed link is enough). Empty = the rule is off. Separate from the job
+   * geography (Preferences.countries), industries and soft preferences.
+   */
+  excludedCompanyCountries: string[]
   /** Facts the model must never claim on the candidate's behalf, even if a job asks for them. */
   mustNotClaim: string[]
 }
@@ -75,7 +79,7 @@ export const EMPTY_CRITERIA: SearchCriteria = {
     excludedSeniority: [],
     excludedRoleTypes: [],
     excludedDomains: [],
-    excludeUkraineLinkedCompanies: false,
+    excludedCompanyCountries: [],
     mustNotClaim: []
   },
   soft: { preferredRoles: [], allowNonSeniorTitles: true, interestingDomains: [] }

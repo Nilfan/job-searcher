@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { HARD_RULE_LISTS, SOFT_CRITERIA_LISTS, type SearchCriteria } from '@contract/search/request'
 import { setProfile } from '@/entities/profile'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
+import { CountryTagsInput } from './CountryTagsInput'
 
 type HardList = (typeof HARD_RULE_LISTS)[number]
 type SoftList = (typeof SOFT_CRITERIA_LISTS)[number]
@@ -10,7 +11,7 @@ type SoftList = (typeof SOFT_CRITERIA_LISTS)[number]
 interface Form {
   hard: Record<HardList, string>
   soft: Record<SoftList, string>
-  excludeUkraineLinkedCompanies: boolean
+  excludedCompanyCountries: string[]
   allowNonSeniorTitles: boolean
 }
 
@@ -18,7 +19,7 @@ function toForm(c: SearchCriteria): Form {
   return {
     hard: Object.fromEntries(HARD_RULE_LISTS.map((k) => [k, c.hard[k].join('\n')])) as Form['hard'],
     soft: Object.fromEntries(SOFT_CRITERIA_LISTS.map((k) => [k, c.soft[k].join('\n')])) as Form['soft'],
-    excludeUkraineLinkedCompanies: c.hard.excludeUkraineLinkedCompanies,
+    excludedCompanyCountries: c.hard.excludedCompanyCountries,
     allowNonSeniorTitles: c.soft.allowNonSeniorTitles
   }
 }
@@ -36,7 +37,7 @@ function fromForm(f: Form): SearchCriteria {
       excludedSeniority: lines(f.hard.excludedSeniority),
       excludedRoleTypes: lines(f.hard.excludedRoleTypes),
       excludedDomains: lines(f.hard.excludedDomains),
-      excludeUkraineLinkedCompanies: f.excludeUkraineLinkedCompanies,
+      excludedCompanyCountries: f.excludedCompanyCountries,
       mustNotClaim: lines(f.hard.mustNotClaim)
     },
     soft: {
@@ -90,14 +91,12 @@ export function SearchRulesForm(props: { saved: SearchCriteria }) {
         <h3>{t('rules.hardTitle')}</h3>
         <p className="muted">{t('rules.hardHint')}</p>
         {HARD_RULE_LISTS.map((k) => listField('hard', k))}
-        <label className="checkbox block">
-          <input
-            type="checkbox"
-            checked={form.excludeUkraineLinkedCompanies}
-            onChange={(e) => setForm({ ...form, excludeUkraineLinkedCompanies: e.target.checked })}
-          />
-          {t('rules.excludeUkraineLinkedCompanies')}
-        </label>
+        <CountryTagsInput
+          label={t('rules.excludedCompanyCountries')}
+          value={form.excludedCompanyCountries}
+          onChange={(excludedCompanyCountries) => setForm({ ...form, excludedCompanyCountries })}
+        />
+        <p className="muted small">{t('rules.excludedCompanyCountriesHint')}</p>
       </div>
 
       <div className="card">

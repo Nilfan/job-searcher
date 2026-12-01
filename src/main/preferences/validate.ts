@@ -1,4 +1,5 @@
 import {
+  MAX_PREFERENCES,
   CompanyPreferenceCards,
   JobPreferenceCards,
   NEGATIVE_UP_TO,
@@ -32,14 +33,16 @@ export function capConfidence<T extends Pick<Preference, 'supportingIds' | 'conf
  * - every card cites at least one record, only records that were sent, and none that has only a name;
  * - a record supports a direction only if its rating points that way or it has a note saying why;
  * - counter-examples are records that were sent and are not also supporting;
- * - no two cards with the same title.
+ * - no two cards with the same title;
+ * - no more cards than `limit` (the places the user's own preferences leave free).
  * Returns the answer with confidence capped and single-record cards marked tentative, or readable errors for
  * one repair request.
  */
 export function parsePreferenceOutput(
   kind: ProfileKind,
   raw: string,
-  records: readonly (CompanyInput | JobInput)[]
+  records: readonly (CompanyInput | JobInput)[],
+  limit = MAX_PREFERENCES
 ): PreferenceOutcome<PreferenceCards> {
   const text = raw
     .trim()
@@ -62,6 +65,8 @@ export function parsePreferenceOutput(
   const byId = new Map(records.map((r) => [r.id, r]))
   const errors: string[] = []
   const titles = new Map<string, number>()
+  if (answer.preferences.length > limit)
+    errors.push(`preferences: ${answer.preferences.length} cards, at most ${limit} allowed; keep the strongest`)
   answer.preferences.forEach((p, i) => {
     const at = `preferences.${i}`
     if (p.supportingIds.length === 0) errors.push(`${at}.supportingIds: cite at least one record`)

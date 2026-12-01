@@ -72,7 +72,12 @@ const api: AppApi = {
     build: (kind) => ipcRenderer.invoke('preferences:build', kind),
     cancel: () => ipcRenderer.invoke('preferences:cancel'),
     clear: (kind) => ipcRenderer.invoke('preferences:clear', kind),
-    setEnabled: (profileId, index, enabled) => ipcRenderer.invoke('preferences:setEnabled', profileId, index, enabled)
+    setEnabled: (profileId, index, enabled) => ipcRenderer.invoke('preferences:setEnabled', profileId, index, enabled),
+    dismiss: (profileId, index) => ipcRenderer.invoke('preferences:dismiss', profileId, index),
+    addCustom: (kind, text, direction) => ipcRenderer.invoke('preferences:addCustom', kind, text, direction),
+    updateCustom: (id, text, direction) => ipcRenderer.invoke('preferences:updateCustom', id, text, direction),
+    setCustomEnabled: (id, enabled) => ipcRenderer.invoke('preferences:setCustomEnabled', id, enabled),
+    deleteCustom: (id) => ipcRenderer.invoke('preferences:deleteCustom', id)
   },
   companies: {
     list: () => ipcRenderer.invoke('companies:list'),
@@ -86,8 +91,9 @@ const api: AppApi = {
     current: () => ipcRenderer.invoke('ai:current')
   },
   companyInfo: {
-    plan: (ids) => ipcRenderer.invoke('companyInfo:plan', ids),
-    fill: (ids, model, effort) => ipcRenderer.invoke('companyInfo:fill', ids, model, effort),
+    plan: (ids, updateExisting) => ipcRenderer.invoke('companyInfo:plan', ids, updateExisting),
+    fill: (ids, model, effort, updateExisting) =>
+      ipcRenderer.invoke('companyInfo:fill', ids, model, effort, updateExisting),
     state: () => ipcRenderer.invoke('companyInfo:state'),
     cancel: () => ipcRenderer.invoke('companyInfo:cancel')
   },

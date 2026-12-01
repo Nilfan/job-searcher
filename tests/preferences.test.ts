@@ -269,7 +269,7 @@ describe('preference cards (Stage 3.5)', () => {
     const result = await service(new FakeResearchAdapter(() => answer)).build('company')
     if (result.status !== 'built') throw new Error('not built')
     expect(result.profile.content.format).toBe(2)
-    const signals = searchSignals(result.profile.content, result.profile.records)
+    const signals = searchSignals(db.preferenceItems('company'), result.profile.records)
     expect(signals.map((x) => [x.title, x.direction, x.tentative])).toEqual([
       ['Observability', 'more', false],
       ['Food delivery', 'less', true]
@@ -334,7 +334,7 @@ describe('preference cards (Stage 3.5)', () => {
     db.savePreferenceProfile({ content: legacy, records, inputRevision: revision, model: null })
     const saved = db.latestPreferenceProfile('company')
     expect(saved?.content.format).toBeUndefined()
-    expect(saved && searchSignals(saved.content, saved.records)).toEqual([])
+    expect(saved && searchSignals(db.preferenceItems('company'), saved.records)).toEqual([])
   })
 })
 
@@ -494,7 +494,7 @@ describe('switching preference cards on and off', () => {
     const saved = db.latestPreferenceProfile('company')!
     expect(saved.disabled).toEqual([0])
     expect(saved.content.format === 2 && saved.content.answer.preferences).toHaveLength(2)
-    expect(searchSignals(saved.content, saved.records, saved.disabled).map((x) => x.title)).toEqual(['Developer tools'])
+    expect(searchSignals(db.preferenceItems('company'), saved.records).map((x) => x.title)).toEqual(['Developer tools'])
     expect(s.state().find((x) => x.kind === 'company')?.stale).toBe(false)
 
     s.setEnabled(built.profile.id, 0, true)
@@ -526,5 +526,238 @@ describe('switching preference cards on and off', () => {
     if (built.status !== 'built') throw new Error('not built')
     expect(() => s.setEnabled(9999, 0, false)).toThrow(/E:notFound/)
     expect(() => s.setEnabled(built.profile.id, 5, false)).toThrow(/E:badId/)
+  })
+})
+
+describe('managing preferences by hand (Stage 3.7)', () => {
+  const cards = (ids: number[], titles: string[]) =>
+    companyAnswer(ids, { preferences: titles.map((title) => card(ids, { title, conclusion: `Prefers ${title}` })) })
+  const items = (kind: 'company' | 'job' = 'company') => db.preferenceItems(kind)
+  const summary = (kind: 'company' | 'job' = 'company') =>
+    items(kind).map((x) => [x.origin, x.origin === 'custom' ? x.custom.text : x.card.title, x.enabled])
+
+  it('a custom preference needs no ratings and no model call, and is passed to the search', () => {
+    const adapter = new FakeResearchAdapter(() => 'unused')
+    const s = service(adapter)
+    const before = db.preferenceSetRevision('job')
+    s.addCustom('job', '  Product teams with design ownership  ', 'more')
+    s.addCustom('job', 'Agency work', 'less')
+    expect(adapter.prompts).toEqual([])
+    expect(db.preferenceSetRevision('job')).toBeGreaterThan(before)
+    expect(db.preferenceSetRevision('company')).toBe(0)
+    expect(summary('job')).toEqual([
+      ['custom', 'Product teams with design ownership', true],
+      ['custom', 'Agency work', true]
+    ])
+    expect(items('company')).toEqual([])
+    expect(s.state().find((x) => x.kind === 'job')).toMatchObject({ inputCount: 0, profile: null })
+    // Explicit wishes: no made-up basis or confidence.
+    expect(searchSignals(items('job'), [])).toEqual([
+      expect.objectContaining({ origin: 'custom', direction: 'more', confidence: null, basis: [], tentative: false }),
+      expect.objectContaining({ origin: 'custom', title: 'Agency work', direction: 'less' })
+    ])
+  })
+
+  it('edits, switches off and deletes a custom preference; empty or too long text is refused', () => {
+    const s = service(new FakeResearchAdapter(() => 'unused'))
+    s.addCustom('company', 'Developer tools', 'more')
+    const id = db.customPreferences('company')[0].id
+    expect(() => s.addCustom('company', '   ', 'more')).toThrow(/E:preferenceEmpty/)
+    expect(() => s.updateCustom(id, '', 'more')).toThrow(/E:preferenceEmpty/)
+    expect(() => s.addCustom('company', 'x'.repeat(501), 'more')).toThrow(/E:preferenceTooLong/)
+    expect(() => s.updateCustom(9999, 'x', 'more')).toThrow(/E:notFound/)
+
+    s.updateCustom(id, 'Developer tools for data teams', 'less')
+    expect(db.customPreferences('company')[0]).toMatchObject({
+      text: 'Developer tools for data teams',
+      direction: 'less'
+    })
+    s.setCustomEnabled(id, false)
+    expect(summary()).toEqual([['custom', 'Developer tools for data teams', false]])
+    expect(searchSignals(items(), [])).toEqual([])
+    s.deleteCustom(id)
+    expect(items()).toEqual([])
+  })
+
+  it('at most ten entries in total, switched-off included; deleting frees a place, switching off does not', async () => {
+    const ids = rateCompanies()
+    const s = service(new FakeResearchAdapter(() => cards(ids, ['Observability', 'Developer tools', 'Data platforms'])))
+    const built = await s.build('company')
+    if (built.status !== 'built') throw new Error('not built')
+    for (let n = 1; n <= 7; n++) s.addCustom('company', `Own ${n}`, 'more')
+    expect(items()).toHaveLength(10)
+    expect(() => s.addCustom('company', 'Own 8', 'more')).toThrow(/E:preferencesFull/)
+
+    s.setEnabled(built.profile.id, 0, false)
+    s.setCustomEnabled(db.customPreferences('company')[0].id, false)
+    expect(() => s.addCustom('company', 'Own 8', 'more')).toThrow(/E:preferencesFull/)
+
+    s.dismiss(built.profile.id, 1) // "Developer tools"
+    expect(
+      items()
+        .map((x) => (x.origin === 'generated' ? x.card.title : null))
+        .filter(Boolean)
+    ).toEqual(['Observability', 'Data platforms'])
+    s.addCustom('company', 'Own 8', 'more')
+    expect(() => s.addCustom('company', 'Own 9', 'more')).toThrow(/E:preferencesFull/)
+    s.deleteCustom(db.customPreferences('company')[0].id)
+    s.addCustom('company', 'Own 9', 'more')
+    // The job profile has its own ten places.
+    s.addCustom('job', 'Own job wish', 'more')
+    // The model output of the version is not rewritten.
+    const saved = db.latestPreferenceProfile('company')!
+    expect(saved.content.format === 2 && saved.content.answer.preferences).toHaveLength(3)
+  })
+
+  it('a rebuild keeps custom entries and choices, fills only free places, and does not bring a deleted card back', async () => {
+    const ids = rateCompanies()
+    let answer = cards(ids, ['Observability', 'Developer tools', 'Data platforms'])
+    const adapter = new FakeResearchAdapter(() => answer)
+    const s = service(adapter)
+    const v1 = await s.build('company')
+    if (v1.status !== 'built') throw new Error('not built')
+    s.dismiss(v1.profile.id, 1) // "Developer tools"
+    s.setEnabled(v1.profile.id, 2, false) // "Data platforms"
+    for (let n = 1; n <= 7; n++) s.addCustom('company', `Own ${n}`, n === 1 ? 'less' : 'more')
+    s.setCustomEnabled(db.customPreferences('company')[0].id, false)
+
+    // The model sees the free places, the user's own entries and the deleted suggestion.
+    answer = cards(ids, ['Observability', 'developer tools', 'data PLATFORMS'])
+    const v2 = await s.build('company')
+    const prompt = adapter.prompts.at(-1)!
+    expect(prompt).toContain('Return from 1 to 3 preferences')
+    expect(prompt).toContain('<<<OWN')
+    expect(prompt).toContain('"text": "Own 1"')
+    expect(prompt).toContain('<<<DELETED')
+    expect(prompt).toContain('"title": "Developer tools"')
+    if (v2.status !== 'built') throw new Error('not built')
+    expect(v2.trimmed).toBe(0)
+    expect(summary().filter(([o]) => o === 'generated')).toEqual([
+      ['generated', 'Observability', true],
+      ['generated', 'data PLATFORMS', false]
+    ])
+    expect(summary().filter(([o]) => o === 'custom')).toHaveLength(7)
+    expect(db.customPreferences('company')[0]).toMatchObject({ text: 'Own 1', enabled: false, direction: 'less' })
+  })
+
+  it('more cards than free places get one repair request', async () => {
+    const ids = rateCompanies()
+    let attempt = 0
+    const adapter = new FakeResearchAdapter(() =>
+      ++attempt === 1 ? cards(ids, ['A', 'B', 'C']) : cards(ids, ['A', 'B'])
+    )
+    const s = service(adapter)
+    for (let n = 1; n <= 8; n++) s.addCustom('company', `Own ${n}`, 'more')
+    const result = await s.build('company')
+    expect(adapter.prompts).toHaveLength(2)
+    expect(adapter.prompts[1]).toContain('at most 2 allowed')
+    expect(
+      result.status === 'built' && result.profile.content.format === 2 && result.profile.content.answer.preferences
+    ).toHaveLength(2)
+  })
+
+  it('when custom entries take all ten places, the build explains it without calling the model', async () => {
+    rateCompanies()
+    const adapter = new FakeResearchAdapter(() => 'unused')
+    const s = service(adapter)
+    for (let n = 1; n <= 10; n++) s.addCustom('company', `Own ${n}`, 'more')
+    expect(await s.build('company')).toEqual({ status: 'no_room' })
+    expect(adapter.prompts).toEqual([])
+    expect(db.latestPreferenceProfile('company')).toBeNull()
+  })
+
+  it('custom entries added during a build keep their places: the new cards are cut to fit', async () => {
+    const ids = rateCompanies()
+    const s = service(
+      new FakeResearchAdapter(() => {
+        for (let n = 1; n <= 9; n++) db.addCustomPreference('company', `Own ${n}`, 'more')
+        return cards(ids, ['Observability', 'Developer tools'])
+      })
+    )
+    const result = await s.build('company')
+    expect(result.status === 'built' && result.trimmed).toBe(1)
+    expect(items()).toHaveLength(10)
+  })
+
+  it('a failed build keeps custom entries and the previous version with its choices', async () => {
+    const ids = rateCompanies()
+    let fail = false
+    const s = service(
+      new FakeResearchAdapter(() => {
+        if (fail) throw new Error('model is down')
+        return cards(ids, ['Observability', 'Developer tools'])
+      })
+    )
+    const v1 = await s.build('company')
+    if (v1.status !== 'built') throw new Error('not built')
+    s.setEnabled(v1.profile.id, 0, false)
+    s.addCustom('company', 'Own', 'more')
+    const before = summary()
+    fail = true
+    await expect(s.build('company')).rejects.toThrow()
+    expect(summary()).toEqual(before)
+  })
+
+  it('profiles built before Stage 3.7 become generated entries with their checkboxes', async () => {
+    const ids = rateCompanies()
+    const s = service(new FakeResearchAdapter(() => cards(ids, ['Observability', 'Developer tools'])))
+    const built = await s.build('company')
+    if (built.status !== 'built') throw new Error('not built')
+    s.setEnabled(built.profile.id, 1, false)
+    expect(summary()).toEqual([
+      ['generated', 'Observability', true],
+      ['generated', 'Developer tools', false]
+    ])
+  })
+
+  it('clearing the profile keeps custom entries and forgets deleted suggestions', async () => {
+    const ids = rateCompanies()
+    const s = service(new FakeResearchAdapter(() => cards(ids, ['Observability'])))
+    const v1 = await s.build('company')
+    if (v1.status !== 'built') throw new Error('not built')
+    s.dismiss(v1.profile.id, 0)
+    s.addCustom('company', 'Own', 'more')
+    s.clear('company')
+    expect(summary()).toEqual([['custom', 'Own', true]])
+    expect(db.dismissedPreferences('company')).toEqual([])
+    await s.build('company')
+    expect(summary()).toEqual([
+      ['custom', 'Own', true],
+      ['generated', 'Observability', true]
+    ])
+  })
+
+  it('every change to the effective set changes its revision; ratings do not', async () => {
+    const ids = rateCompanies()
+    const s = service(new FakeResearchAdapter(() => cards(ids, ['Observability', 'Developer tools'])))
+    const rev = () => db.preferenceSetRevision('company')
+    let last = rev()
+    const changed = () => {
+      const now = rev()
+      const moved = now !== last
+      last = now
+      return moved
+    }
+    const built = await s.build('company')
+    if (built.status !== 'built') throw new Error('not built')
+    expect(changed()).toBe(true)
+    s.setEnabled(built.profile.id, 0, false)
+    expect(changed()).toBe(true)
+    s.dismiss(built.profile.id, 1)
+    expect(changed()).toBe(true)
+    s.addCustom('company', 'Own', 'more')
+    expect(changed()).toBe(true)
+    const id = db.customPreferences('company')[0].id
+    s.updateCustom(id, 'Own 2', 'less')
+    expect(changed()).toBe(true)
+    s.setCustomEnabled(id, false)
+    expect(changed()).toBe(true)
+    s.deleteCustom(id)
+    expect(changed()).toBe(true)
+    // Manual changes do not make the generated profile outdated; a rating does, but leaves the set alone.
+    expect(s.state().find((x) => x.kind === 'company')?.stale).toBe(false)
+    db.setCompanyRating(ids[0], 1)
+    expect(changed()).toBe(false)
+    expect(s.state().find((x) => x.kind === 'company')?.stale).toBe(true)
   })
 })

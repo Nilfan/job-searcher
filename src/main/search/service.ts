@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Language, PromptPreview, RunSummary, RunTrigger } from '../../shared/types'
 import { classifyError } from '../codex-chat'
 import { droppedKey, type AppDb } from '../db'
+import { confirmedCountryTie, countryTieReason } from './country-rule'
 import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
 import { buildRepairPrompt, buildSearchPrompt } from './prompt'
@@ -80,7 +81,13 @@ export interface SearchServiceDeps {
 export class SearchService {
   private controller: AbortController | null = null
   /** The latest previewed prompt; only this one can be confirmed. */
-  private preview_: { id: string; prompt: string; createdAt: Date; lastRunId: number | null } | null = null
+  private preview_: {
+    id: string
+    prompt: string
+    createdAt: Date
+    lastRunId: number | null
+    preferenceSet: string
+  } | null = null
 
   constructor(private readonly deps: SearchServiceDeps) {}
 
@@ -131,7 +138,7 @@ export class SearchService {
     const prompt = this.buildPrompt()
     const createdAt = this.now()
     const id = randomUUID()
-    this.preview_ = { id, prompt, createdAt, lastRunId: this.deps.db.lastRunId() }
+    this.preview_ = { id, prompt, createdAt, lastRunId: this.deps.db.lastRunId(), preferenceSet: this.preferenceSet() }
     return {
       id,
       prompt,
@@ -141,13 +148,27 @@ export class SearchService {
     }
   }
 
-  /** The confirmed preview's prompt; refuses an unknown, old, or outdated one (another run happened since). */
+  /**
+   * Revisions of both effective preference sets (Stage 3.7) and the search rules (Stage 3.8): any change to them
+   * outdates a prepared prompt.
+   */
+  private preferenceSet(): string {
+    // The hard rules too (Stage 3.8: changing the exclusion countries needs a new preview).
+    return `${this.deps.db.preferenceSetRevision('company')}:${this.deps.db.preferenceSetRevision('job')}:${JSON.stringify(this.deps.db.getCriteria())}`
+  }
+
+  /**
+   * The confirmed preview's prompt; refuses an unknown, old, or outdated one (another run happened since, or the
+   * preferences the search would use changed).
+   */
   private takePreview(previewId: string): string {
     const p = this.preview_
     if (!p || p.id !== previewId) throw appError('promptExpired')
     this.preview_ = null
     const stale =
-      this.now().getTime() - p.createdAt.getTime() > PREVIEW_TTL_MS || this.deps.db.lastRunId() !== p.lastRunId
+      this.now().getTime() - p.createdAt.getTime() > PREVIEW_TTL_MS ||
+      this.deps.db.lastRunId() !== p.lastRunId ||
+      this.preferenceSet() !== p.preferenceSet
     if (stale) throw appError('promptExpired')
     return p.prompt
   }
@@ -209,6 +230,7 @@ export class SearchService {
       // App rule: a blacklisted company ("rejected"/"excluded") is never stored as a job, whatever the model said.
       const rejected: RejectedCandidate[] = [...outcome.result.rejected]
       const droppedFindings = new Map<string, JobFinding>()
+      const countries = db.getCriteria().hard.excludedCompanyCountries
       let stored = 0
       for (const job of outcome.result.jobs) {
         const status = db.companyStatus(job.company)
@@ -222,6 +244,24 @@ export class SearchService {
             techStack: job.techStack,
             reason: 'company_on_list',
             details: `Dropped by the app: company is on the list with status "${status}"`
+          }
+          rejected.push(candidate)
+          droppedFindings.set(droppedKey(candidate), job)
+          continue
+        }
+        // App rule (Stage 3.8): a confirmed, evidenced link to an excluded country drops the job. Only the job:
+        // the company's stars, notes and list status stay as they are.
+        const tie = confirmedCountryTie(job, countries)
+        if (tie) {
+          const candidate: RejectedCandidate = {
+            company: job.company,
+            title: job.title,
+            url: job.url,
+            summary: job.summary,
+            locations: job.locations.map((l) => l.text),
+            techStack: job.techStack,
+            reason: 'company_country',
+            details: `Dropped by the app: ${countryTieReason(tie)}`
           }
           rejected.push(candidate)
           droppedFindings.set(droppedKey(candidate), job)

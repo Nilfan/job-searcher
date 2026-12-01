@@ -29,12 +29,12 @@ const service = (adapter = new FakeResearchAdapter(() => JSON.stringify(makeResu
 describe('normalizeCriteria', () => {
   it('trims, de-duplicates and drops empty or unknown entries', () => {
     const c = normalizeCriteria({
-      hard: { excludedDomains: [' adult ', 'Adult', '', 42, 'gambling'], excludeUkraineLinkedCompanies: 'yes' },
+      hard: { excludedDomains: [' adult ', 'Adult', '', 42, 'gambling'], excludedCompanyCountries: 'UA' },
       soft: { preferredRoles: ['Frontend'], allowNonSeniorTitles: false },
       sql: 'DROP TABLE jobs'
     })
     expect(c.hard.excludedDomains).toEqual(['adult', 'gambling'])
-    expect(c.hard.excludeUkraineLinkedCompanies).toBe(false) // only literal true counts
+    expect(c.hard.excludedCompanyCountries).toEqual([]) // only a list of codes counts
     expect(c.soft).toEqual({ preferredRoles: ['Frontend'], allowNonSeniorTitles: false, interestingDomains: [] })
     expect(c).not.toHaveProperty('sql')
   })
@@ -90,7 +90,7 @@ describe('search rules in the profile', () => {
     expect(prompt).toContain('Interesting product domains: map editors.')
     expect(prompt).not.toContain('main production stack')
     expect(prompt).not.toContain('Interesting product domains: observability')
-    expect(prompt).not.toContain('(reason "ukraine_ties")')
+    expect(prompt).not.toContain('reason "company_country"')
   })
 
   it('separates hard rules from soft preferences in the prompt', async () => {

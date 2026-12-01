@@ -61,13 +61,20 @@ export interface FillItem {
   id: number
   name: string
   state: FillItemState
-  /** Fields missing before the run (empty for a skipped company). */
+  /** Fields missing before the run (empty for a skipped company, or a complete one being updated). */
   missing: BasicField[]
   message: string | null
+  /**
+   * Update mode: fields the lookup found but did not save because the user changed them while it ran (their
+   * edit is kept). Empty otherwise.
+   */
+  kept?: SourcedField[]
 }
 
 export interface FillRunState {
   running: boolean
+  /** "Update existing information" was on: complete companies were researched too and fields could be replaced. */
+  updateExisting: boolean
   model: string | null
   effort: string | null
   startedAt: string | null
@@ -77,9 +84,27 @@ export interface FillRunState {
 
 /** What a run would do, without calling the model. */
 export interface FillPlan {
+  /** The mode the plan was made for. */
+  updateExisting: boolean
+  /** `missing` empty = complete company, researched only in update mode to replace what is there. */
   targets: { id: number; name: string; missing: BasicField[] }[]
-  /** Already have every basic field: not researched. */
+  /** Already have every basic field: not researched (never in update mode). */
   skipped: { id: number; name: string }[]
+}
+
+/**
+ * Basic fields and stack of a company as they were when its lookup started. In update mode a field is replaced
+ * only if it still holds this value when the answer is saved: a change made meanwhile is the user's and is kept.
+ */
+export interface FillSnapshot {
+  values: BasicValues
+  /** JSON of the stored stack names, in order. */
+  stack: string
+}
+
+/** Comparable form of a stored stack: names in order, case ignored. */
+export function stackKey(stack: readonly { name: string }[]): string {
+  return JSON.stringify(stack.map((x) => x.name.toLowerCase()))
 }
 
 /** Companies researched at the same time. */

@@ -5,8 +5,11 @@ import {
   FILL_MAX_COMPANIES,
   companyInfoJsonSchema,
   missingBasicFields,
+  stackKey,
   type BasicField,
+  type BasicValues,
   type FillItem,
+  type FillSnapshot,
   type FillPlan,
   type FillRunState
 } from '../../shared/search/company-info'
@@ -38,13 +41,23 @@ export interface CompanyInfoServiceDeps {
   gate?: AiGate
 }
 
-const IDLE: FillRunState = { running: false, model: null, effort: null, startedAt: null, finishedAt: null, items: [] }
+const IDLE: FillRunState = {
+  running: false,
+  updateExisting: false,
+  model: null,
+  effort: null,
+  startedAt: null,
+  finishedAt: null,
+  items: []
+}
 
 /**
  * Fills the basic information of selected companies (Stage 3.6), on the user's request only. A short web lookup
  * per company, with the model and effort the user chose, at most FILL_CONCURRENCY at a time. Each company is
- * validated and saved on its own: an error, a cancel or a usage limit keeps what was already saved. Only empty
- * fields are filled; companies that already have every basic field are skipped without a model call.
+ * validated and saved on its own: an error, a cancel or a usage limit keeps what was already saved. By default
+ * only empty fields are filled, and companies that already have every basic field are skipped without a model
+ * call. With `updateExisting` every selected company is researched, and basic fields and stack are replaced by
+ * valid new values; an empty answer keeps what is there, and a field the user changed during the lookup is kept.
  */
 export class CompanyInfoService {
   private state: FillRunState = IDLE
@@ -65,13 +78,13 @@ export class CompanyInfoService {
   }
 
   /** Which of these companies would be researched and which skipped. No model call. */
-  plan(ids: number[]): FillPlan {
-    const plan: FillPlan = { targets: [], skipped: [] }
+  plan(ids: number[], updateExisting = false): FillPlan {
+    const plan: FillPlan = { updateExisting, targets: [], skipped: [] }
     for (const id of [...new Set(ids)]) {
       const c = this.deps.db.getCompany(id)
       if (!c) continue
       const missing = missingBasicFields(c)
-      if (missing.length === 0) plan.skipped.push({ id, name: c.name })
+      if (missing.length === 0 && !updateExisting) plan.skipped.push({ id, name: c.name })
       else plan.targets.push({ id, name: c.name, missing })
     }
     return plan
@@ -94,15 +107,19 @@ export class CompanyInfoService {
    * Runs the fill. Returns the final state; all companies skipped = no model call. Throws only before the run
    * starts (busy, too many companies, not signed in).
    */
-  async fill(ids: number[], choice: { model: string | null; effort: string | null }): Promise<FillRunState> {
+  async fill(
+    ids: number[],
+    choice: { model: string | null; effort: string | null },
+    updateExisting = false
+  ): Promise<FillRunState> {
     const { adapter } = this.deps
     if (this.state.running) throw appError('companyInfoBusy')
-    const plan = this.plan(ids)
+    const plan = this.plan(ids, updateExisting)
     if (plan.targets.length > FILL_MAX_COMPANIES) throw appError('badId', `at most ${FILL_MAX_COMPANIES}`)
     const started = this.now().toISOString()
     const skipped: FillItem[] = plan.skipped.map((s) => ({ ...s, state: 'skipped', missing: [], message: null }))
     if (plan.targets.length === 0) {
-      this.set({ ...choice, running: false, startedAt: started, finishedAt: started, items: skipped })
+      this.set({ ...choice, updateExisting, running: false, startedAt: started, finishedAt: started, items: skipped })
       return this.state
     }
     // Claimed before the first await, so nothing else can start a ChatGPT request meanwhile.
@@ -119,6 +136,7 @@ export class CompanyInfoService {
     this.controller = controller
     this.set({
       ...choice,
+      updateExisting,
       running: true,
       startedAt: started,
       finishedAt: null,
@@ -129,7 +147,7 @@ export class CompanyInfoService {
     const worker = async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         if (controller.signal.aborted) break
-        await this.fillOne(next, choice, controller)
+        await this.fillOne(next, choice, controller, updateExisting)
       }
     }
     try {
@@ -152,14 +170,20 @@ export class CompanyInfoService {
   private async fillOne(
     target: { id: number; name: string; missing: BasicField[] },
     choice: { model: string | null; effort: string | null },
-    run: AbortController
+    run: AbortController,
+    updateExisting: boolean
   ): Promise<void> {
     const { db, adapter } = this.deps
     // Read again: the card may have changed since the plan (typed in by the user, or filled by another run).
     const company = db.getCompany(target.id)
     if (!company) return this.setItem(target.id, { state: 'error', message: errorMessage('notFound') })
     const missing = missingBasicFields(company)
-    if (missing.length === 0) return this.setItem(target.id, { state: 'skipped', message: null })
+    if (missing.length === 0 && !updateExisting) return this.setItem(target.id, { state: 'skipped', message: null })
+    // What the card holds now; in update mode only fields still holding it when saving are replaced.
+    const snapshot: FillSnapshot = {
+      values: Object.fromEntries(BASIC_FIELDS.map((f) => [f, company[f]])) as BasicValues,
+      stack: stackKey(company.facts.stack)
+    }
 
     this.setItem(target.id, { state: 'running', missing })
     const controller = new AbortController()
@@ -171,7 +195,10 @@ export class CompanyInfoService {
       for (const f of BASIC_FIELDS) if (company[f]) known[f] = company[f]!
       const session = adapter.startSession({ web: 'live', model: choice.model, effort: choice.effort })
       const schema = companyInfoJsonSchema()
-      const prompt = buildCompanyInfoPrompt({ name: company.name, known, missing }, this.deps.language?.() ?? 'en')
+      const prompt = buildCompanyInfoPrompt(
+        { name: company.name, known, missing, update: updateExisting },
+        this.deps.language?.() ?? 'en'
+      )
       const noop = () => {}
       let outcome = parseCompanyInfoOutput(await session.ask(prompt, schema, controller.signal, noop))
       if (!outcome.ok)
@@ -179,8 +206,14 @@ export class CompanyInfoService {
           await session.ask(buildCompanyInfoRepairPrompt(outcome.errors), schema, controller.signal, noop)
         )
       if (!outcome.ok) throw appError('schemaFailedTwice', outcome.errors.slice(0, 5).join('; '))
-      const saved = db.applyCompanyBasicInfo(target.id, outcome.answer, choice.model, this.now())
-      this.setItem(target.id, { state: saved.outcome, message: saved.message || null })
+      const saved = db.applyCompanyBasicInfo(
+        target.id,
+        outcome.answer,
+        choice.model,
+        this.now(),
+        updateExisting ? snapshot : null
+      )
+      this.setItem(target.id, { state: saved.outcome, message: saved.message || null, kept: saved.kept })
       this.deps.onCompanyChanged?.()
     } catch (error) {
       const reason = controller.signal.reason

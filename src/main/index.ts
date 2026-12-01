@@ -382,6 +382,12 @@ app.whenReady().then(() => {
     if (typeof x !== 'number') throw appError('badId')
     return x
   }
+  // The user's own preference: text and direction are checked again (trimmed, length, enum) in AppDb.
+  const customText = (x: unknown) => (typeof x === 'string' ? x : '')
+  const preferenceDirection = (x: unknown) => {
+    if (x !== 'more' && x !== 'less') throw appError('badId')
+    return x
+  }
   const jobsChanged = () => {
     broadcast({ type: 'jobs_changed' })
     return db.listJobs()
@@ -424,6 +430,23 @@ app.whenReady().then(() => {
     if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw appError('badId')
     preferences.setEnabled(id(profileId), index, enabled === true)
   })
+  ipcMain.handle('preferences:dismiss', (_event, profileId: unknown, index: unknown) => {
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw appError('badId')
+    preferences.dismiss(id(profileId), index)
+  })
+  ipcMain.handle('preferences:addCustom', (_event, kind: unknown, text: unknown, direction: unknown) => {
+    if (kind !== 'company' && kind !== 'job') throw appError('badId')
+    preferences.addCustom(kind, customText(text), preferenceDirection(direction))
+  })
+  ipcMain.handle('preferences:updateCustom', (_event, customId: unknown, text: unknown, direction: unknown) => {
+    preferences.updateCustom(id(customId), customText(text), preferenceDirection(direction))
+  })
+  ipcMain.handle('preferences:setCustomEnabled', (_event, customId: unknown, enabled: unknown) => {
+    preferences.setCustomEnabled(id(customId), enabled === true)
+  })
+  ipcMain.handle('preferences:deleteCustom', (_event, customId: unknown) => {
+    preferences.deleteCustom(id(customId))
+  })
   ipcMain.handle('preferences:clear', (_event, kind: unknown) => {
     if (kind !== 'company' && kind !== 'job') throw appError('badId')
     return preferences.clear(kind)
@@ -437,17 +460,19 @@ app.whenReady().then(() => {
     return companiesChanged()
   })
   const companyIds = (x: unknown) => (Array.isArray(x) ? x.map(id) : [])
-  ipcMain.handle('companyInfo:plan', (_event, ids: unknown) => companyInfo.plan(companyIds(ids)))
+  ipcMain.handle('companyInfo:plan', (_event, ids: unknown, updateExisting: unknown) =>
+    companyInfo.plan(companyIds(ids), updateExisting === true)
+  )
   ipcMain.handle('companyInfo:state', () => companyInfo.current())
   ipcMain.handle('companyInfo:cancel', () => companyInfo.cancel())
-  ipcMain.handle('companyInfo:fill', async (_event, ids: unknown, model: unknown, effort: unknown) => {
+  ipcMain.handle('companyInfo:fill', async (_event, ids: unknown, model: unknown, effort: unknown, update: unknown) => {
     // Only a model from the catalog, and only one of its efforts; anything else falls back to the app's setting.
     const chosen = DEMO_MODE ? undefined : models.find((m) => m.slug === model)
     const choice = {
       model: chosen?.slug ?? null,
       effort: chosen?.efforts.some((e) => e.effort === effort) ? (effort as string) : null
     }
-    const state = await companyInfo.fill(companyIds(ids), choice)
+    const state = await companyInfo.fill(companyIds(ids), choice, update === true)
     if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
     return state
   })

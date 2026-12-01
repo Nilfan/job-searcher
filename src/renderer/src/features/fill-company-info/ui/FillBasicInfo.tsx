@@ -45,12 +45,15 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
   const [model, setModel] = useState<string>('')
   const [effort, setEffort] = useState<string>('')
   const [error, setError] = useState<string | null>(null)
+  /** "Update existing information": off on every new opening. */
+  const [update, setUpdate] = useState(false)
   const ref = useModalDialog(plan !== null)
 
   async function open() {
     setError(null)
+    setUpdate(false)
     try {
-      const next = await planCompanyFill(props.ids)
+      const next = await planCompanyFill(props.ids, false)
       const m = suggestModel(models, settings.model)
       setModel(m?.slug ?? '')
       setEffort(lowestEffort(m) ?? '')
@@ -60,12 +63,25 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
     }
   }
 
+  /** Recounts what will be researched and skipped for the new mode, in the same dialog. */
+  async function toggleUpdate(on: boolean) {
+    setUpdate(on)
+    try {
+      setPlan(await planCompanyFill(props.ids, on))
+    } catch (e) {
+      setError(translateError(t, e))
+    }
+  }
+
   function start() {
     if (!plan) return
     const ids = plan.targets.map((x) => x.id)
+    const updateExisting = plan.updateExisting
     setPlan(null)
     props.onStarted?.()
-    startCompanyFill(ids, model || null, effort || null).catch((e: unknown) => setError(translateError(t, e)))
+    startCompanyFill(ids, model || null, effort || null, updateExisting).catch((e: unknown) =>
+      setError(translateError(t, e))
+    )
   }
 
   const current = findModel(models, model)
@@ -87,14 +103,27 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
         {plan && (
           <>
             <p className="small">{t('fill.what')}</p>
+            <label className="checkbox block fill-update">
+              <input type="checkbox" checked={update} onChange={(e) => void toggleUpdate(e.target.checked)} />
+              <span>
+                {t('fill.update')}
+                <span className="muted small fill-update-hint">{t('fill.updateHint')}</span>
+              </span>
+            </label>
             {plan.targets.length > 0 && (
               <>
-                <h4>{t('fill.willFill', { n: plan.targets.length })}</h4>
+                <h4>{t(plan.updateExisting ? 'fill.willResearch' : 'fill.willFill', { n: plan.targets.length })}</h4>
                 <ul className="fill-list small">
                   {plan.targets.map((x) => (
                     <li key={x.id}>
                       <b>{x.name}</b>
-                      <span className="muted"> — {t('fill.missing', { fields: x.missing.map(field).join(', ') })}</span>
+                      <span className="muted">
+                        {' '}
+                        —{' '}
+                        {x.missing.length
+                          ? t('fill.missing', { fields: x.missing.map(field).join(', ') })
+                          : t('fill.willUpdate')}
+                      </span>
                     </li>
                   ))}
                 </ul>

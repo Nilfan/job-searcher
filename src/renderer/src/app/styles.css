@@ -1388,6 +1388,91 @@ button.icon.small {
   padding-left: 18px;
 }
 
+/* Stage 3.7: the user's own preferences next to generated ones. */
+.preference-count {
+  margin: 12px 0 6px;
+}
+.preference-count .badge {
+  margin-left: 4px;
+}
+/* Who made the entry: a small oval tag, apart from the checkbox and the direction. */
+.origin-tag {
+  display: inline-block;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  opacity: 0.85;
+}
+.origin-tag.custom {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+.preference-body {
+  flex: 1;
+  min-width: 0;
+}
+.preference-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.preference-head .badge {
+  margin-left: 0;
+}
+.preference-text {
+  margin: 4px 0 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.preference-item.off > .preference-body {
+  opacity: 0.45;
+  transition: opacity 0.15s;
+}
+.preference-item.off > .preference-body:hover,
+.preference-item.off > .preference-body:focus-within {
+  opacity: 0.75;
+}
+.preference-actions {
+  display: inline-flex;
+  gap: 8px;
+  margin-left: auto;
+  flex: none;
+}
+.preference-item > .preference-actions {
+  margin-top: 2px;
+}
+.preference-confirm {
+  display: inline-flex;
+  gap: 8px;
+}
+button.link.danger-text {
+  color: var(--bad);
+}
+.custom-preference-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.custom-preference-form .toolbar {
+  margin: 6px 0 0;
+}
+.direction-choice {
+  display: inline-flex;
+  gap: 12px;
+}
+.direction-choice .checkbox {
+  margin-left: 0;
+}
+.toolbar-gap {
+  flex: 1;
+}
+.add-preference {
+  margin-top: 12px;
+}
+
 /* inline status selects */
 .job-validity .validity-select,
 .list-status-select select {
@@ -1799,4 +1884,64 @@ button.small-button {
   margin-left: 0;
   padding: 3px 10px;
   font-size: 12px;
+}
+
+/* "Update existing information" option in the fill dialog. */
+.fill-update {
+  align-items: flex-start;
+  margin-left: 0;
+}
+.fill-update input {
+  margin-top: 3px;
+}
+.fill-update-hint {
+  display: block;
+  margin-top: 2px;
+}
+
+/* Stage 3.8: exclusion countries as removable tags. */
+.country-tags .tag-box {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+.country-tags .tag-box:focus-within {
+  border-color: var(--accent);
+}
+.country-tags .tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 1px 4px 1px 9px;
+  border-radius: 999px;
+  background: var(--soft);
+  font-size: 13px;
+}
+.country-tags .tag-remove {
+  padding: 1px;
+  width: 18px;
+  height: 18px;
+}
+.country-tags .tag-remove svg {
+  width: 12px;
+  height: 12px;
+}
+.country-tags .tag-box input {
+  flex: 1;
+  min-width: 180px;
+  border: none;
+  outline: none;
+  background: transparent;
+  padding: 4px 2px;
+}
+.country-problem {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 10px;
+  margin-top: 4px;
 }
