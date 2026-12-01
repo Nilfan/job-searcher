@@ -213,6 +213,22 @@ export const ru: Record<MessageKey, string> = {
   'profile.save': 'Сохранить',
   'profile.revert': 'Отменить изменения',
   'profile.saved': 'Сохранено.',
+  'rules.hardTitle': 'Обязательные правила',
+  'rules.hardHint':
+    'Вакансия, нарушающая любое из них, отсеивается, как бы хорошо она ни подходила. Один пункт на строку; пустое поле — правила нет.',
+  'rules.requiredFrameworksAnyOf': 'Хотя бы один из фреймворков в основном стеке',
+  'rules.excludedSeniority': 'Исключённые уровни',
+  'rules.excludedRoleTypes': 'Исключённые типы ролей',
+  'rules.excludedDomains': 'Исключённые предметные области',
+  'rules.mustNotClaim': 'Никогда не приписывать мне',
+  'rules.excludeUkraineLinkedCompanies':
+    'Исключать компании с подтверждённым украинским происхождением, офисом или инженерным центром',
+  'rules.softTitle': 'Мягкие пожелания',
+  'rules.softHint':
+    'Влияют на ранжирование; вакансия не отсеивается только из-за несоответствия им. Один пункт на строку.',
+  'rules.preferredRoles': 'Предпочтительные роли',
+  'rules.interestingDomains': 'Интересные предметные области',
+  'rules.allowNonSeniorTitles': 'Должности без «Senior» подходят, если совпадает объём работы',
 
   'chat.title': 'Чат (проверка подписки)',
   'chat.newChat': 'Новый чат',
@@ -245,6 +261,8 @@ export const ru: Record<MessageKey, string> = {
   'errors.unknownStatus': 'Неизвестный статус.',
   'errors.badId': 'Неверный id вакансии.',
   'errors.badDate': 'Неверная дата.',
+  'errors.badRating': 'Неверная оценка.',
+  'errors.badValidity': 'Неизвестное значение валидности.',
   'errors.resumeType': 'Поддерживаются только PDF, TXT и MD.',
   'errors.resumeTooBig': 'Файл больше 10 МБ.',
   'errors.resumeEmpty': 'Текст резюме пустой.',
@@ -270,6 +288,8 @@ export const ru: Record<MessageKey, string> = {
   'errors.noUrl': 'У вакансии нет ссылки, её нельзя добавить.',
   'errors.badSchedule': 'Расписание заполнено не полностью или неверно',
   'errors.notFound': 'Не найдено.',
+  'errors.offlineToolUsed':
+    'Модель попыталась получить внешние данные ({detail}) в задаче, которая должна работать без интернета. Ничего не сохранено.',
 
   'schedule.title': 'Поиск по расписанию',
   'schedule.intro':

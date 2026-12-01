@@ -33,14 +33,16 @@ describe('normalizeUrl', () => {
 })
 
 describe('AppDb', () => {
-  it('seeds preferences and the company list once', () => {
+  it('seeds the profile only; companies are never seeded, and a removed list entry stays removed', () => {
     expect(db.getProfile().preferences).toMatchObject({ countries: ['Germany', 'Armenia'], currency: 'EUR' })
-    expect(db.listCompanies()).toHaveLength(19)
+    expect(db.listCompanies()).toEqual([])
+    db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
     expect(db.companyStatus('Langfuse GmbH')).toBe('rejected')
-    expect(db.companyStatus('Peec AI')).toBe('known')
-    expect(db.companyStatus('Peak AI')).toBe('needs_clarification')
-    new AppDb(join(dir, 'app.db')).close() // reopening does not duplicate seeds
-    expect(db.listCompanies()).toHaveLength(19)
+    db.setCompanyListStatus('Langfuse', null)
+    db.close()
+    db = new AppDb(join(dir, 'app.db'))
+    expect(db.listCompanies()).toEqual([])
+    expect(db.companyStatus('Langfuse')).toBeNull()
   })
 
   it('saves preferences and validates the currency', () => {
@@ -154,6 +156,7 @@ describe('SearchService (fake adapter, no Codex)', () => {
   })
 
   it('drops jobs from rejected/excluded companies even if the model returns them', async () => {
+    db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
     const result = makeResult([
       makeJob({ company: 'Langfuse', atsJobId: 'lf', url: 'https://jobs.ashbyhq.com/langfuse/1' }),
       makeJob()

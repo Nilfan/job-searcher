@@ -36,7 +36,8 @@ const api: AppApi = {
     pickResume: () => ipcRenderer.invoke('profile:pickResume'),
     removeResume: () => ipcRenderer.invoke('profile:removeResume'),
     saveResumeText: (text) => ipcRenderer.invoke('profile:saveResumeText', text),
-    savePreferences: (preferences) => ipcRenderer.invoke('profile:savePreferences', preferences)
+    savePreferences: (preferences) => ipcRenderer.invoke('profile:savePreferences', preferences),
+    saveCriteria: (criteria) => ipcRenderer.invoke('profile:saveCriteria', criteria)
   },
   search: {
     preview: () => ipcRenderer.invoke('search:preview'),

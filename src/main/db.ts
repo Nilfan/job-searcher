@@ -2,13 +2,42 @@ import { DatabaseSync } from 'node:sqlite'
 import {
   CURRENCIES,
   type CompanyListEntry,
+  type CompanyListStatus,
   type Preferences,
   type Resume,
+  type SearchCriteria,
   type SeenJob
 } from '../shared/search/request'
 import { JobFinding, RejectedCandidate } from '../shared/search/result'
+import {
+  ASSESSMENT_CONFIRMATION,
+  ASSESSMENT_FIT,
+  ASSESSMENT_INTEREST,
+  COMPANY_ORIGINS,
+  COMPANY_RATINGS,
+  CONFIDENCE,
+  CompanyFacts,
+  DIRECTION_MODES,
+  EMPTY_COMPANY_FACTS,
+  JOB_RATINGS,
+  JOB_VALIDITY,
+  JobBrief,
+  PROFILE_KINDS,
+  RESEARCH_STAGES,
+  SALARY_COMPONENTS,
+  SALARY_KINDS,
+  SALARY_PERIODS,
+  STEP_STATUSES,
+  isCompanyRating,
+  isJobRating,
+  sqlIn,
+  type CompanyOrigin,
+  type JobValidity,
+  type ProfileKind
+} from '../shared/search/records'
 import { appError } from '../shared/errors'
 import type {
+  CompanyRecord,
   DroppedJob,
   JobDateField,
   JobRow,
@@ -20,10 +49,13 @@ import type {
   RunTrigger,
   Schedule,
   ScheduleInput,
-  ScheduleResult
+  ScheduleResult,
+  SalaryFact
 } from '../shared/types'
 import { JOB_STATUSES } from '../shared/types'
-import { DEFAULT_COMPANIES, DEFAULT_PREFERENCES } from './search/defaults'
+import { normalizeCriteria } from './search/criteria'
+import { briefFromFinding } from './search/brief'
+import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from './search/defaults'
 
 /** Version 1: the first schema. Kept verbatim so old databases and new ones migrate the same way. */
 const SCHEMA_V1 = `
@@ -168,6 +200,199 @@ const SCHEMA_V5 = `ALTER TABLE search_runs ADD COLUMN prompt TEXT;`
 /** Version 6: the resume text can be edited by hand. */
 const SCHEMA_V6 = `ALTER TABLE profile ADD COLUMN resume_edited_at TEXT;`
 
+/**
+ * Version 7: search rules (hard rules + soft preferences) live in the profile and are edited by the user.
+ * Until now the search applied a hidden DEFAULT_CRITERIA; an existing profile gets exactly those rules,
+ * so the next search behaves the same, but they are now visible and editable.
+ */
+const SCHEMA_V7 = `ALTER TABLE profile ADD COLUMN criteria_json TEXT;`
+
+/**
+ * Version 8: data of the directed search.
+ * - companies become company cards (facts, note, 1–4 rating, origin); `status` is now optional:
+ *   NULL = not on the status list. Ids, statuses and reasons are kept.
+ * - jobs link to a company by id (the old display name stays in `company`), get user feedback
+ *   (1–5 rating, note), validity, and a brief built from the stored finding (no web requests).
+ * - salary facts, preference profiles, industries, research series, directions, steps and model assessments.
+ * - feedback revisions: bumped by triggers whenever a rating, note or a significant fact of a rated/noted
+ *   record changes, so preference profiles can tell they are outdated without calling the model.
+ */
+const SCHEMA_V8 = `
+CREATE TABLE companies_v8 (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL UNIQUE,
+  status TEXT CHECK (status IS NULL OR status IN ('rejected', 'excluded', 'known', 'needs_clarification')),
+  reason TEXT NOT NULL DEFAULT '',
+  website TEXT,
+  product TEXT,
+  industry TEXT,
+  product_type TEXT,
+  facts_json TEXT NOT NULL DEFAULT '{"tasks":[],"stack":[],"hiringGeography":[],"sources":[],"unknowns":[]}',
+  facts_updated_at TEXT,
+  note TEXT,
+  rating INTEGER CHECK (rating IS NULL OR rating IN (${sqlIn(COMPANY_RATINGS)})),
+  feedback_updated_at TEXT,
+  origin TEXT NOT NULL CHECK (origin IN (${sqlIn(COMPANY_ORIGINS)})),
+  is_demo INTEGER NOT NULL DEFAULT 0,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+INSERT INTO companies_v8 (id, name, normalized_name, status, reason, origin, created_at, updated_at)
+  SELECT id, name, normalized_name, status, reason, 'legacy_list', :now, :now FROM companies;
+DROP TABLE companies;
+ALTER TABLE companies_v8 RENAME TO companies;
+CREATE INDEX companies_status ON companies (status) WHERE status IS NOT NULL;
+
+ALTER TABLE jobs ADD COLUMN company_id INTEGER REFERENCES companies (id);
+ALTER TABLE jobs ADD COLUMN rating INTEGER CHECK (rating IS NULL OR rating IN (${sqlIn(JOB_RATINGS)}));
+ALTER TABLE jobs ADD COLUMN note TEXT;
+ALTER TABLE jobs ADD COLUMN feedback_updated_at TEXT;
+ALTER TABLE jobs ADD COLUMN validity TEXT NOT NULL DEFAULT 'unchecked' CHECK (validity IN (${sqlIn(JOB_VALIDITY)}));
+ALTER TABLE jobs ADD COLUMN validity_reason TEXT;
+ALTER TABLE jobs ADD COLUMN validity_checked_at TEXT;
+ALTER TABLE jobs ADD COLUMN brief_json TEXT;
+ALTER TABLE jobs ADD COLUMN brief_updated_at TEXT;
+CREATE INDEX jobs_company ON jobs (company_id);
+
+CREATE TABLE salary_facts (
+  id INTEGER PRIMARY KEY,
+  job_id INTEGER REFERENCES jobs (id) ON DELETE CASCADE,
+  company_id INTEGER REFERENCES companies (id) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlIn(SALARY_KINDS)})),
+  component TEXT NOT NULL CHECK (component IN (${sqlIn(SALARY_COMPONENTS)})),
+  min REAL,
+  max REAL,
+  currency TEXT NOT NULL,
+  period TEXT NOT NULL CHECK (period IN (${sqlIn(SALARY_PERIODS)})),
+  country TEXT NOT NULL,
+  level TEXT,
+  sources_json TEXT NOT NULL DEFAULT '[]',
+  quote TEXT NOT NULL DEFAULT '',
+  checked_at TEXT NOT NULL,
+  confidence TEXT CHECK (confidence IS NULL OR confidence IN (${sqlIn(CONFIDENCE)})),
+  origin TEXT NOT NULL CHECK (origin IN ('finding', 'research')),
+  created_at TEXT NOT NULL,
+  CHECK (job_id IS NOT NULL OR company_id IS NOT NULL)
+);
+CREATE INDEX salary_facts_job ON salary_facts (job_id);
+CREATE INDEX salary_facts_company ON salary_facts (company_id);
+
+CREATE TABLE feedback_revisions (
+  kind TEXT PRIMARY KEY CHECK (kind IN (${sqlIn(PROFILE_KINDS)})),
+  revision INTEGER NOT NULL DEFAULT 0
+);
+INSERT INTO feedback_revisions (kind, revision) VALUES ('company', 0), ('job', 0);
+
+CREATE TABLE preference_profiles (
+  id INTEGER PRIMARY KEY,
+  kind TEXT NOT NULL CHECK (kind IN (${sqlIn(PROFILE_KINDS)})),
+  version INTEGER NOT NULL,
+  content_json TEXT NOT NULL,
+  source_refs_json TEXT NOT NULL DEFAULT '[]',
+  snapshot_json TEXT NOT NULL DEFAULT '[]',
+  input_revision INTEGER NOT NULL,
+  model TEXT,
+  created_at TEXT NOT NULL,
+  UNIQUE (kind, version)
+);
+
+CREATE TABLE industries (
+  id INTEGER PRIMARY KEY,
+  name TEXT NOT NULL,
+  normalized_name TEXT NOT NULL UNIQUE,
+  origin TEXT NOT NULL CHECK (origin IN ('model', 'user')),
+  explanation TEXT NOT NULL DEFAULT '',
+  examples_json TEXT NOT NULL DEFAULT '[]',
+  selected INTEGER NOT NULL DEFAULT 0 CHECK (selected IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+);
+
+CREATE TABLE research_series (
+  id INTEGER PRIMARY KEY,
+  started_at TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT ''
+);
+ALTER TABLE search_runs ADD COLUMN series_id INTEGER REFERENCES research_series (id);
+
+CREATE TABLE search_directions (
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER REFERENCES search_runs (id),
+  series_id INTEGER REFERENCES research_series (id),
+  mode TEXT NOT NULL CHECK (mode IN (${sqlIn(DIRECTION_MODES)})),
+  use_company_profile INTEGER NOT NULL CHECK (use_company_profile IN (0, 1)),
+  company_profile_id INTEGER REFERENCES preference_profiles (id),
+  use_job_profile INTEGER NOT NULL CHECK (use_job_profile IN (0, 1)),
+  job_profile_id INTEGER REFERENCES preference_profiles (id),
+  use_industries INTEGER NOT NULL CHECK (use_industries IN (0, 1)),
+  industries_json TEXT NOT NULL DEFAULT '[]',
+  custom_text TEXT NOT NULL DEFAULT '',
+  brief_json TEXT,
+  plan_json TEXT,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX search_directions_run ON search_directions (run_id);
+CREATE INDEX search_directions_series ON search_directions (series_id);
+
+CREATE TABLE research_steps (
+  id INTEGER PRIMARY KEY,
+  run_id INTEGER NOT NULL REFERENCES search_runs (id),
+  series_id INTEGER REFERENCES research_series (id),
+  direction_id INTEGER REFERENCES search_directions (id),
+  stage TEXT NOT NULL CHECK (stage IN (${sqlIn(RESEARCH_STAGES)})),
+  status TEXT NOT NULL CHECK (status IN (${sqlIn(STEP_STATUSES)})),
+  queries_json TEXT NOT NULL DEFAULT '[]',
+  sources_json TEXT NOT NULL DEFAULT '[]',
+  entities_json TEXT NOT NULL DEFAULT '[]',
+  result_json TEXT,
+  error TEXT,
+  exhausted INTEGER NOT NULL DEFAULT 0 CHECK (exhausted IN (0, 1)),
+  started_at TEXT NOT NULL,
+  finished_at TEXT
+);
+CREATE INDEX research_steps_run ON research_steps (run_id);
+
+CREATE TABLE job_assessments (
+  id INTEGER PRIMARY KEY,
+  job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
+  run_id INTEGER REFERENCES search_runs (id),
+  interest TEXT NOT NULL CHECK (interest IN (${sqlIn(ASSESSMENT_INTEREST)})),
+  constraints_fit TEXT NOT NULL CHECK (constraints_fit IN (${sqlIn(ASSESSMENT_FIT)})),
+  confirmation TEXT NOT NULL CHECK (confirmation IN (${sqlIn(ASSESSMENT_CONFIRMATION)})),
+  reasons_json TEXT NOT NULL DEFAULT '[]',
+  components_json TEXT NOT NULL DEFAULT '{}',
+  version TEXT NOT NULL,
+  created_at TEXT NOT NULL
+);
+CREATE INDEX job_assessments_job ON job_assessments (job_id);
+
+CREATE TRIGGER companies_feedback_insert AFTER INSERT ON companies
+  WHEN NEW.rating IS NOT NULL OR NEW.note IS NOT NULL
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'company'; END;
+CREATE TRIGGER companies_feedback_update AFTER UPDATE ON companies
+  WHEN OLD.rating IS NOT NEW.rating OR OLD.note IS NOT NEW.note
+    OR ((NEW.rating IS NOT NULL OR NEW.note IS NOT NULL) AND (
+      OLD.name IS NOT NEW.name OR OLD.product IS NOT NEW.product OR OLD.industry IS NOT NEW.industry
+      OR OLD.product_type IS NOT NEW.product_type OR OLD.facts_json IS NOT NEW.facts_json))
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'company'; END;
+CREATE TRIGGER companies_feedback_delete AFTER DELETE ON companies
+  WHEN OLD.rating IS NOT NULL OR OLD.note IS NOT NULL
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'company'; END;
+
+CREATE TRIGGER jobs_feedback_insert AFTER INSERT ON jobs
+  WHEN NEW.rating IS NOT NULL OR NEW.note IS NOT NULL
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'job'; END;
+CREATE TRIGGER jobs_feedback_update AFTER UPDATE ON jobs
+  WHEN OLD.rating IS NOT NEW.rating OR OLD.note IS NOT NEW.note
+    OR ((NEW.rating IS NOT NULL OR NEW.note IS NOT NULL) AND (
+      OLD.title IS NOT NEW.title OR OLD.brief_json IS NOT NEW.brief_json))
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'job'; END;
+CREATE TRIGGER jobs_feedback_delete AFTER DELETE ON jobs
+  WHEN OLD.rating IS NOT NULL OR OLD.note IS NOT NULL
+  BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'job'; END;
+`
+
 /** Longest resume text kept (also the limit for extracted text). */
 export const RESUME_MAX_CHARS = 60_000
 
@@ -191,7 +416,29 @@ const MIGRATIONS: Migration[] = [
     }
   },
   SCHEMA_V5,
-  SCHEMA_V6
+  SCHEMA_V6,
+  (app) => {
+    app.db.exec(SCHEMA_V7)
+    // No-op for a new database: its profile row is created by seed() after migrations.
+    app.db.prepare(`UPDATE profile SET criteria_json = ? WHERE id = 1`).run(JSON.stringify(DEFAULT_CRITERIA))
+  },
+  (app) => {
+    const now = new Date().toISOString()
+    // Named parameters are not supported by exec(); :now is replaced with a quoted constant.
+    app.db.exec(SCHEMA_V8.replaceAll(':now', `'${now}'`))
+    // Existing jobs: link to a company, keep the brief, salary and validity they already had. No web requests.
+    for (const r of app.db
+      .prepare(`SELECT id, company, finding_json, is_demo, last_seen_at FROM jobs`)
+      .all() as Row[]) {
+      const parsed = JobFinding.safeParse(json<unknown>(r.finding_json, null))
+      const companyId = app.companyIdFor(String(r.company), 'search', r.is_demo === 1, now)
+      if (!parsed.success) {
+        app.db.prepare(`UPDATE jobs SET company_id = ? WHERE id = ?`).run(companyId, Number(r.id))
+        continue
+      }
+      app.applyFinding(Number(r.id), companyId, parsed.data, String(r.last_seen_at))
+    }
+  }
 ]
 
 /** Reads a stored rejected candidate; older runs lack summary/locations/techStack. */
@@ -250,12 +497,13 @@ const json = <T>(value: unknown, fallback: T): T => {
 export class AppDb {
   readonly db: DatabaseSync
 
-  constructor(file: string) {
+  /** `migrateTo` (tests only) stops at an older schema version, to test later migrations on real old data. */
+  constructor(file: string, options: { migrateTo?: number } = {}) {
     this.db = new DatabaseSync(file)
     this.db.exec('PRAGMA journal_mode = WAL')
-    this.migrate()
+    this.migrate(options.migrateTo ?? MIGRATIONS.length)
     this.db.exec('PRAGMA foreign_keys = ON')
-    this.seed()
+    if (options.migrateTo === undefined) this.seed()
   }
 
   close(): void {
@@ -263,11 +511,11 @@ export class AppDb {
   }
 
   /** Applies pending migrations in one transaction each; foreign keys are off while tables are rebuilt. */
-  private migrate(): void {
+  private migrate(target: number): void {
     const current = Number((this.db.prepare('PRAGMA user_version').get() as Row).user_version)
-    if (current >= MIGRATIONS.length) return
+    if (current >= target) return
     this.db.exec('PRAGMA foreign_keys = OFF')
-    for (let version = current; version < MIGRATIONS.length; version++) {
+    for (let version = current; version < target; version++) {
       this.db.exec('BEGIN')
       try {
         const migration = MIGRATIONS.at(version)!
@@ -288,18 +536,18 @@ export class AppDb {
     return Number((this.db.prepare('PRAGMA user_version').get() as Row).user_version)
   }
 
+  /**
+   * Creates the single profile row when it is missing. Companies are never seeded: the status list holds
+   * only what the user (or an earlier version, kept by migration) put there, and a removed entry stays removed.
+   */
   private seed(): void {
     const now = new Date().toISOString()
     const p = DEFAULT_PREFERENCES
     this.db
       .prepare(
-        `INSERT OR IGNORE INTO profile (id, countries_json, min_salary, currency, wishes, updated_at) VALUES (1, ?, ?, ?, ?, ?)`
+        `INSERT OR IGNORE INTO profile (id, countries_json, min_salary, currency, wishes, criteria_json, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?)`
       )
-      .run(JSON.stringify(p.countries), p.minSalary, p.currency, p.wishes, now)
-    const insert = this.db.prepare(
-      `INSERT OR IGNORE INTO companies (name, normalized_name, status, reason) VALUES (?, ?, ?, ?)`
-    )
-    for (const c of DEFAULT_COMPANIES) insert.run(c.name, normalizeCompany(c.name), c.status, c.reason)
+      .run(JSON.stringify(p.countries), p.minSalary, p.currency, p.wishes, JSON.stringify(DEFAULT_CRITERIA), now)
   }
 
   // ---- profile ----
@@ -321,8 +569,21 @@ export class AppDb {
         minSalary: typeof r.min_salary === 'number' ? r.min_salary : null,
         currency: CURRENCIES.find((c) => c === r.currency) ?? 'EUR',
         wishes: String(r.wishes ?? '')
-      }
+      },
+      criteria: normalizeCriteria(json<unknown>(r.criteria_json, null))
     }
+  }
+
+  /** The search rules as stored; a missing value means no rules, never a hidden default. */
+  getCriteria(): SearchCriteria {
+    const r = this.db.prepare(`SELECT criteria_json FROM profile WHERE id = 1`).get() as Row
+    return normalizeCriteria(json<unknown>(r.criteria_json, null))
+  }
+
+  saveCriteria(input: unknown): void {
+    this.db
+      .prepare(`UPDATE profile SET criteria_json = ?, updated_at = ? WHERE id = 1`)
+      .run(JSON.stringify(normalizeCriteria(input)), new Date().toISOString())
   }
 
   getResume(): Resume | null {
@@ -389,19 +650,92 @@ export class AppDb {
 
   // ---- companies ----
 
+  /** The status list (blacklist, known, needs clarification) that goes into the search prompt. */
   listCompanies(): CompanyListEntry[] {
-    return (this.db.prepare(`SELECT name, status, reason FROM companies ORDER BY name`).all() as Row[]).map((r) => ({
+    return (
+      this.db
+        .prepare(`SELECT name, status, reason FROM companies WHERE status IS NOT NULL ORDER BY name`)
+        .all() as Row[]
+    ).map((r) => ({
       name: String(r.name),
-      status: r.status as CompanyListEntry['status'],
+      status: r.status as CompanyListStatus,
       reason: String(r.reason)
     }))
   }
 
-  /** Status of a company by normalized name, if it is on the list. */
-  companyStatus(name: string): CompanyListEntry['status'] | null {
+  /** List status of a company by normalized name; null if it has none. Similar names are never merged. */
+  companyStatus(name: string): CompanyListStatus | null {
     const r = this.db.prepare(`SELECT status FROM companies WHERE normalized_name = ?`).get(normalizeCompany(name)) as
       Row | undefined
-    return r ? (r.status as CompanyListEntry['status']) : null
+    return r && typeof r.status === 'string' ? (r.status as CompanyListStatus) : null
+  }
+
+  /**
+   * Id of the company with exactly this normalized name, created if missing. Matching is exact on the
+   * normalized name only (legal suffixes and punctuation ignored): "Peec AI" and "Peak AI" stay two companies.
+   */
+  companyIdFor(name: string, origin: CompanyOrigin, isDemo = false, now = new Date().toISOString()): number {
+    const normalized = normalizeCompany(name) || name.trim().toLowerCase()
+    const found = this.db.prepare(`SELECT id FROM companies WHERE normalized_name = ?`).get(normalized) as
+      Row | undefined
+    if (found) return Number(found.id)
+    const r = this.db
+      .prepare(
+        `INSERT INTO companies (name, normalized_name, origin, is_demo, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)`
+      )
+      .run(name.trim(), normalized, origin, isDemo ? 1 : 0, now, now)
+    return Number(r.lastInsertRowid)
+  }
+
+  /** Puts a company on the status list (or takes it off with null). Rating and note are not touched. */
+  setCompanyListStatus(name: string, status: CompanyListStatus | null, reason = ''): number {
+    const id = this.companyIdFor(name, 'user')
+    this.db
+      .prepare(`UPDATE companies SET status = ?, reason = ?, updated_at = ? WHERE id = ?`)
+      .run(status, status ? reason : '', new Date().toISOString(), id)
+    return id
+  }
+
+  getCompany(id: number): CompanyRecord | null {
+    const r = this.db.prepare(`SELECT * FROM companies WHERE id = ?`).get(id) as Row | undefined
+    return r ? toCompanyRecord(r) : null
+  }
+
+  listCompanyRecords(): CompanyRecord[] {
+    return (this.db.prepare(`SELECT * FROM companies ORDER BY name COLLATE NOCASE`).all() as Row[]).map(toCompanyRecord)
+  }
+
+  /** 1–4 stars or null to clear. Does not change the list status: a low rating is not a blacklist. */
+  setCompanyRating(id: number, rating: number | null, now = new Date()): void {
+    if (rating !== null && !isCompanyRating(rating)) throw appError('badRating')
+    this.changeOne(
+      `UPDATE companies SET rating = ?, feedback_updated_at = ?, updated_at = ? WHERE id = ?`,
+      rating,
+      now.toISOString(),
+      now.toISOString(),
+      id
+    )
+  }
+
+  setCompanyNote(id: number, note: string | null, now = new Date()): void {
+    this.changeOne(
+      `UPDATE companies SET note = ?, feedback_updated_at = ?, updated_at = ? WHERE id = ?`,
+      cleanNote(note),
+      now.toISOString(),
+      now.toISOString(),
+      id
+    )
+  }
+
+  /** Current revision of the inputs of a preference profile; changes on every relevant edit (triggers). */
+  feedbackRevision(kind: ProfileKind): number {
+    const r = this.db.prepare(`SELECT revision FROM feedback_revisions WHERE kind = ?`).get(kind) as Row
+    return Number(r.revision)
+  }
+
+  private changeOne(sql: string, ...params: (string | number | null)[]): void {
+    const r = this.db.prepare(sql).run(...params)
+    if (Number(r.changes) === 0) throw appError('notFound')
   }
 
   // ---- runs ----
@@ -732,11 +1066,99 @@ export class AppDb {
         )
       jobId = Number(r.lastInsertRowid)
     }
+    this.applyFinding(jobId, this.companyIdFor(finding.company, 'search', isDemo, now), finding, now)
     if (runId !== null)
       this.db
         .prepare(`INSERT OR REPLACE INTO run_jobs (run_id, job_id, change) VALUES (?, ?, ?)`)
         .run(runId, jobId, change)
     return { jobId, change }
+  }
+
+  /**
+   * Model-side data of a job from a finding: brief, validity, salary facts from the finding, company link
+   * (only when the job has none yet). User fields (rating, note, status, dates) are never touched here.
+   */
+  applyFinding(jobId: number, companyId: number, finding: JobFinding, at: string): void {
+    const brief = briefFromFinding(finding, at)
+    const validity: JobValidity =
+      finding.liveness.status === 'open_confirmed'
+        ? 'open'
+        : finding.liveness.status === 'closed'
+          ? 'closed'
+          : 'unconfirmed'
+    this.db
+      .prepare(
+        `UPDATE jobs SET company_id = COALESCE(company_id, ?), brief_json = ?, brief_updated_at = ?,
+           validity = ?, validity_reason = ?, validity_checked_at = ? WHERE id = ?`
+      )
+      .run(companyId, JSON.stringify(brief), at, validity, finding.liveness.reason, at, jobId)
+    this.db.prepare(`DELETE FROM salary_facts WHERE job_id = ? AND origin = 'finding'`).run(jobId)
+    const insert = this.db.prepare(
+      `INSERT INTO salary_facts (job_id, kind, component, min, max, currency, period, country, sources_json, quote, checked_at, origin, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'finding', ?)`
+    )
+    for (const s of finding.salaries)
+      insert.run(
+        jobId,
+        s.sourceKind,
+        s.component,
+        s.min,
+        s.max,
+        s.currency,
+        s.period,
+        s.country,
+        JSON.stringify([{ url: s.sourceUrl, checkedAt: s.checkedAt }]),
+        s.quote,
+        s.checkedAt,
+        at
+      )
+  }
+
+  jobSalaries(jobId: number): SalaryFact[] {
+    return (this.db.prepare(`SELECT * FROM salary_facts WHERE job_id = ? ORDER BY id`).all(jobId) as Row[]).map(
+      (r) => ({
+        id: Number(r.id),
+        kind: r.kind as SalaryFact['kind'],
+        component: r.component as SalaryFact['component'],
+        min: typeof r.min === 'number' ? r.min : null,
+        max: typeof r.max === 'number' ? r.max : null,
+        currency: String(r.currency),
+        period: r.period as SalaryFact['period'],
+        country: String(r.country),
+        level: typeof r.level === 'string' ? r.level : null,
+        sources: json(r.sources_json, []),
+        quote: String(r.quote),
+        checkedAt: String(r.checked_at),
+        confidence: typeof r.confidence === 'string' ? (r.confidence as SalaryFact['confidence']) : null,
+        origin: r.origin === 'research' ? 'research' : 'finding'
+      })
+    )
+  }
+
+  /** 1–5 stars or null to clear. Independent of validity, application status and the company's rating. */
+  setJobRating(id: number, rating: number | null, now = new Date()): void {
+    if (rating !== null && !isJobRating(rating)) throw appError('badRating')
+    this.changeOne(`UPDATE jobs SET rating = ?, feedback_updated_at = ? WHERE id = ?`, rating, now.toISOString(), id)
+  }
+
+  setJobNote(id: number, note: string | null, now = new Date()): void {
+    this.changeOne(
+      `UPDATE jobs SET note = ?, feedback_updated_at = ? WHERE id = ?`,
+      cleanNote(note),
+      now.toISOString(),
+      id
+    )
+  }
+
+  setJobValidity(id: number, validity: JobValidity, reason: string | null, now = new Date()): void {
+    if (!JOB_VALIDITY.includes(validity)) throw appError('badValidity')
+    this.changeOne(
+      `UPDATE jobs SET validity = ?, validity_reason = ?, validity_checked_at = ? WHERE id = ?`,
+      validity,
+      reason,
+      now.toISOString(),
+      id
+    )
   }
 
   listJobs(): JobRow[] {
@@ -794,6 +1216,48 @@ function toJobRow(r: Row): JobRow {
     isDemo: r.is_demo === 1,
     firstSeenAt: String(r.first_seen_at),
     lastSeenAt: String(r.last_seen_at),
-    finding
+    finding,
+    companyId: typeof r.company_id === 'number' ? r.company_id : null,
+    rating: isJobRating(r.rating) ? r.rating : null,
+    note: typeof r.note === 'string' ? r.note : null,
+    validity: JOB_VALIDITY.find((v) => v === r.validity) ?? 'unchecked',
+    validityReason: typeof r.validity_reason === 'string' ? r.validity_reason : null,
+    brief: parseJson(JobBrief, r.brief_json)
   }
+}
+
+function toCompanyRecord(r: Row): CompanyRecord {
+  return {
+    id: Number(r.id),
+    name: String(r.name),
+    status: typeof r.status === 'string' ? (r.status as CompanyListStatus) : null,
+    reason: String(r.reason ?? ''),
+    website: typeof r.website === 'string' ? r.website : null,
+    product: typeof r.product === 'string' ? r.product : null,
+    industry: typeof r.industry === 'string' ? r.industry : null,
+    productType: typeof r.product_type === 'string' ? r.product_type : null,
+    facts: parseJson(CompanyFacts, r.facts_json) ?? EMPTY_COMPANY_FACTS,
+    factsUpdatedAt: typeof r.facts_updated_at === 'string' ? r.facts_updated_at : null,
+    note: typeof r.note === 'string' ? r.note : null,
+    rating: isCompanyRating(r.rating) ? r.rating : null,
+    origin: COMPANY_ORIGINS.find((o) => o === r.origin) ?? 'legacy_list',
+    isDemo: r.is_demo === 1,
+    createdAt: String(r.created_at),
+    updatedAt: String(r.updated_at)
+  }
+}
+
+/** A JSON column validated with its schema; null when missing or invalid. */
+function parseJson<T>(
+  schema: { safeParse(x: unknown): { success: true; data: T } | { success: false } },
+  value: unknown
+): T | null {
+  const parsed = schema.safeParse(json<unknown>(value, null))
+  return parsed.success ? parsed.data : null
+}
+
+/** Trimmed note; empty = no note. */
+function cleanNote(note: string | null): string | null {
+  const text = typeof note === 'string' ? note.trim().slice(0, 5000) : ''
+  return text || null
 }

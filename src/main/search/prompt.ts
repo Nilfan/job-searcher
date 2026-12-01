@@ -5,6 +5,38 @@ function resumeSource(r: NonNullable<SearchRequest['resume']>): string {
   return r.edited ? `File: ${r.fileName} (text edited by the candidate)` : `File: ${r.fileName}`
 }
 
+const list = (items: string[]) => items.join('; ')
+
+/** Hard rules as plain lines; only the rules the user actually set. */
+function hardRuleLines(hard: SearchRequest['criteria']['hard']): string[] {
+  const lines: string[] = []
+  if (hard.requiredFrameworksAnyOf.length)
+    lines.push(
+      `- At least one of ${hard.requiredFrameworksAnyOf.join(' / ')} must be part of the role's main production stack.`
+    )
+  if (hard.excludedSeniority.length) lines.push(`- Excluded seniority levels: ${list(hard.excludedSeniority)}.`)
+  if (hard.excludedRoleTypes.length) lines.push(`- Excluded role types: ${list(hard.excludedRoleTypes)}.`)
+  if (hard.excludedDomains.length) lines.push(`- Excluded product domains: ${list(hard.excludedDomains)}.`)
+  if (hard.excludeUkraineLinkedCompanies)
+    lines.push(
+      '- Exclude companies with a confirmed Ukrainian origin, office or engineering center (reason "ukraine_ties").'
+    )
+  return lines
+}
+
+/** Soft preferences: ranking only. */
+function softLines(soft: SearchRequest['criteria']['soft']): string[] {
+  const lines: string[] = []
+  if (soft.preferredRoles.length) lines.push(`- Preferred roles: ${list(soft.preferredRoles)}.`)
+  lines.push(
+    soft.allowNonSeniorTitles
+      ? '- Titles without "Senior" are fine when the scope matches.'
+      : '- Prefer titles that say "Senior".'
+  )
+  if (soft.interestingDomains.length) lines.push(`- Interesting product domains: ${list(soft.interestingDomains)}.`)
+  return lines
+}
+
 const data = (value: unknown) => '```json\n' + JSON.stringify(value, null, 2) + '\n```'
 
 /**
@@ -29,7 +61,7 @@ export function buildSearchPrompt(request: SearchRequest): string {
 
 # Candidate resume
 ${request.resume ? `${resumeSource(request.resume)}\n<<<RESUME\n${request.resume.text}\nRESUME>>>` : 'No resume uploaded. Use only the wishes below.'}
-Use only facts from the resume. Never claim: ${criteria.mustNotClaim.join('; ')}.
+Use only facts from the resume; never claim a skill that is not in it.${criteria.hard.mustNotClaim.length ? ` In particular, never claim: ${list(criteria.hard.mustNotClaim)}.` : ''}
 
 # Candidate wishes
 - Countries (judge each separately): ${preferences.countries.join(', ') || 'not specified'}
@@ -38,19 +70,22 @@ Use only facts from the resume. Never claim: ${criteria.mustNotClaim.join('; ')}
 ${preferences.wishes || '(none)'}
 WISHES>>>
 
-# Rules from the candidate
-${data(criteria)}
+# Hard rules (a role that breaks one is rejected, however good it looks otherwise)
 - Fill "countryFits" with exactly one entry per country listed above, in that order. Each country is judged on its own.
 - A country is "eligible" only if this role can legally be done there: office or hybrid in that country, remote within that country, or remote with an explicit statement that hiring there is possible (employment, EOR or B2B).
 - "Remote Europe/EMEA" alone is "unclear" for any specific country.
 - A company office in a country does not prove that this engineering role is available there.
-- At least one of ${criteria.requiredFrameworksAnyOf.join(' / ')} must be part of the role's main production stack.
+${hardRuleLines(criteria.hard).join('\n')}
+
+# Soft preferences (use them to rank; never reject a role only because it misses one)
+${softLines(criteria.soft).join('\n')}
+- Desired salary is a preference: an unknown salary is not a reason to reject.
 - Prefer roles with a real user-facing product scenario: what the user sees, what decision they make, which frontend problem is behind it. A label like "AI" or "DevTools" alone is not enough.
 
-# Company list (do not suggest again)
+# Company list
 ${data(request.companies)}
-- "rejected" and "excluded": never report as a job; put them in "rejected" with reason "company_on_list" only if you came across them.
-- "known": report only a NEW matching role, with companyAlreadyKnown = true.
+- "rejected" and "excluded" are the blacklist: never report as a job; put them in "rejected" with reason "company_on_list" only if you came across them.
+- "known": not a ban; report only a NEW matching role, with companyAlreadyKnown = true.
 - "needs_clarification": treat names exactly; do not merge similar names (for example Peec AI and Peak AI).
 
 # Roles already stored (not new)

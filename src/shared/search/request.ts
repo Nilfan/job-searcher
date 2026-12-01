@@ -26,21 +26,59 @@ export interface Resume {
   text: string
 }
 
-/** Rules from the user's brief that are not on the form yet. */
-export interface SearchCriteria {
-  preferredRoles: string[]
-  /** Titles without "Senior" are fine when the scope matches. */
-  allowNonSeniorTitles: boolean
-  /** At least one must be in the role's main production stack. */
+/**
+ * Must-hold rules. A role that breaks one is dropped, however well it matches otherwise.
+ * Countries (in Preferences) are hard rules too: each country is judged separately.
+ */
+export interface HardRules {
+  /** At least one must be in the role's main production stack; empty = no framework rule. */
   requiredFrameworksAnyOf: string[]
   excludedSeniority: string[]
   excludedRoleTypes: string[]
-  interestingDomains: string[]
   excludedDomains: string[]
+  /** Exclude companies with a confirmed Ukrainian origin, office or engineering center. */
+  excludeUkraineLinkedCompanies: boolean
   /** Facts the model must never claim on the candidate's behalf, even if a job asks for them. */
   mustNotClaim: string[]
-  /** User preference: exclude companies with confirmed Ukrainian origin, office or engineering center. */
-  excludeUkraineLinkedCompanies: boolean
+}
+
+/** Soft wishes: they guide ranking and never exclude a role on their own. */
+export interface SoftCriteria {
+  preferredRoles: string[]
+  /** Titles without "Senior" are fine when the scope matches. */
+  allowNonSeniorTitles: boolean
+  interestingDomains: string[]
+}
+
+/** Search rules stored in the profile and edited by the user. Nothing hidden is applied on top of them. */
+export interface SearchCriteria {
+  hard: HardRules
+  soft: SoftCriteria
+}
+
+/** Every string list in SearchCriteria, for forms and validation. */
+export const HARD_RULE_LISTS = [
+  'requiredFrameworksAnyOf',
+  'excludedSeniority',
+  'excludedRoleTypes',
+  'excludedDomains',
+  'mustNotClaim'
+] as const satisfies readonly (keyof HardRules)[]
+export const SOFT_CRITERIA_LISTS = [
+  'preferredRoles',
+  'interestingDomains'
+] as const satisfies readonly (keyof SoftCriteria)[]
+
+export const EMPTY_CRITERIA: SearchCriteria = {
+  hard: {
+    requiredFrameworksAnyOf: [],
+    excludedSeniority: [],
+    excludedRoleTypes: [],
+    excludedDomains: [],
+    excludeUkraineLinkedCompanies: false,
+    mustNotClaim: []
+  },
+  soft: { preferredRoles: [], allowNonSeniorTitles: true, interestingDomains: [] }
 }
 
 export type CompanyListStatus =
@@ -48,6 +86,17 @@ export type CompanyListStatus =
   | 'excluded' // excluded by the user or by a rule: never suggest again
   | 'known' // already in the user's list: suggest only a NEW matching role, marked as known
   | 'needs_clarification' // ambiguous name: do not merge with similar names
+
+/**
+ * Statuses that are an explicit blacklist: such a company is never stored as a job, whatever the model says.
+ * "known" is NOT a ban (only "not a new company"); "needs_clarification" only forbids merging similar names.
+ * A low company rating (later) never adds a company here.
+ */
+export const BLACKLIST_STATUSES = ['rejected', 'excluded'] as const satisfies readonly CompanyListStatus[]
+
+export function isBlacklisted(status: CompanyListStatus | null): boolean {
+  return status !== null && (BLACKLIST_STATUSES as readonly string[]).includes(status)
+}
 
 export interface CompanyListEntry {
   name: string

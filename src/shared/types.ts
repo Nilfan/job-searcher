@@ -1,7 +1,18 @@
 /** Contract between the Electron main process and the renderer. No secrets cross this boundary. */
 
 import type { ErrorCode, ProgressKey } from './errors'
-import type { Preferences } from './search/request'
+import type { CompanyListStatus, Preferences, SearchCriteria } from './search/request'
+import type {
+  CompanyFacts,
+  CompanyOrigin,
+  CONFIDENCE,
+  JobBrief,
+  JobValidity,
+  SALARY_COMPONENTS,
+  SALARY_KINDS,
+  SALARY_PERIODS,
+  Source
+} from './search/records'
 import type { JobFinding, RejectedCandidate } from './search/result'
 
 export type AuthMode = 'chatgpt' | 'api_key' | 'unknown'
@@ -70,6 +81,8 @@ export interface ResumeInfo {
 export interface ProfileData {
   resume: ResumeInfo | null
   preferences: Preferences
+  /** Hard rules and soft preferences of the search, edited by the user. */
+  criteria: SearchCriteria
 }
 
 /** The user's own progress with a job. null = not set. */
@@ -95,6 +108,55 @@ export interface JobRow {
   firstSeenAt: string
   lastSeenAt: string
   finding: JobFinding
+  /** Linked company card; null only for records that could not be linked. */
+  companyId: number | null
+  /** User interest, 1–5; null = not rated. */
+  rating: number | null
+  note: string | null
+  /** Is the posting real and current; independent of rating and status. */
+  validity: JobValidity
+  validityReason: string | null
+  /** Compact brief; null when none could be built. */
+  brief: JobBrief | null
+}
+
+/** A company card. `status` is the optional list status (blacklist etc.), separate from the rating. */
+export interface CompanyRecord {
+  id: number
+  name: string
+  status: CompanyListStatus | null
+  reason: string
+  website: string | null
+  product: string | null
+  industry: string | null
+  productType: string | null
+  facts: CompanyFacts
+  factsUpdatedAt: string | null
+  note: string | null
+  /** User interest, 1–4; null = not rated. */
+  rating: number | null
+  origin: CompanyOrigin
+  isDemo: boolean
+  createdAt: string
+  updatedAt: string
+}
+
+/** One salary amount with its exact meaning. A market reference is never shown as the employer's offer. */
+export interface SalaryFact {
+  id: number
+  kind: (typeof SALARY_KINDS)[number]
+  component: (typeof SALARY_COMPONENTS)[number]
+  min: number | null
+  max: number | null
+  currency: string
+  period: (typeof SALARY_PERIODS)[number]
+  country: string
+  level: string | null
+  sources: Source[]
+  quote: string
+  checkedAt: string
+  confidence: (typeof CONFIDENCE)[number] | null
+  origin: 'finding' | 'research'
 }
 
 /** A job as seen in one run: new, or already stored before. */
@@ -244,6 +306,8 @@ export interface AppApi {
     /** Saves the resume text as edited by the user (also works without an uploaded file). */
     saveResumeText(text: string): Promise<ProfileData>
     savePreferences(preferences: Preferences): Promise<ProfileData>
+    /** Saves the search rules; invalid entries are dropped, lists are trimmed and de-duplicated. */
+    saveCriteria(criteria: SearchCriteria): Promise<ProfileData>
   }
   search: {
     /** Builds the prompt for a manual search without sending it. Throws if the search cannot start. */

@@ -1,3 +1,4 @@
+import type { CompanyListEntry } from '../src/shared/search/request'
 import type { JobFinding, SearchResult } from '../src/shared/search/result'
 
 export const NOW = '2026-12-01T09:00:00.000Z'
@@ -52,3 +53,11 @@ export function makeJob(overrides: Partial<JobFinding> = {}): JobFinding {
 export function makeResult(jobs: JobFinding[] = [makeJob()]): SearchResult {
   return { searchedAt: NOW, queries: ['senior frontend react berlin'], jobs, rejected: [], notes: '' }
 }
+
+/** A status list like the one earlier versions seeded (test data; the app no longer seeds companies). */
+export const LEGACY_COMPANIES: CompanyListEntry[] = [
+  { name: 'Langfuse', status: 'rejected', reason: 'Rejected' },
+  { name: 'Grafana', status: 'excluded', reason: 'Excluded until changed manually' },
+  { name: 'Peec AI', status: 'known', reason: 'Already on the list; not a new company' },
+  { name: 'Peak AI', status: 'needs_clarification', reason: 'Name variant; do not merge with Peec AI' }
+]

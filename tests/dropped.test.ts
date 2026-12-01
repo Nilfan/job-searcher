@@ -15,6 +15,7 @@ beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'js-dropped-'))
   db = new AppDb(join(dir, 'app.db'))
   db.setResume('cv.txt', 'Senior Frontend Engineer with React')
+  db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
 })
 afterEach(() => {
   db.close()

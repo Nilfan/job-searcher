@@ -55,7 +55,7 @@ describe('migration of an existing database', () => {
     old.close()
 
     const db = new AppDb(file)
-    expect(db.schemaVersion).toBe(6)
+    expect(db.schemaVersion).toBe(8)
     const [job] = db.listJobs()
     expect(job).toMatchObject({ id: 7, status: 'applied', appliedAt: null, rejectedAt: null })
     expect(db.getRun(1)?.jobs.map((j) => j.id)).toEqual([7])
@@ -68,7 +68,7 @@ describe('migration of an existing database', () => {
 
     // Reopening does not migrate again.
     const again = new AppDb(file)
-    expect(again.schemaVersion).toBe(6)
+    expect(again.schemaVersion).toBe(8)
     expect(again.listJobs()).toHaveLength(1)
     again.close()
   })

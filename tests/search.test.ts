@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import type { SearchRequest } from '../src/shared/search/request'
 import { SearchResult, searchResultJsonSchema } from '../src/shared/search/result'
-import { DEFAULT_COMPANIES, DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../src/main/search/defaults'
+import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../src/main/search/defaults'
 import { buildSearchPrompt } from '../src/main/search/prompt'
 import { parseSearchOutput } from '../src/main/search/service'
-import { makeJob, makeResult, NOW } from './fixtures'
+import { LEGACY_COMPANIES, makeJob, makeResult, NOW } from './fixtures'
 
 /** Collects every object node in a JSON Schema. */
 function objects(node: unknown, out: Record<string, unknown>[] = []): Record<string, unknown>[] {
@@ -69,7 +69,7 @@ describe('buildSearchPrompt', () => {
     },
     preferences: { ...DEFAULT_PREFERENCES, countries: ['Germany', 'Armenia'], minSalary: 100000, currency: 'EUR' },
     criteria: DEFAULT_CRITERIA,
-    companies: DEFAULT_COMPANIES,
+    companies: LEGACY_COMPANIES,
     seenJobs: [
       { company: 'Wolt', title: 'Senior Frontend Engineer', url: 'https://careers.wolt.com/x', atsJobId: null }
     ],

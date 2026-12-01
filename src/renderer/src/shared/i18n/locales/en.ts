@@ -212,6 +212,21 @@ export const en = {
   'profile.save': 'Save',
   'profile.revert': 'Discard changes',
   'profile.saved': 'Saved.',
+  'rules.hardTitle': 'Hard rules',
+  'rules.hardHint':
+    'A role that breaks any of these is dropped, however well it matches otherwise. One item per line; an empty field means no rule.',
+  'rules.requiredFrameworksAnyOf': 'At least one of these frameworks in the main stack',
+  'rules.excludedSeniority': 'Excluded seniority levels',
+  'rules.excludedRoleTypes': 'Excluded role types',
+  'rules.excludedDomains': 'Excluded product domains',
+  'rules.mustNotClaim': 'Never claim on my behalf',
+  'rules.excludeUkraineLinkedCompanies':
+    'Exclude companies with a confirmed Ukrainian origin, office or engineering center',
+  'rules.softTitle': 'Soft preferences',
+  'rules.softHint': 'Used to rank results; a role is never dropped only because it misses one. One item per line.',
+  'rules.preferredRoles': 'Preferred roles',
+  'rules.interestingDomains': 'Interesting product domains',
+  'rules.allowNonSeniorTitles': 'Titles without “Senior” are fine when the scope matches',
 
   'chat.title': 'Chat (subscription check)',
   'chat.newChat': 'New chat',
@@ -244,6 +259,8 @@ export const en = {
   'errors.unknownStatus': 'Unknown status.',
   'errors.badId': 'Invalid job id.',
   'errors.badDate': 'Invalid date.',
+  'errors.badRating': 'Invalid rating.',
+  'errors.badValidity': 'Unknown validity value.',
   'errors.resumeType': 'Only PDF, TXT and MD are supported.',
   'errors.resumeTooBig': 'The file is larger than 10 MB.',
   'errors.resumeEmpty': 'The resume text is empty.',
@@ -269,6 +286,8 @@ export const en = {
   'errors.noUrl': 'This job has no link, so it cannot be added.',
   'errors.badSchedule': 'The schedule is incomplete or invalid',
   'errors.notFound': 'Not found.',
+  'errors.offlineToolUsed':
+    'The model tried to reach outside data ({detail}) in a task that must work offline. Nothing was saved.',
 
   'schedule.title': 'Scheduled searches',
   'schedule.intro':

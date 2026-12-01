@@ -5,12 +5,12 @@ import {
   type RejectedCandidate
 } from '../../shared/search/result'
 import { appError, errorMessage } from '../../shared/errors'
+import { isBlacklisted } from '../../shared/search/request'
 import { randomUUID } from 'node:crypto'
 import type { Language, PromptPreview, RunSummary, RunTrigger } from '../../shared/types'
 import { classifyError } from '../codex-chat'
 import { droppedKey, type AppDb } from '../db'
 import type { ProgressFn, ResearchAdapter } from './adapters'
-import { DEFAULT_CRITERIA } from './defaults'
 import { buildRepairPrompt, buildSearchPrompt } from './prompt'
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000
@@ -108,7 +108,7 @@ export class SearchService {
     return buildSearchPrompt({
       resume: db.getResume(),
       preferences: db.getProfile().preferences,
-      criteria: DEFAULT_CRITERIA,
+      criteria: db.getCriteria(),
       companies: db.listCompanies(),
       seenJobs: db.seenJobs(),
       params: {
@@ -174,7 +174,8 @@ export class SearchService {
 
     try {
       const schema = searchResultJsonSchema()
-      const session = adapter.startSession()
+      // The search itself researches the web; offline tasks (e.g. building preferences) use web: 'off'.
+      const session = adapter.startSession({ web: 'live' })
 
       onProgress('sent')
       rawOutput = await session.ask(prompt, schema, controller.signal, onProgress)
@@ -199,13 +200,13 @@ export class SearchService {
         return failed
       }
 
-      // App rule: a company on the "rejected"/"excluded" list is never stored as a job, whatever the model said.
+      // App rule: a blacklisted company ("rejected"/"excluded") is never stored as a job, whatever the model said.
       const rejected: RejectedCandidate[] = [...outcome.result.rejected]
       const droppedFindings = new Map<string, JobFinding>()
       let stored = 0
       for (const job of outcome.result.jobs) {
         const status = db.companyStatus(job.company)
-        if (status === 'rejected' || status === 'excluded') {
+        if (isBlacklisted(status)) {
           const candidate: RejectedCandidate = {
             company: job.company,
             title: job.title,

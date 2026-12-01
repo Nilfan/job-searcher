@@ -1,0 +1,183 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { Codex, ThreadEvent } from '@openai/codex-sdk'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { AppDb } from '../src/main/db'
+import { CodexResearchAdapter, FakeResearchAdapter } from '../src/main/search/adapters'
+import { normalizeCriteria } from '../src/main/search/criteria'
+import { DEFAULT_CRITERIA } from '../src/main/search/defaults'
+import { SearchService } from '../src/main/search/service'
+import { EMPTY_CRITERIA, isBlacklisted } from '../src/shared/search/request'
+import { LEGACY_COMPANIES, makeJob, makeResult } from './fixtures'
+
+let dir: string
+let db: AppDb
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'js-contracts-'))
+  db = new AppDb(join(dir, 'app.db'))
+})
+afterEach(() => {
+  db.close()
+  rmSync(dir, { recursive: true, force: true })
+})
+
+const service = (adapter = new FakeResearchAdapter(() => JSON.stringify(makeResult()))) =>
+  new SearchService({ db, adapter, model: () => null, canUse: async () => true })
+
+describe('normalizeCriteria', () => {
+  it('trims, de-duplicates and drops empty or unknown entries', () => {
+    const c = normalizeCriteria({
+      hard: { excludedDomains: [' adult ', 'Adult', '', 42, 'gambling'], excludeUkraineLinkedCompanies: 'yes' },
+      soft: { preferredRoles: ['Frontend'], allowNonSeniorTitles: false },
+      sql: 'DROP TABLE jobs'
+    })
+    expect(c.hard.excludedDomains).toEqual(['adult', 'gambling'])
+    expect(c.hard.excludeUkraineLinkedCompanies).toBe(false) // only literal true counts
+    expect(c.soft).toEqual({ preferredRoles: ['Frontend'], allowNonSeniorTitles: false, interestingDomains: [] })
+    expect(c).not.toHaveProperty('sql')
+  })
+
+  it('treats missing rules as no rules, never as hidden defaults', () => {
+    expect(normalizeCriteria(null)).toEqual(EMPTY_CRITERIA)
+    expect(normalizeCriteria({})).toEqual(EMPTY_CRITERIA)
+  })
+
+  it('caps list size and item length', () => {
+    const c = normalizeCriteria({ hard: { mustNotClaim: Array.from({ length: 80 }, (_, i) => `x${i}`.repeat(200)) } })
+    expect(c.hard.mustNotClaim).toHaveLength(50)
+    expect(c.hard.mustNotClaim[0].length).toBeLessThanOrEqual(300)
+  })
+})
+
+describe('search rules in the profile', () => {
+  it('a new database starts with the original rules, visible in the profile', () => {
+    expect(db.getProfile().criteria).toEqual(DEFAULT_CRITERIA)
+  })
+
+  it('saves edits and keeps them after reopening', () => {
+    db.saveCriteria({ ...EMPTY_CRITERIA, hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['casino'] } })
+    db.close()
+    db = new AppDb(join(dir, 'app.db'))
+    expect(db.getCriteria().hard.excludedDomains).toEqual(['casino'])
+    expect(db.getCriteria().hard.requiredFrameworksAnyOf).toEqual([])
+  })
+
+  it('migration v7 gives an existing profile exactly the rules the search used before', () => {
+    db.close()
+    rmSync(join(dir, 'app.db'))
+    const v6 = new AppDb(join(dir, 'app.db'), { migrateTo: 6 })
+    v6.db.exec(
+      `INSERT INTO profile (id, countries_json, currency, wishes, updated_at) VALUES (1, '["Germany"]', 'EUR', '', 'x')`
+    )
+    v6.close()
+    db = new AppDb(join(dir, 'app.db'))
+    expect(db.schemaVersion).toBe(8)
+    expect(db.getCriteria()).toEqual(DEFAULT_CRITERIA)
+  })
+
+  it('the prompt uses the stored rules only; a cleared rule disappears from the prompt', async () => {
+    const s = service()
+    expect((await s.preview()).prompt).toContain("React / Angular must be part of the role's main production stack")
+
+    db.saveCriteria({
+      hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['crypto casinos'] },
+      soft: { ...EMPTY_CRITERIA.soft, interestingDomains: ['map editors'] }
+    })
+    const prompt = (await s.preview()).prompt
+    expect(prompt).toContain('Excluded product domains: crypto casinos.')
+    expect(prompt).toContain('Interesting product domains: map editors.')
+    expect(prompt).not.toContain('main production stack')
+    expect(prompt).not.toContain('Interesting product domains: observability')
+    expect(prompt).not.toContain('(reason "ukraine_ties")')
+  })
+
+  it('separates hard rules from soft preferences in the prompt', async () => {
+    const prompt = (await service().preview()).prompt
+    const hard = prompt.indexOf('# Hard rules')
+    const soft = prompt.indexOf('# Soft preferences')
+    expect(hard).toBeGreaterThan(0)
+    expect(soft).toBeGreaterThan(hard)
+    expect(prompt.slice(hard, soft)).toContain('Excluded seniority levels: Staff')
+    expect(prompt.slice(soft)).toContain('Preferred roles: Senior Frontend Engineer')
+    expect(prompt).toContain('an unknown salary is not a reason to reject')
+  })
+})
+
+describe('company list statuses', () => {
+  it('only "rejected" and "excluded" are a blacklist', () => {
+    expect(isBlacklisted('rejected')).toBe(true)
+    expect(isBlacklisted('excluded')).toBe(true)
+    expect(isBlacklisted('known')).toBe(false)
+    expect(isBlacklisted('needs_clarification')).toBe(false)
+    expect(isBlacklisted(null)).toBe(false)
+  })
+
+  it('stores a new role at a "known" company, and does not merge similar names', async () => {
+    for (const c of LEGACY_COMPANIES) db.setCompanyListStatus(c.name, c.status, c.reason)
+    const result = makeResult([
+      makeJob({ company: 'Peec AI', atsJobId: 'p1', url: 'https://jobs.ashbyhq.com/peec/1' }),
+      makeJob({ company: 'Peak AI', atsJobId: 'p2', url: 'https://jobs.ashbyhq.com/peak/2' })
+    ])
+    const run = await service(new FakeResearchAdapter(() => JSON.stringify(result))).run(() => {})
+    expect(run.jobs.map((j) => j.company).sort()).toEqual(['Peak AI', 'Peec AI'])
+    expect(db.companyStatus('Peak AI')).toBe('needs_clarification')
+    expect(db.companyStatus('Peec AI')).toBe('known')
+  })
+})
+
+describe('web access of research sessions', () => {
+  function fakeCodex(events: ThreadEvent[] = []) {
+    const started: Record<string, unknown>[] = []
+    const codex = {
+      startThread: (o: Record<string, unknown>) => {
+        started.push(o)
+        return {
+          runStreamed: async () => ({
+            events: (async function* () {
+              yield* events
+            })()
+          })
+        }
+      }
+    } as unknown as Codex
+    return { codex, started }
+  }
+  const base = { sandboxMode: 'read-only', webSearchMode: 'live', model: 'm' } as const
+
+  it('a search session keeps live web search', () => {
+    const { codex, started } = fakeCodex()
+    new CodexResearchAdapter(codex, () => ({ ...base })).startSession({ web: 'live' })
+    expect(started[0]).toMatchObject({ webSearchMode: 'live', model: 'm' })
+  })
+
+  it('an offline session disables web search and network in the thread configuration', () => {
+    const { codex, started } = fakeCodex()
+    new CodexResearchAdapter(codex, () => ({ ...base, sandboxMode: 'workspace-write' })).startSession({ web: 'off' })
+    expect(started[0]).toMatchObject({
+      model: 'm',
+      webSearchMode: 'disabled',
+      webSearchEnabled: false,
+      networkAccessEnabled: false,
+      sandboxMode: 'read-only'
+    })
+  })
+
+  it('an offline session fails if the model still reaches outside data', async () => {
+    const { codex } = fakeCodex([
+      { type: 'item.started', item: { id: '1', type: 'web_search', query: 'acme jobs' } } as ThreadEvent,
+      { type: 'item.completed', item: { id: '2', type: 'agent_message', text: '{}' } } as ThreadEvent
+    ])
+    const session = new CodexResearchAdapter(codex, () => ({ ...base })).startSession({ web: 'off' })
+    await expect(session.ask('x', {}, new AbortController().signal, () => {})).rejects.toThrow(
+      /E:offlineToolUsed\|web_search/
+    )
+  })
+
+  it('the job search asks for live web access', async () => {
+    const adapter = new FakeResearchAdapter(() => JSON.stringify(makeResult()))
+    await service(adapter).run(() => {})
+    expect(adapter.sessions).toEqual([{ web: 'live' }])
+  })
+})

@@ -1,4 +1,4 @@
-import type { CompanyListEntry, Preferences, SearchCriteria } from '../../shared/search/request'
+import type { Preferences, SearchCriteria } from '../../shared/search/request'
 
 /** Initial values from the user's brief. Preferences and companies are stored in SQLite and edited in the UI. */
 
@@ -15,67 +15,50 @@ export const DEFAULT_PREFERENCES: Preferences = {
   ].join('\n')
 }
 
+/**
+ * Rules from the user's original brief. Written once into the profile (new database, or migration v7 of an
+ * existing one) and edited in the UI after that; the search reads them only from the database.
+ */
 export const DEFAULT_CRITERIA: SearchCriteria = {
-  preferredRoles: [
-    'Senior Frontend Engineer',
-    'Senior Software Engineer with a large frontend scope',
-    'Product Engineer or Fullstack Engineer with a substantial frontend share'
-  ],
-  allowNonSeniorTitles: true,
-  requiredFrameworksAnyOf: ['React', 'Angular'],
-  excludedSeniority: ['Staff', 'Principal', 'Engineering Manager'],
-  excludedRoleTypes: [
-    'backend-dominant',
-    'ML-dominant',
-    'infrastructure-dominant',
-    'Vue-only',
-    'Svelte-only',
-    'mobile-first',
-    'WordPress/PHP-centric',
-    'frontend mentioned only formally'
-  ],
-  interestingDomains: [
-    'observability, tracing, error tracking',
-    'LLM evaluation and experimentation',
-    'feature flags and A/B testing',
-    'databases and data tools',
-    'data quality',
-    'developer tools',
-    'AdTech / MarTech',
-    'complex B2B SaaS',
-    'visual editors'
-  ],
-  excludedDomains: [
-    'gambling / iGaming',
-    'adult',
-    'Web3-heavy',
-    'employee monitoring / intrusive productivity surveillance'
-  ],
-  mustNotClaim: [
-    'production ML experience',
-    'deep Python or Go',
-    'a completed university degree',
-    'any skill that is not in the resume'
-  ],
-  excludeUkraineLinkedCompanies: true
-}
-
-export const DEFAULT_COMPANIES: CompanyListEntry[] = [
-  { name: 'Langfuse', status: 'rejected', reason: 'Rejected' },
-  { name: 'PostHog', status: 'rejected', reason: 'Rejected' },
-  { name: 'Dash0', status: 'rejected', reason: 'Rejected' },
-  { name: 'Grafana', status: 'excluded', reason: 'Possible past rejection; excluded until changed manually' },
-  { name: 'Peec AI', status: 'known', reason: 'Already on the list; not a new company' },
-  {
-    name: 'Peak AI',
-    status: 'needs_clarification',
-    reason: 'Name variant from correspondence; do not merge with Peec AI'
+  hard: {
+    requiredFrameworksAnyOf: ['React', 'Angular'],
+    excludedSeniority: ['Staff', 'Principal', 'Engineering Manager'],
+    excludedRoleTypes: [
+      'backend-dominant',
+      'ML-dominant',
+      'infrastructure-dominant',
+      'Vue-only',
+      'Svelte-only',
+      'mobile-first',
+      'WordPress/PHP-centric',
+      'frontend mentioned only formally'
+    ],
+    excludedDomains: [
+      'gambling / iGaming',
+      'adult',
+      'Web3-heavy',
+      'employee monitoring / intrusive productivity surveillance'
+    ],
+    excludeUkraineLinkedCompanies: true,
+    mustNotClaim: ['production ML experience', 'deep Python or Go', 'a completed university degree']
   },
-  { name: 'Ashby', status: 'excluded', reason: 'Already considered; exclude from new results' },
-  { name: 'HBase', status: 'needs_clarification', reason: 'Ambiguous name from correspondence' },
-  { name: 'SumUp', status: 'excluded', reason: 'Office / team in Kyiv found' },
-  { name: 'n8n', status: 'excluded', reason: 'Engineering hiring in Ukraine found' },
-  ...['QuantCo', 'Almedia', 'Hawk', 'Ingestro', 'NetBird', 'Wolt', 'Emidat', 'Personio', 'Langdock'].map(
-    (name): CompanyListEntry => ({ name, status: 'known', reason: 'From a previous selection' })
-  )
-]
+  soft: {
+    preferredRoles: [
+      'Senior Frontend Engineer',
+      'Senior Software Engineer with a large frontend scope',
+      'Product Engineer or Fullstack Engineer with a substantial frontend share'
+    ],
+    allowNonSeniorTitles: true,
+    interestingDomains: [
+      'observability, tracing, error tracking',
+      'LLM evaluation and experimentation',
+      'feature flags and A/B testing',
+      'databases and data tools',
+      'data quality',
+      'developer tools',
+      'AdTech / MarTech',
+      'complex B2B SaaS',
+      'visual editors'
+    ]
+  }
+}

@@ -271,6 +271,11 @@ app.whenReady().then(() => {
     return db.getProfile()
   })
 
+  ipcMain.handle('profile:saveCriteria', (_event, criteria: unknown) => {
+    db.saveCriteria(criteria)
+    return db.getProfile()
+  })
+
   ipcMain.handle('search:preview', () => search.preview())
   // A manual search always sends a prompt the user has seen and confirmed.
   ipcMain.handle('search:start', (_event, previewId: unknown) => {

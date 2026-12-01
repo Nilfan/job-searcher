@@ -14,9 +14,31 @@ export interface ResearchSession {
   ): Promise<string>
 }
 
+/**
+ * What a session may reach. "live": web search (the job search). "off": no web search, no network, no MCP
+ * tools — the model sees only the data in the prompt (e.g. building preferences from the user's own ratings).
+ * "off" is enforced by the thread configuration and checked again on every event, not only asked in the prompt.
+ */
+export interface SessionOptions {
+  web: 'live' | 'off'
+}
+
 export interface ResearchAdapter {
   readonly name: 'codex' | 'fake'
-  startSession(): ResearchSession
+  startSession(options: SessionOptions): ResearchSession
+}
+
+/** Thread settings that switch off every way to fetch outside data. Applied last, over the base options. */
+export const OFFLINE_THREAD_OPTIONS = {
+  webSearchMode: 'disabled',
+  webSearchEnabled: false,
+  networkAccessEnabled: false,
+  sandboxMode: 'read-only'
+} as const satisfies ThreadOptions
+
+/** Thread options for a session: the app's base options, plus the offline lock when web is off. */
+export function sessionThreadOptions(base: ThreadOptions, options: SessionOptions): ThreadOptions {
+  return options.web === 'off' ? { ...base, ...OFFLINE_THREAD_OPTIONS } : base
 }
 
 /** Real research through the official Codex SDK (ChatGPT plan). A new thread per run: no memory of earlier runs. */
@@ -28,13 +50,21 @@ export class CodexResearchAdapter implements ResearchAdapter {
     private readonly threadOptions: () => ThreadOptions
   ) {}
 
-  startSession(): ResearchSession {
-    const thread = this.codex.startThread(this.threadOptions())
+  startSession(options: SessionOptions): ResearchSession {
+    const thread = this.codex.startThread(sessionThreadOptions(this.threadOptions(), options))
+    const offline = options.web === 'off'
     return {
       async ask(prompt, outputSchema, signal, onProgress) {
         const { events } = await thread.runStreamed(prompt, { outputSchema, signal })
         let final = ''
         for await (const event of events) {
+          // Second line of defence: an offline task that still reaches outside data fails instead of using it.
+          if (
+            offline &&
+            (event.type === 'item.started' || event.type === 'item.completed') &&
+            (event.item.type === 'web_search' || event.item.type === 'mcp_tool_call')
+          )
+            throw appError('offlineToolUsed', event.item.type)
           if (event.type === 'item.completed' && event.item.type === 'agent_message') final = event.item.text
           else if (event.type === 'item.started' && event.item.type === 'web_search' && event.item.query)
             onProgress('webSearch', event.item.query)
@@ -131,6 +161,8 @@ export function demoResult(now: string): SearchResult {
 export class FakeResearchAdapter implements ResearchAdapter {
   readonly name = 'fake'
   readonly prompts: string[] = []
+  /** Options of every started session, so tests can check web access. */
+  readonly sessions: SessionOptions[] = []
 
   constructor(
     private readonly respond: (attempt: number, prompt: string) => string | Promise<string> = () =>
@@ -138,7 +170,8 @@ export class FakeResearchAdapter implements ResearchAdapter {
     private readonly delayMs = 0
   ) {}
 
-  startSession(): ResearchSession {
+  startSession(options: SessionOptions): ResearchSession {
+    this.sessions.push(options)
     let attempt = 0
     return {
       ask: async (prompt, _schema, signal, onProgress) => {

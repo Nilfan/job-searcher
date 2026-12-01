@@ -1,6 +1,7 @@
 import { useProfile } from '@/entities/profile'
 import { ResumeCard } from '@/features/edit-resume'
 import { PreferencesForm } from '@/features/edit-preferences'
+import { SearchRulesForm } from '@/features/edit-search-rules'
 import { useI18n } from '@/shared/i18n'
 
 export function ProfilePage() {
@@ -15,6 +16,7 @@ export function ProfilePage() {
 
       <ResumeCard resume={profile.resume} />
       <PreferencesForm saved={profile.preferences} />
+      <SearchRulesForm saved={profile.criteria} />
     </div>
   )
 }

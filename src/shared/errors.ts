@@ -29,7 +29,10 @@ export const ERROR_CODES = [
   'promptExpired',
   'noUrl',
   'badSchedule',
-  'notFound'
+  'notFound',
+  'offlineToolUsed',
+  'badRating',
+  'badValidity'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]
