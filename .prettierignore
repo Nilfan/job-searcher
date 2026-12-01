@@ -3,3 +3,4 @@ out/
 dist/
 data/
 package-lock.json
+drizzle/**/snapshot.json

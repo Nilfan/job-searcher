@@ -68,7 +68,7 @@ describe('search rules in the profile', () => {
     db.close()
     rmSync(join(dir, 'app.db'))
     const v6 = new AppDb(join(dir, 'app.db'), { migrateTo: 6 })
-    v6.db.exec(
+    v6.client.exec(
       `INSERT INTO profile (id, countries_json, currency, wishes, updated_at) VALUES (1, '["Germany"]', 'EUR', '', 'x')`
     )
     v6.close()

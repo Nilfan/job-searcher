@@ -17,5 +17,5 @@
       "@contract/*": ["./src/shared/*"]
     }
   },
-  "include": ["src", "tests", "scripts", "electron.vite.config.ts", "vitest.config.ts"]
+  "include": ["src", "tests", "scripts", "electron.vite.config.ts", "vitest.config.ts", "drizzle.config.ts"]
 }

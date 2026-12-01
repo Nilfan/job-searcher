@@ -18,7 +18,7 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }))
 /** A schema-v7 database with the kinds of data a real user has: list, jobs, statuses, runs, schedules. */
 function makeV7(): void {
   const v7 = new AppDb(file, { migrateTo: 7 })
-  const d = v7.db
+  const d = v7.client
   d.exec(
     `INSERT INTO profile (id, resume_file_name, resume_text, countries_json, min_salary, currency, wishes, criteria_json, updated_at)
      VALUES (1, 'cv.pdf', 'Senior Frontend', '["Germany"]', 90000, 'EUR', 'wish', '{}', '${NOW}')`
@@ -96,7 +96,7 @@ describe('migration v7 → v8 on existing data', () => {
     expect(db.getRun(3)?.jobs.map((j) => j.id)).toEqual([21, 22])
     expect(db.listSchedules().map((s) => s.id)).toEqual([5])
     expect(db.getResume()?.text).toBe('Senior Frontend')
-    expect(db.db.prepare('PRAGMA foreign_key_check').all()).toEqual([])
+    expect(db.client.prepare('PRAGMA foreign_key_check').all()).toEqual([])
     db.close()
   })
 
@@ -169,7 +169,7 @@ describe('migration v7 → v8 on existing data', () => {
   it('leaves old runs outside any research series and creates no directions or industries', () => {
     makeV7()
     const db = new AppDb(file)
-    const count = (sql: string) => Number((db.db.prepare(sql).get() as { n: number }).n)
+    const count = (sql: string) => Number((db.client.prepare(sql).get() as { n: number }).n)
     expect(count(`SELECT COUNT(*) AS n FROM search_runs WHERE series_id IS NOT NULL`)).toBe(0)
     for (const t of ['research_series', 'search_directions', 'research_steps', 'industries', 'preference_profiles'])
       expect(count(`SELECT COUNT(*) AS n FROM ${t}`)).toBe(0)
@@ -188,13 +188,13 @@ describe('migration v7 → v8 on existing data', () => {
   it('rolls back completely when the migration fails', () => {
     makeV7()
     const broken = new AppDb(file, { migrateTo: 7 })
-    broken.db.exec(`CREATE TABLE salary_facts (x INTEGER)`) // makes v8 fail half-way
+    broken.client.exec(`CREATE TABLE salary_facts (x INTEGER)`) // makes v8 fail half-way
     broken.close()
     expect(() => new AppDb(file)).toThrow()
     const v7 = new AppDb(file, { migrateTo: 7 })
     expect(v7.schemaVersion).toBe(7)
     expect(v7.listCompanies()).toHaveLength(LEGACY_COMPANIES.length)
-    expect(v7.db.prepare(`PRAGMA table_info(jobs)`).all()).not.toContainEqual(
+    expect(v7.client.prepare(`PRAGMA table_info(jobs)`).all()).not.toContainEqual(
       expect.objectContaining({ name: 'company_id' })
     )
     v7.close()
@@ -215,8 +215,8 @@ describe('ratings and feedback', () => {
     db.setCompanyRating(id, 4)
     expect(db.getCompany(id)?.rating).toBe(4)
     for (const bad of [0, 5, 2.5, -1]) expect(() => db.setCompanyRating(id, bad)).toThrow(/E:badRating/)
-    expect(() => db.db.prepare(`UPDATE companies SET rating = 5 WHERE id = ?`).run(id)).toThrow()
-    expect(() => db.db.prepare(`UPDATE companies SET rating = 2.5 WHERE id = ?`).run(id)).toThrow()
+    expect(() => db.client.prepare(`UPDATE companies SET rating = 5 WHERE id = ?`).run(id)).toThrow()
+    expect(() => db.client.prepare(`UPDATE companies SET rating = 2.5 WHERE id = ?`).run(id)).toThrow()
     db.setCompanyRating(id, null)
     expect(db.getCompany(id)?.rating).toBeNull()
   })
@@ -226,7 +226,7 @@ describe('ratings and feedback', () => {
     db.setJobRating(id, 5)
     expect(db.listJobs()[0].rating).toBe(5)
     for (const bad of [0, 6, 4.5]) expect(() => db.setJobRating(id, bad)).toThrow(/E:badRating/)
-    expect(() => db.db.prepare(`UPDATE jobs SET rating = 6 WHERE id = ?`).run(id)).toThrow()
+    expect(() => db.client.prepare(`UPDATE jobs SET rating = 6 WHERE id = ?`).run(id)).toThrow()
     db.setJobRating(id, null)
     expect(db.listJobs()[0].rating).toBeNull()
     expect(() => db.setJobRating(999, 3)).toThrow(/E:notFound/)
@@ -321,17 +321,20 @@ describe('feedback revisions (profile staleness without calling the model)', () 
     expect(db.feedbackRevision('company')).toBe(0)
   })
 
-  it('company revision changes with rating, note, facts of a rated company and deletion', () => {
+  it('company revision changes with rating, note and facts of a rated company', () => {
     const id = db.companyIdFor('Acme', 'user')
     const rev = () => db.feedbackRevision('company')
-    db.db.prepare(`UPDATE companies SET product = 'x' WHERE id = ?`).run(id) // unrated
+    db.setCompanyFacts(id, { product: 'x' }) // unrated: not a preference input
     expect(rev()).toBe(0)
     db.setCompanyRating(id, 2)
-    db.db.prepare(`UPDATE companies SET product = 'y' WHERE id = ?`).run(id)
+    expect(rev()).toBe(1)
+    db.setCompanyFacts(id, { product: 'y' })
     expect(rev()).toBe(2)
+    db.setCompanyFacts(id, { product: 'y' }) // same value: no change
+    expect(rev()).toBe(2)
+    db.setCompanyNote(id, 'why')
+    expect(rev()).toBe(3)
     db.setCompanyListStatus('Acme', 'excluded', 'no') // list status is not a preference input
-    expect(rev()).toBe(2)
-    db.db.prepare(`DELETE FROM companies WHERE id = ?`).run(id)
     expect(rev()).toBe(3)
     expect(db.feedbackRevision('job')).toBe(0)
   })

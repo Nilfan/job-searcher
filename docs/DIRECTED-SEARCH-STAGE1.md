@@ -65,7 +65,9 @@ The same rules run whenever a search stores or re-stores a job (`upsertJob` → 
 
 ## 3. Revisions and stale profiles
 
-Triggers bump `feedback_revisions` for these changes:
+> **Changed after Stage 1:** schema v8 created SQLite triggers for this. With the move to Drizzle (`docs/DATABASE.md`), the Drizzle migration `drop_feedback_triggers` removes them, and `AppDb` now bumps the counter itself, in the same transaction as the change. A table rebuild by drizzle-kit would drop triggers silently. The rules below are unchanged, except deletion: no code deletes rated records yet, and when that is added it must bump the counter too.
+
+`feedback_revisions` is bumped on these changes:
 
 | Kind    | Bumps on                                                                                                                                                     |
 | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |

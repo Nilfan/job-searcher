@@ -12,12 +12,14 @@
     "search:preview": "tsx scripts/preview-search.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "dev:demo": "JOB_SEARCHER_FAKE_CODEX=1 electron-vite dev --watch"
+    "dev:demo": "JOB_SEARCHER_FAKE_CODEX=1 electron-vite dev --watch",
+    "db:generate": "drizzle-kit generate"
   },
   "type": "module",
   "private": true,
   "dependencies": {
     "@openai/codex-sdk": "0.172.0",
+    "drizzle-orm": "1.0.0-rc.6",
     "unpdf": "2.2.3",
     "zod": "4.6.7"
   },
@@ -26,6 +28,7 @@
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@vitejs/plugin-react": "6.3.0",
+    "drizzle-kit": "1.0.0-rc.6",
     "electron": "45.5.0",
     "electron-vite": "6.0.0",
     "prettier": "3.10.1",
