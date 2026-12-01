@@ -1,18 +1,21 @@
 /** Contract between the Electron main process and the renderer. No secrets cross this boundary. */
 
 import type { ErrorCode, ProgressKey } from './errors'
-import type { CompanyListStatus, Preferences, SearchCriteria } from './search/request'
+import type { CompanyListStatus, CompanyStatusSource, Preferences, SearchCriteria } from './search/request'
 import type {
   CompanyFacts,
   CompanyOrigin,
   CONFIDENCE,
   JobBrief,
   JobValidity,
+  ValiditySource,
   SALARY_COMPONENTS,
   SALARY_KINDS,
   SALARY_PERIODS,
   Source
 } from './search/records'
+import type { CompanyInput, JobInput, StoredProfileContent } from './search/preferences'
+import type { ProfileKind } from './search/feedback'
 import type { JobFinding, RejectedCandidate } from './search/result'
 
 export type AuthMode = 'chatgpt' | 'api_key' | 'unknown'
@@ -115,6 +118,8 @@ export interface JobRow {
   note: string | null
   /** Is the posting real and current; independent of rating and status. */
   validity: JobValidity
+  /** "user": set by hand, kept by later searches unless the posting proves otherwise. */
+  validitySource: ValiditySource
   validityReason: string | null
   /** Compact brief; null when none could be built. */
   brief: JobBrief | null
@@ -125,6 +130,8 @@ export interface CompanyRecord {
   id: number
   name: string
   status: CompanyListStatus | null
+  /** "jobs": set automatically from the jobs' application statuses; null when there is no status. */
+  statusSource: CompanyStatusSource | null
   reason: string
   website: string | null
   product: string | null
@@ -160,6 +167,37 @@ export interface SalaryFact {
   confidence: (typeof CONFIDENCE)[number] | null
   origin: 'finding' | 'research'
 }
+
+/** One saved version of a preference profile. */
+export interface PreferenceProfile {
+  id: number
+  kind: ProfileKind
+  version: number
+  createdAt: string
+  model: string | null
+  /** Feedback revision the inputs were read at; differs from the current one = outdated. */
+  inputRevision: number
+  content: StoredProfileContent
+  /** The records as they were when the profile was built, to show what each insight cites. */
+  records: (CompanyInput | JobInput)[]
+}
+
+export interface PreferenceState {
+  kind: ProfileKind
+  /** Latest saved version; null until the first successful build. */
+  profile: PreferenceProfile | null
+  /** Ratings, notes or significant facts changed after the profile's inputs were read. */
+  stale: boolean
+  /** Rated or noted records available now. */
+  inputCount: number
+  building: boolean
+}
+
+export type PreferenceBuildResult =
+  /** changedDuringBuild: the data changed while the model worked; the new version is already outdated. */
+  | { status: 'built'; profile: PreferenceProfile; changedDuringBuild: boolean }
+  /** Nothing rated or noted: no model call was made. */
+  | { status: 'no_input' }
 
 /** A job as seen in one run: new, or already stored before. */
 export interface RunJob extends JobRow {
@@ -266,6 +304,8 @@ export type AppEvent =
   | { type: 'jobs_changed' }
   /** Company cards changed (added, rated, list status), from any window. */
   | { type: 'companies_changed' }
+  /** A preference profile started or finished building, or a new version was saved. */
+  | { type: 'preferences_changed' }
 
 export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
 
@@ -343,6 +383,13 @@ export interface AppApi {
     /** Why this rating; empty clears it. */
     setNote(id: number, note: string | null): Promise<JobRow[]>
     setValidity(id: number, validity: JobValidity, reason: string | null): Promise<JobRow[]>
+  }
+  preferences: {
+    /** Both profiles: latest version, whether it is outdated, how many records are rated now. */
+    state(): Promise<PreferenceState[]>
+    /** Builds a new version from stored ratings only, with web access switched off. */
+    build(kind: ProfileKind): Promise<PreferenceBuildResult>
+    cancel(): Promise<void>
   }
   companies: {
     list(): Promise<CompanyRecord[]>

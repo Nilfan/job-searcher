@@ -64,6 +64,11 @@ const api: AppApi = {
     setNote: (id, note) => ipcRenderer.invoke('jobs:setNote', id, note),
     setValidity: (id, validity, reason) => ipcRenderer.invoke('jobs:setValidity', id, validity, reason)
   },
+  preferences: {
+    state: () => ipcRenderer.invoke('preferences:state'),
+    build: (kind) => ipcRenderer.invoke('preferences:build', kind),
+    cancel: () => ipcRenderer.invoke('preferences:cancel')
+  },
   companies: {
     list: () => ipcRenderer.invoke('companies:list'),
     add: (name) => ipcRenderer.invoke('companies:add', name),

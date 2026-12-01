@@ -85,7 +85,7 @@ ${softLines(criteria.soft).join('\n')}
 # Company list
 ${data(request.companies)}
 - "rejected" and "excluded" are the blacklist: never report as a job; put them in "rejected" with reason "company_on_list" only if you came across them.
-- "known": not a ban; report only a NEW matching role, with companyAlreadyKnown = true.
+- "known", "applied", "interview": not a ban (the user knows the company, applied or is interviewing there); report only a NEW matching role, with companyAlreadyKnown = true.
 - "needs_clarification": treat names exactly; do not merge similar names (for example Peec AI and Peak AI).
 
 # Roles already stored (not new)

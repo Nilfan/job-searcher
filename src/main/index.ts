@@ -27,6 +27,8 @@ import { demoLimits, readRateLimits } from './rate-limits'
 import { readResume, RESUME_EXTENSIONS } from './resume'
 import { CodexResearchAdapter, FakeResearchAdapter } from './search/adapters'
 import { restoreDropped } from './search/dropped'
+import { demoPreferenceAnswer } from './preferences/demo'
+import { PreferenceService } from './preferences/service'
 import { SearchService } from './search/service'
 import { Scheduler } from './scheduler'
 import { AppTray } from './tray'
@@ -150,6 +152,17 @@ app.whenReady().then(() => {
       if (!DEMO_MODE) void refreshLimits() // a search spends plan usage
     }
   })
+  // Preference profiles: offline sessions only (the adapter switches web, network and tools off per session).
+  const preferences = new PreferenceService({
+    db,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoPreferenceAnswer(prompt), 1200)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    model: () => (DEMO_MODE ? null : settings.get().model),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onChanged: () => broadcast({ type: 'preferences_changed' })
+  })
   const onProgress = (key: ProgressKey, detail?: string) =>
     broadcast({ type: 'search_progress', key, detail: detail ?? null })
   const scheduler = new Scheduler({
@@ -202,6 +215,7 @@ app.whenReady().then(() => {
   ipcMain.handle('auth:logout', async () => {
     chat.reset()
     search.cancel()
+    preferences.cancel()
     const status = await auth.logout()
     limits = { state: 'none' }
     broadcast({ type: 'limits_changed', limits })
@@ -314,7 +328,9 @@ app.whenReady().then(() => {
   ipcMain.handle('jobs:list', () => db.listJobs())
   ipcMain.handle('jobs:setStatus', (_event, id: unknown, status: unknown) => {
     if (typeof id !== 'number') throw appError('badId')
-    db.setJobStatus(id, (status ?? null) as JobStatus | null)
+    const { companyChanged } = db.setJobStatus(id, (status ?? null) as JobStatus | null)
+    // The company's status follows its jobs' statuses; other windows and the Companies page refresh.
+    if (companyChanged) broadcast({ type: 'companies_changed' })
     return db.listJobs()
   })
   ipcMain.handle('jobs:setDate', (_event, id: unknown, field: unknown, date: unknown) => {
@@ -352,6 +368,15 @@ app.whenReady().then(() => {
     db.setJobValidity(id(jobId), validity as JobValidity, note(reason))
     return jobsChanged()
   })
+
+  ipcMain.handle('preferences:state', () => preferences.state())
+  ipcMain.handle('preferences:build', async (_event, kind: unknown) => {
+    if (kind !== 'company' && kind !== 'job') throw appError('badId')
+    const result = await preferences.build(kind)
+    if (!DEMO_MODE && result.status === 'built') void refreshLimits() // a build spends plan usage
+    return result
+  })
+  ipcMain.handle('preferences:cancel', () => preferences.cancel())
 
   ipcMain.handle('companies:list', () => db.listCompanyRecords())
   ipcMain.handle('companies:add', (_event, name: unknown) => {
@@ -408,6 +433,7 @@ app.whenReady().then(() => {
     scheduler.stop()
     chat.abort()
     search.cancel()
+    preferences.cancel()
     auth.cancelLogin()
     db.close()
   })

@@ -81,13 +81,19 @@ export const EMPTY_CRITERIA: SearchCriteria = {
   soft: { preferredRoles: [], allowNonSeniorTitles: true, interestingDomains: [] }
 }
 
-export const COMPANY_LIST_STATUSES = ['rejected', 'excluded', 'known', 'needs_clarification'] as const
+export const COMPANY_LIST_STATUSES = [
+  'rejected', // the user was rejected: never suggest again (blacklist)
+  'excluded', // excluded by the user or by a rule: never suggest again (blacklist)
+  'known', // already in the user's list: suggest only a NEW matching role, marked as known
+  'needs_clarification', // ambiguous name: do not merge with similar names
+  'applied', // the user applied to a job there (also set from job statuses)
+  'interview' // the user is interviewing there (also set from job statuses)
+] as const
 
-export type CompanyListStatus =
-  | 'rejected' // the user was rejected: never suggest again
-  | 'excluded' // excluded by the user or by a rule: never suggest again
-  | 'known' // already in the user's list: suggest only a NEW matching role, marked as known
-  | 'needs_clarification' // ambiguous name: do not merge with similar names
+export type CompanyListStatus = (typeof COMPANY_LIST_STATUSES)[number]
+
+/** Who set a company's list status: the user by hand, or the rule over its jobs' application statuses. */
+export type CompanyStatusSource = 'manual' | 'jobs'
 
 /**
  * Statuses that are an explicit blacklist: such a company is never stored as a job, whatever the model says.

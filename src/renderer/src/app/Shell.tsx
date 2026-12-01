@@ -3,6 +3,7 @@ import type { Language } from '@contract/types'
 import { ChatPage } from '@/pages/chat'
 import { CompaniesPage } from '@/pages/companies'
 import { DroppedPage } from '@/pages/dropped'
+import { PreferencesPage } from '@/pages/preferences'
 import { JobsPage } from '@/pages/jobs'
 import { ProfilePage } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
@@ -61,6 +62,9 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
         <div hidden={section !== 'companies'}>
           <CompaniesPage />
+        </div>
+        <div hidden={section !== 'preferences'}>
+          <PreferencesPage />
         </div>
         <div hidden={section !== 'dropped'}>
           <DroppedPage />

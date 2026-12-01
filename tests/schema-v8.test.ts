@@ -193,7 +193,10 @@ describe('migration v7 → v8 on existing data', () => {
     expect(() => new AppDb(file)).toThrow()
     const v7 = new AppDb(file, { migrateTo: 7 })
     expect(v7.schemaVersion).toBe(7)
-    expect(v7.listCompanies()).toHaveLength(LEGACY_COMPANIES.length)
+    const listed = v7.client.prepare(`SELECT COUNT(*) AS n FROM companies WHERE status IS NOT NULL`).get() as {
+      n: number
+    }
+    expect(listed.n).toBe(LEGACY_COMPANIES.length)
     expect(v7.client.prepare(`PRAGMA table_info(jobs)`).all()).not.toContainEqual(
       expect.objectContaining({ name: 'company_id' })
     )

@@ -11,7 +11,7 @@ import {
   unique,
   uniqueIndex
 } from 'drizzle-orm/sqlite-core'
-import { COMPANY_LIST_STATUSES } from '../../shared/search/request'
+import { COMPANY_LIST_STATUSES, type CompanyStatusSource } from '../../shared/search/request'
 import {
   ASSESSMENT_CONFIRMATION,
   ASSESSMENT_FIT,
@@ -31,7 +31,8 @@ import {
   sqlIn,
   type CompanyOrigin,
   type JobValidity,
-  type ProfileKind
+  type ProfileKind,
+  type ValiditySource
 } from '../../shared/search/records'
 import { JOB_STATUSES, type JobStatus, type RunStatus, type ScheduleKind } from '../../shared/types'
 
@@ -89,6 +90,8 @@ export const companies = sqliteTable(
     /** Status-list entry; null = not on the list. */
     status: text('status').$type<(typeof COMPANY_LIST_STATUSES)[number]>(),
     reason: text('reason').notNull().default(''),
+    /** Who set `status`: the user ("manual") or the rule over job statuses ("jobs"); null when no status. */
+    statusSource: text('status_source').$type<CompanyStatusSource>(),
     website: text('website'),
     product: text('product'),
     industry: text('industry'),
@@ -110,6 +113,7 @@ export const companies = sqliteTable(
       .on(t.status)
       .where(sql`${t.status} IS NOT NULL`),
     check('companies_status_check', oneOf('status', COMPANY_LIST_STATUSES, true)),
+    check('companies_status_source_check', oneOf('status_source', ['manual', 'jobs'], true)),
     check('companies_rating_check', oneOf('rating', COMPANY_RATINGS, true)),
     check('companies_origin_check', oneOf('origin', COMPANY_ORIGINS))
   ]
@@ -163,6 +167,8 @@ export const jobs = sqliteTable(
     note: text('note'),
     feedbackUpdatedAt: text('feedback_updated_at'),
     validity: text('validity').$type<JobValidity>().notNull().default('unchecked'),
+    /** "user": set by hand; a search keeps it unless the posting gives positive evidence (open or closed). */
+    validitySource: text('validity_source').$type<ValiditySource>().notNull().default('search'),
     validityReason: text('validity_reason'),
     validityCheckedAt: text('validity_checked_at'),
     brief: json<unknown>('brief_json'),
@@ -175,7 +181,8 @@ export const jobs = sqliteTable(
     index('jobs_company').on(t.companyId),
     check('jobs_user_status_check', oneOf('user_status', JOB_STATUSES, true)),
     check('jobs_rating_check', oneOf('rating', JOB_RATINGS, true)),
-    check('jobs_validity_check', oneOf('validity', JOB_VALIDITY))
+    check('jobs_validity_check', oneOf('validity', JOB_VALIDITY)),
+    check('jobs_validity_source_check', oneOf('validity_source', ['search', 'user']))
   ]
 )
 

@@ -33,6 +33,7 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
         {c.status && (
           <span className={`badge ${c.status === 'rejected' || c.status === 'excluded' ? 'bad' : ''}`}>
             {t(`companyStatus.${c.status}`)}
+            {c.statusSource === 'jobs' && ` · ${t('companyStatus.auto')}`}
           </span>
         )}
       </h3>

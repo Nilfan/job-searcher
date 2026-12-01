@@ -47,7 +47,13 @@ export function JobsTable(props: {
           const isOpen = open.has(job.id)
           return (
             <Fragment key={job.id}>
-              <tr className={job.status === 'not_suitable' ? 'row unsuitable' : 'row'}>
+              <tr
+                className={
+                  job.status === 'not_suitable' || job.validity === 'closed' || job.validity === 'not_found'
+                    ? 'row unsuitable'
+                    : 'row'
+                }
+              >
                 <td className="job-cell">
                   <a className="job-title" href={job.url} target="_blank" rel="noreferrer">
                     {job.title}
@@ -55,9 +61,7 @@ export function JobsTable(props: {
                   {badge && <span className="badge">{t(badge)}</span>}
                   {job.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
                   {job.addedManually && <span className="badge warn">{t('job.addedManually')}</span>}
-                  <span className={`badge validity ${job.validity}`} title={job.validityReason ?? undefined}>
-                    {t(`validity.${job.validity}`)}
-                  </span>
+
                   <div className="job-company">
                     {job.company}
                     {f.companyAlreadyKnown && <span className="badge">{t('badge.knownCompany')}</span>}
@@ -65,6 +69,9 @@ export function JobsTable(props: {
                   <div className="job-interest">
                     <span className="muted small">{t('col.interest')}:</span>
                     <JobRatingStars job={job} onResult={props.onResult} />
+                  </div>
+                  <div className="job-validity">
+                    <JobValiditySelect job={job} compact onResult={props.onResult} />
                   </div>
                   <div className="fits">
                     {f.countryFits.map((c) => (

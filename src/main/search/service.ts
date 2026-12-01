@@ -39,7 +39,8 @@ export function parseSearchOutput(raw: string): ParseOutcome {
   }
 }
 
-function userMessage(error: unknown): string {
+/** A Codex error as a user-facing `E:<code>` message where one applies. */
+export function userMessage(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error)
   if (message.startsWith('E:')) return message
   switch (classifyError(message)) {

@@ -84,3 +84,34 @@ Every star has an accessible name taken from its scale label (e.g. "4 — very i
   - on "Found jobs", gave a job 5 stars, saved a note, and set its validity to closed. Rating and note were kept.
   - Screenshots were checked in English (both pages) and Russian (Companies page).
 - **Layout fix not seen in the final build.** The interest column first made the jobs table wider than the window. The stars were then moved under the company name and the × clear button replaced the text link. This final layout passed the build, but was not seen in a screenshot: the app was closed during the session.
+
+## 6. Follow-up (after Stage 3): job validity and company status
+
+**Job validity:**
+
+- **New value.** `not_found` ("does not exist"): a wrong link, or a posting that was never published. Its data is not trusted.
+- **Edited in the row.** Validity is now a compact select in the job row of Found jobs. The "Details" section shows the reason, and whether the value was set by hand.
+- **Hidden by default.** Closed and non-existent jobs are hidden, like unsuitable ones. The checkbox "Show closed and non-existent jobs (n)" shows them.
+- **A later search respects a hand-set value.** `jobs.validity_source` is `search` or `user`. A value set by hand stays when a later search finds the job again, unless the posting gives positive evidence (open with confirmation, or closed). Before this change, any re-observation overwrote it, even with "unconfirmed".
+- **Non-existent jobs feed no profile.** A `not_found` job is not an example for the job preference profile; closed jobs still are. Marking a rated job as non-existent, or back, makes that profile outdated.
+
+**Company list status:**
+
+- **Edited in the row.** The status can be changed right in the Companies table. The reason can still be added in the card.
+- **New statuses.** "I applied" (`applied`) and "Interview" (`interview`). Neither is a ban. For the search prompt they work like "known": only new roles are reported.
+- **Status follows the jobs** (`AppDb.deriveCompanyStatus`, run whenever a job's application status changes):
+  - any job in interview → company "Interview";
+  - otherwise, any job applied → "I applied";
+  - otherwise, every job rejected → "Rejected me", which is the blacklist: future searches drop this company's jobs.
+- **Who set it.** `companies.status_source` is `manual` or `jobs`. A status set by the rule is marked "auto" in the UI and the card. When the rule no longer applies, a status it set is removed, and one set by hand stays. A newer job-status change overrides a hand-set status; changing the status by hand afterwards makes it manual again.
+- **The rule never touches "Excluded".** That is the user's explicit ban.
+- **No backfill.** Company statuses are not recomputed for existing data. The rule runs only when a job's status changes.
+
+**Migration** `company_status_from_jobs_and_validity_not_found`:
+
+- Rebuilds `companies` and `jobs` (new CHECK lists, new columns). All rows are copied.
+- Statuses that already existed are marked `manual`.
+- A validity set in the app before has the reason "Set by me" or "Указано мной"; it is marked `user`.
+- On copies of the real and demo databases, all data and the 9 indexes were kept, and no foreign key broke.
+
+The CHECK lists of the frozen migration v8 are now written out literally (`legacy.ts`). Extending the enums can no longer change v8 after the fact.

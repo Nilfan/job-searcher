@@ -62,7 +62,9 @@ export class CodexResearchAdapter implements ResearchAdapter {
           if (
             offline &&
             (event.type === 'item.started' || event.type === 'item.completed') &&
-            (event.item.type === 'web_search' || event.item.type === 'mcp_tool_call')
+            (event.item.type === 'web_search' ||
+              event.item.type === 'mcp_tool_call' ||
+              event.item.type === 'command_execution')
           )
             throw appError('offlineToolUsed', event.item.type)
           if (event.type === 'item.completed' && event.item.type === 'agent_message') final = event.item.text

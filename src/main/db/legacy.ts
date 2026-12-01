@@ -1,23 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite'
 import { JobFinding, RejectedCandidate } from '../../shared/search/result'
-import {
-  ASSESSMENT_CONFIRMATION,
-  ASSESSMENT_FIT,
-  ASSESSMENT_INTEREST,
-  COMPANY_ORIGINS,
-  COMPANY_RATINGS,
-  CONFIDENCE,
-  DIRECTION_MODES,
-  JOB_RATINGS,
-  JOB_VALIDITY,
-  PROFILE_KINDS,
-  RESEARCH_STAGES,
-  SALARY_COMPONENTS,
-  SALARY_KINDS,
-  SALARY_PERIODS,
-  STEP_STATUSES,
-  sqlIn
-} from '../../shared/search/records'
 import { briefFromFinding } from '../search/brief'
 import { DEFAULT_CRITERIA } from '../search/defaults'
 import { droppedKey, normalizeCompany } from './normalize'
@@ -25,6 +7,7 @@ import { droppedKey, normalizeCompany } from './normalize'
 /**
  * Schema versions 1–8, from before the app used Drizzle. FROZEN: never edit these, add a Drizzle migration
  * instead (see migrate.ts). They run on PRAGMA user_version, one transaction each.
+ * Enum lists in CHECK constraints are written out as they were at that version (never taken from live constants).
  * Their data steps use plain SQL on purpose: they must keep working against the schema of their own version,
  * whatever the current Drizzle schema looks like later.
  */
@@ -203,9 +186,9 @@ CREATE TABLE companies_v8 (
   facts_json TEXT NOT NULL DEFAULT '{"tasks":[],"stack":[],"hiringGeography":[],"sources":[],"unknowns":[]}',
   facts_updated_at TEXT,
   note TEXT,
-  rating INTEGER CHECK (rating IS NULL OR rating IN (${sqlIn(COMPANY_RATINGS)})),
+  rating INTEGER CHECK (rating IS NULL OR rating IN (1, 2, 3, 4)),
   feedback_updated_at TEXT,
-  origin TEXT NOT NULL CHECK (origin IN (${sqlIn(COMPANY_ORIGINS)})),
+  origin TEXT NOT NULL CHECK (origin IN ('legacy_list', 'search', 'user')),
   is_demo INTEGER NOT NULL DEFAULT 0,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
@@ -217,10 +200,10 @@ ALTER TABLE companies_v8 RENAME TO companies;
 CREATE INDEX companies_status ON companies (status) WHERE status IS NOT NULL;
 
 ALTER TABLE jobs ADD COLUMN company_id INTEGER REFERENCES companies (id);
-ALTER TABLE jobs ADD COLUMN rating INTEGER CHECK (rating IS NULL OR rating IN (${sqlIn(JOB_RATINGS)}));
+ALTER TABLE jobs ADD COLUMN rating INTEGER CHECK (rating IS NULL OR rating IN (1, 2, 3, 4, 5));
 ALTER TABLE jobs ADD COLUMN note TEXT;
 ALTER TABLE jobs ADD COLUMN feedback_updated_at TEXT;
-ALTER TABLE jobs ADD COLUMN validity TEXT NOT NULL DEFAULT 'unchecked' CHECK (validity IN (${sqlIn(JOB_VALIDITY)}));
+ALTER TABLE jobs ADD COLUMN validity TEXT NOT NULL DEFAULT 'unchecked' CHECK (validity IN ('unchecked', 'open', 'unconfirmed', 'closed', 'wrong_location', 'duplicate', 'source_unavailable'));
 ALTER TABLE jobs ADD COLUMN validity_reason TEXT;
 ALTER TABLE jobs ADD COLUMN validity_checked_at TEXT;
 ALTER TABLE jobs ADD COLUMN brief_json TEXT;
@@ -231,18 +214,18 @@ CREATE TABLE salary_facts (
   id INTEGER PRIMARY KEY,
   job_id INTEGER REFERENCES jobs (id) ON DELETE CASCADE,
   company_id INTEGER REFERENCES companies (id) ON DELETE CASCADE,
-  kind TEXT NOT NULL CHECK (kind IN (${sqlIn(SALARY_KINDS)})),
-  component TEXT NOT NULL CHECK (component IN (${sqlIn(SALARY_COMPONENTS)})),
+  kind TEXT NOT NULL CHECK (kind IN ('job_posting_range', 'company_salary_guide', 'comparable_role', 'employee_reported', 'market_reference', 'estimate')),
+  component TEXT NOT NULL CHECK (component IN ('base', 'bonus', 'equity', 'total_compensation', 'b2b_rate')),
   min REAL,
   max REAL,
   currency TEXT NOT NULL,
-  period TEXT NOT NULL CHECK (period IN (${sqlIn(SALARY_PERIODS)})),
+  period TEXT NOT NULL CHECK (period IN ('year', 'month', 'day', 'hour')),
   country TEXT NOT NULL,
   level TEXT,
   sources_json TEXT NOT NULL DEFAULT '[]',
   quote TEXT NOT NULL DEFAULT '',
   checked_at TEXT NOT NULL,
-  confidence TEXT CHECK (confidence IS NULL OR confidence IN (${sqlIn(CONFIDENCE)})),
+  confidence TEXT CHECK (confidence IS NULL OR confidence IN ('high', 'medium', 'low')),
   origin TEXT NOT NULL CHECK (origin IN ('finding', 'research')),
   created_at TEXT NOT NULL,
   CHECK (job_id IS NOT NULL OR company_id IS NOT NULL)
@@ -251,14 +234,14 @@ CREATE INDEX salary_facts_job ON salary_facts (job_id);
 CREATE INDEX salary_facts_company ON salary_facts (company_id);
 
 CREATE TABLE feedback_revisions (
-  kind TEXT PRIMARY KEY CHECK (kind IN (${sqlIn(PROFILE_KINDS)})),
+  kind TEXT PRIMARY KEY CHECK (kind IN ('company', 'job')),
   revision INTEGER NOT NULL DEFAULT 0
 );
 INSERT INTO feedback_revisions (kind, revision) VALUES ('company', 0), ('job', 0);
 
 CREATE TABLE preference_profiles (
   id INTEGER PRIMARY KEY,
-  kind TEXT NOT NULL CHECK (kind IN (${sqlIn(PROFILE_KINDS)})),
+  kind TEXT NOT NULL CHECK (kind IN ('company', 'job')),
   version INTEGER NOT NULL,
   content_json TEXT NOT NULL,
   source_refs_json TEXT NOT NULL DEFAULT '[]',
@@ -292,7 +275,7 @@ CREATE TABLE search_directions (
   id INTEGER PRIMARY KEY,
   run_id INTEGER REFERENCES search_runs (id),
   series_id INTEGER REFERENCES research_series (id),
-  mode TEXT NOT NULL CHECK (mode IN (${sqlIn(DIRECTION_MODES)})),
+  mode TEXT NOT NULL CHECK (mode IN ('auto', 'choose', 'custom')),
   use_company_profile INTEGER NOT NULL CHECK (use_company_profile IN (0, 1)),
   company_profile_id INTEGER REFERENCES preference_profiles (id),
   use_job_profile INTEGER NOT NULL CHECK (use_job_profile IN (0, 1)),
@@ -312,8 +295,8 @@ CREATE TABLE research_steps (
   run_id INTEGER NOT NULL REFERENCES search_runs (id),
   series_id INTEGER REFERENCES research_series (id),
   direction_id INTEGER REFERENCES search_directions (id),
-  stage TEXT NOT NULL CHECK (stage IN (${sqlIn(RESEARCH_STAGES)})),
-  status TEXT NOT NULL CHECK (status IN (${sqlIn(STEP_STATUSES)})),
+  stage TEXT NOT NULL CHECK (stage IN ('plan', 'discovery', 'verification', 'salary', 'ranking')),
+  status TEXT NOT NULL CHECK (status IN ('running', 'done', 'failed', 'cancelled')),
   queries_json TEXT NOT NULL DEFAULT '[]',
   sources_json TEXT NOT NULL DEFAULT '[]',
   entities_json TEXT NOT NULL DEFAULT '[]',
@@ -329,9 +312,9 @@ CREATE TABLE job_assessments (
   id INTEGER PRIMARY KEY,
   job_id INTEGER NOT NULL REFERENCES jobs (id) ON DELETE CASCADE,
   run_id INTEGER REFERENCES search_runs (id),
-  interest TEXT NOT NULL CHECK (interest IN (${sqlIn(ASSESSMENT_INTEREST)})),
-  constraints_fit TEXT NOT NULL CHECK (constraints_fit IN (${sqlIn(ASSESSMENT_FIT)})),
-  confirmation TEXT NOT NULL CHECK (confirmation IN (${sqlIn(ASSESSMENT_CONFIRMATION)})),
+  interest TEXT NOT NULL CHECK (interest IN ('high', 'medium', 'low', 'unknown')),
+  constraints_fit TEXT NOT NULL CHECK (constraints_fit IN ('fits', 'violates', 'unclear')),
+  confirmation TEXT NOT NULL CHECK (confirmation IN ('confirmed', 'partial', 'unconfirmed')),
   reasons_json TEXT NOT NULL DEFAULT '[]',
   components_json TEXT NOT NULL DEFAULT '{}',
   version TEXT NOT NULL,

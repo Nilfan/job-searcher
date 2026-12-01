@@ -3,6 +3,7 @@ import type { CompanyRecord } from '@contract/types'
 import { useCompanies } from '@/entities/company'
 import { AddCompanyForm } from '@/features/add-company'
 import { CompanyRatingStars } from '@/features/rate-company'
+import { CompanyListStatusSelect } from '@/features/set-company-list-status'
 import { translateError, useI18n } from '@/shared/i18n'
 import { CompanyCard } from '@/widgets/company-card'
 
@@ -60,33 +61,37 @@ export function CompaniesPage() {
       {companies.length === 0 && <p className="muted">{t('companies.empty')}</p>}
 
       <div className="companies-layout">
-        <table className="jobs-table companies-table">
-          <thead>
-            <tr>
-              <th>{t('companies.colName')}</th>
-              <th>{t('companyRating.title')}</th>
-              <th>{t('companies.colList')}</th>
-              <th>{t('companies.colJobs')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {visible.map((c) => (
-              <tr key={c.id} className={c.id === selected ? 'row selected' : 'row'}>
-                <td>
-                  <button className="link" aria-pressed={c.id === selected} onClick={() => setSelected(c.id)}>
-                    {c.name}
-                  </button>
-                  {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
-                </td>
-                <td>
-                  <CompanyRatingStars company={c} onResult={setActionError} />
-                </td>
-                <td>{c.status ? t(`companyStatus.${c.status}`) : '—'}</td>
-                <td>{c.jobCount}</td>
+        <div className="table-scroll">
+          <table className="jobs-table companies-table">
+            <thead>
+              <tr>
+                <th>{t('companies.colName')}</th>
+                <th>{t('companyRating.title')}</th>
+                <th>{t('companies.colList')}</th>
+                <th>{t('companies.colJobs')}</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
+            </thead>
+            <tbody>
+              {visible.map((c) => (
+                <tr key={c.id} className={c.id === selected ? 'row selected' : 'row'}>
+                  <td>
+                    <button className="link" aria-pressed={c.id === selected} onClick={() => setSelected(c.id)}>
+                      {c.name}
+                    </button>
+                    {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
+                  </td>
+                  <td>
+                    <CompanyRatingStars company={c} onResult={setActionError} />
+                  </td>
+                  <td>
+                    <CompanyListStatusSelect company={c} onResult={setActionError} />
+                  </td>
+                  <td>{c.jobCount}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
 
         <div className="company-detail">
           {current ? (

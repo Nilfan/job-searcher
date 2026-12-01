@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import type { JobRow } from '@contract/types'
+import { DEAD_VALIDITY } from '@contract/search/feedback'
 import { useJobs } from '@/entities/job'
 import { translateError, useI18n } from '@/shared/i18n'
 import { JobsTable } from '@/widgets/jobs-table'
@@ -12,12 +13,16 @@ export function JobsPage() {
   const [filter, setFilter] = useState<Filter>('all')
   /** Unsuitable jobs are hidden by default; this is separate from the status filter. */
   const [showUnsuitable, setShowUnsuitable] = useState(false)
+  /** Closed and non-existent jobs are hidden by default too (their validity, not the application status). */
+  const [showDead, setShowDead] = useState(false)
   /** Error of the last status or date change made here. */
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
 
+  const isDead = (j: JobRow) => (DEAD_VALIDITY as readonly string[]).includes(j.validity)
   const unsuitable = jobs.filter((j) => j.status === 'not_suitable').length
-  const pool = showUnsuitable ? jobs : jobs.filter((j) => j.status !== 'not_suitable')
+  const dead = jobs.filter(isDead).length
+  const pool = jobs.filter((j) => (showUnsuitable || j.status !== 'not_suitable') && (showDead || !isDead(j)))
   const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
   const visible = pool.filter((j) => matches(j, filter))
   const label = (f: Filter) => {
@@ -43,6 +48,10 @@ export function JobsPage() {
         <label className="checkbox">
           <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
           {t('jobs.showUnsuitable', { n: unsuitable })}
+        </label>
+        <label className="checkbox">
+          <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
+          {t('jobs.showDead', { n: dead })}
         </label>
       </div>
 

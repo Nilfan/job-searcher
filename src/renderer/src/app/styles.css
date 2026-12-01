@@ -1227,3 +1227,83 @@ button.icon.small {
   gap: 6px;
   margin: 4px 0;
 }
+
+/* preference profiles */
+.warn-box {
+  padding: 8px 12px;
+  border-radius: 8px;
+  margin: 8px 0;
+  background: #c078001f;
+  color: var(--warn);
+}
+.preference-card .build-preferences {
+  margin: 8px 0 12px;
+}
+.insights {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.insights .insight {
+  padding: 8px 0;
+  border-bottom: 1px solid var(--line);
+}
+.insights .insight b {
+  margin: 0 6px;
+}
+.insights .badge:first-child {
+  margin-left: 0;
+}
+.profile-view section {
+  margin-top: 12px;
+}
+.profile-view h4 {
+  margin: 0 0 4px;
+}
+
+/* inline status selects */
+.job-validity .validity-select,
+.list-status-select select {
+  font-size: 12px;
+  padding: 2px 4px;
+}
+.validity-select.closed,
+.validity-select.not_found,
+.validity-select.duplicate,
+.validity-select.wrong_location,
+.list-status-select select.blacklisted {
+  color: var(--bad);
+}
+.validity-select.open {
+  color: var(--ok);
+}
+.list-status-select {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.companies-layout {
+  grid-template-columns: minmax(0, 1.2fr) minmax(320px, 1fr);
+}
+.table-scroll {
+  min-width: 0;
+  overflow-x: auto;
+}
+.companies-table {
+  width: 100%;
+}
+.job-interest {
+  flex-wrap: wrap;
+}
+.job-interest > .muted {
+  white-space: nowrap;
+}
+.job-interest {
+  flex-wrap: nowrap;
+}
+.job-validity {
+  margin: 2px 0 4px;
+}
+.jobs-table input[type='date'] {
+  width: 132px;
+}

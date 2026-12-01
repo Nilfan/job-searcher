@@ -77,9 +77,6 @@ export const CONFIDENCE = ['high', 'medium', 'low'] as const
 
 // ---- preference profiles, industries, directions, research steps ----
 
-export const PROFILE_KINDS = ['company', 'job'] as const
-export type ProfileKind = (typeof PROFILE_KINDS)[number]
-
 export const DIRECTION_MODES = ['auto', 'choose', 'custom'] as const
 export const RESEARCH_STAGES = ['plan', 'discovery', 'verification', 'salary', 'ranking'] as const
 export const STEP_STATUSES = ['running', 'done', 'failed', 'cancelled'] as const

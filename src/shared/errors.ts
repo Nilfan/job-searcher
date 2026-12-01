@@ -35,7 +35,8 @@ export const ERROR_CODES = [
   'badValidity',
   'companyNameEmpty',
   'companyNameTooLong',
-  'companyExists'
+  'companyExists',
+  'preferencesBusy'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

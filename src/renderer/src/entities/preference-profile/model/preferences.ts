@@ -1,0 +1,44 @@
+import type { ProfileKind } from '@contract/search/feedback'
+import type { PreferenceBuildResult, PreferenceState } from '@contract/types'
+import { onAppEvent } from '@/shared/api'
+import { createStore, useStore } from '@/shared/lib'
+
+interface PreferencesState {
+  states: PreferenceState[]
+  /** Raw error from the last load; translate it where it is shown. */
+  error: unknown
+}
+
+const store = createStore<PreferencesState>({ states: [], error: null }, (s) => {
+  const load = () =>
+    window.api.preferences.state().then(
+      (states) => s.set({ states, error: null }),
+      (error: unknown) => s.set((cur) => ({ ...cur, error }))
+    )
+  void load()
+  onAppEvent((e) => {
+    // Ratings, notes and facts decide whether a profile is outdated; a build changes the versions.
+    if (
+      e.type === 'preferences_changed' ||
+      e.type === 'companies_changed' ||
+      e.type === 'jobs_changed' ||
+      e.type === 'search_finished'
+    )
+      void load()
+  })
+})
+
+/** Both preference profiles with their state, shared by all screens. */
+export function usePreferences(): PreferencesState {
+  return useStore(store)
+}
+
+export async function buildPreferences(kind: ProfileKind): Promise<PreferenceBuildResult> {
+  const result = await window.api.preferences.build(kind)
+  store.set({ states: await window.api.preferences.state(), error: null })
+  return result
+}
+
+export function cancelPreferencesBuild(): Promise<void> {
+  return window.api.preferences.cancel()
+}

@@ -45,6 +45,7 @@ export function CompanyListStatusEditor(props: { company: CompanyRecord; onResul
       <small className="muted">
         {status === null ? t('companyStatus.noneHint') : t(`companyStatus.${status}Hint`)}
         {isBlacklisted(status) && ` ${t('companyStatus.blacklistHint')}`}
+        {status === props.company.status && props.company.statusSource === 'jobs' && ` ${t('companyStatus.autoHint')}`}
       </small>
       <div className="toolbar">
         <button disabled={!dirty} onClick={save}>

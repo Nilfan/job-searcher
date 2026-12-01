@@ -1,5 +1,5 @@
 import { DatabaseSync } from 'node:sqlite'
-import { and, asc, desc, eq, isNotNull, or, sql } from 'drizzle-orm'
+import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, or, sql } from 'drizzle-orm'
 import { drizzle, type NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { appError } from '../../shared/errors'
 import {
@@ -24,6 +24,12 @@ import {
   type JobValidity,
   type ProfileKind
 } from '../../shared/search/records'
+import {
+  MAX_PROFILE_RECORDS,
+  StoredProfileContent,
+  type CompanyInput,
+  type JobInput
+} from '../../shared/search/preferences'
 import { JobFinding, type RejectedCandidate } from '../../shared/search/result'
 import {
   JOB_STATUSES,
@@ -32,6 +38,7 @@ import {
   type JobDateField,
   type JobRow,
   type JobStatus,
+  type PreferenceProfile,
   type ProfileData,
   type RunJob,
   type RunSummary,
@@ -53,6 +60,7 @@ import {
   droppedJobs,
   feedbackRevisions,
   jobs,
+  preferenceProfiles,
   profile,
   runJobs,
   salaryFacts,
@@ -229,17 +237,139 @@ export class AppDb {
       .run()
   }
 
+  // ---- preference profiles ----
+
+  /** Rated or noted records of this kind right now (cheap; no model involved). */
+  preferenceInputCount(kind: ProfileKind): number {
+    const where = kind === 'company' ? or(isNotNull(companies.rating), isNotNull(companies.note)) : jobFeedbackInput()
+    return (
+      this.orm
+        .select({ n: count() })
+        .from(kind === 'company' ? companies : jobs)
+        .where(where)
+        .get()?.n ?? 0
+    )
+  }
+
+  /**
+   * What a profile build may read: rated or noted records only, from the database, with the revision they
+   * belong to. Read in one transaction, so the revision describes exactly these records. Most recently
+   * rated first; at most MAX_PROFILE_RECORDS.
+   */
+  preferenceInputs(kind: ProfileKind): {
+    revision: number
+    records: (CompanyInput | JobInput)[]
+    total: number
+  } {
+    return this.orm.transaction((tx) => {
+      const revision = tx.select().from(feedbackRevisions).where(eq(feedbackRevisions.kind, kind)).get()?.revision ?? 0
+      if (kind === 'company') {
+        const feedback = or(isNotNull(companies.rating), isNotNull(companies.note))
+        const total = tx.select({ n: count() }).from(companies).where(feedback).get()?.n ?? 0
+        const rows = tx
+          .select()
+          .from(companies)
+          .where(feedback)
+          .orderBy(desc(companies.feedbackUpdatedAt), asc(companies.id))
+          .limit(MAX_PROFILE_RECORDS)
+          .all()
+        const titles = new Map<number, string[]>()
+        if (rows.length)
+          for (const j of tx
+            .select({ companyId: jobs.companyId, title: jobs.title })
+            .from(jobs)
+            .where(
+              inArray(
+                jobs.companyId,
+                rows.map((r) => r.id)
+              )
+            )
+            .orderBy(asc(jobs.id))
+            .all())
+            titles.set(j.companyId!, [...(titles.get(j.companyId!) ?? []), j.title])
+        return { revision, total, records: rows.map((r) => toCompanyInput(r, titles.get(r.id) ?? [])) }
+      }
+      const feedback = jobFeedbackInput()
+      const total = tx.select({ n: count() }).from(jobs).where(feedback).get()?.n ?? 0
+      const rows = tx
+        .select()
+        .from(jobs)
+        .where(feedback)
+        .orderBy(desc(jobs.feedbackUpdatedAt), asc(jobs.id))
+        .limit(MAX_PROFILE_RECORDS)
+        .all()
+      return { revision, total, records: rows.map(toJobInput) }
+    })
+  }
+
+  /** Saves a new version (next number for this kind) in one transaction. Earlier versions are kept. */
+  savePreferenceProfile(
+    input: {
+      content: StoredProfileContent
+      records: (CompanyInput | JobInput)[]
+      inputRevision: number
+      model: string | null
+    },
+    now = new Date()
+  ): PreferenceProfile {
+    const kind = input.content.kind
+    const id = this.orm.transaction((tx) => {
+      const last = tx
+        .select({ v: max(preferenceProfiles.version) })
+        .from(preferenceProfiles)
+        .where(eq(preferenceProfiles.kind, kind))
+        .get()?.v
+      return Number(
+        tx
+          .insert(preferenceProfiles)
+          .values({
+            kind,
+            version: (last ?? 0) + 1,
+            content: input.content,
+            sourceRefs: input.records.map((r) => ({ type: kind, id: r.id })),
+            snapshot: input.records,
+            inputRevision: input.inputRevision,
+            model: input.model,
+            createdAt: now.toISOString()
+          })
+          .run().lastInsertRowid
+      )
+    })
+    return toPreferenceProfile(this.orm.select().from(preferenceProfiles).where(eq(preferenceProfiles.id, id)).get()!)!
+  }
+
+  /** Latest saved version of a profile, or null. */
+  latestPreferenceProfile(kind: ProfileKind): PreferenceProfile | null {
+    const r = this.orm
+      .select()
+      .from(preferenceProfiles)
+      .where(eq(preferenceProfiles.kind, kind))
+      .orderBy(desc(preferenceProfiles.version))
+      .limit(1)
+      .get()
+    return r ? toPreferenceProfile(r) : null
+  }
+
   // ---- companies ----
 
   /** The status list (blacklist, known, needs clarification) that goes into the search prompt. */
   listCompanies(): CompanyListEntry[] {
     return this.orm
-      .select({ name: companies.name, status: companies.status, reason: companies.reason })
+      .select({
+        name: companies.name,
+        status: companies.status,
+        reason: companies.reason,
+        source: companies.statusSource
+      })
       .from(companies)
       .where(isNotNull(companies.status))
       .orderBy(asc(companies.name))
       .all()
-      .map((r) => ({ name: r.name, status: r.status!, reason: r.reason }))
+      .map((r) => ({
+        name: r.name,
+        status: r.status!,
+        reason: r.reason || (r.source === 'jobs' ? "Set from the user's application statuses for its jobs" : '')
+      }))
   }
 
   /** List status of a company by normalized name; null if it has none. Similar names are never merged. */
@@ -282,11 +412,12 @@ export class AppDb {
     return id
   }
 
-  /** Status-list entry of a company by id (null = off the list, reason cleared). */
+  /** Status-list entry of a company by id, set by hand (null = off the list, reason cleared). */
   setCompanyListStatusById(id: number, status: CompanyListStatus | null, reason: string, now = new Date()): void {
     if (status !== null && !COMPANY_LIST_STATUSES.includes(status)) throw appError('unknownStatus')
     this.updateCompany(id, {
       status,
+      statusSource: status ? 'manual' : null,
       reason: status
         ? String(reason ?? '')
             .trim()
@@ -750,7 +881,7 @@ export class AppDb {
 
       const companyId = existing?.companyId ?? this.companyIdFor(finding.company, 'search', isDemo, now, tx)
       const brief = briefFromFinding(finding, now)
-      this.applyFinding(tx, jobId, companyId, finding, brief, now)
+      this.applyFinding(tx, jobId, companyId, finding, brief, now, existing?.validitySource === 'user')
 
       const hasFeedback = existing !== undefined && (existing.rating !== null || existing.note !== null)
       const significant =
@@ -775,7 +906,8 @@ export class AppDb {
     companyId: number,
     finding: JobFinding,
     brief: JobBrief,
-    at: string
+    at: string,
+    userSetValidity = false
   ): void {
     const validity: JobValidity =
       finding.liveness.status === 'open_confirmed'
@@ -783,14 +915,22 @@ export class AppDb {
         : finding.liveness.status === 'closed'
           ? 'closed'
           : 'unconfirmed'
+    // A validity the user set by hand is replaced only by positive evidence (open or closed), never by
+    // "unconfirmed": a page that could not be checked says nothing about a job the user marked closed.
+    const keepUser = userSetValidity && validity === 'unconfirmed'
     tx.update(jobs)
       .set({
         companyId,
         brief,
         briefUpdatedAt: at,
-        validity,
-        validityReason: finding.liveness.reason,
-        validityCheckedAt: at
+        ...(keepUser
+          ? {}
+          : {
+              validity,
+              validitySource: 'search' as const,
+              validityReason: finding.liveness.reason,
+              validityCheckedAt: at
+            })
       })
       .where(eq(jobs.id, jobId))
       .run()
@@ -868,14 +1008,26 @@ export class AppDb {
     })
   }
 
+  /**
+   * Validity set by hand. A later search keeps it unless the posting gives positive evidence. Marking a rated
+   * job as non-existent (or back) changes the job profile's inputs: such jobs are not examples of interest.
+   */
   setJobValidity(id: number, validity: JobValidity, reason: string | null, now = new Date()): void {
     if (!JOB_VALIDITY.includes(validity)) throw appError('badValidity')
-    const r = this.orm
-      .update(jobs)
-      .set({ validity, validityReason: reason, validityCheckedAt: now.toISOString() })
-      .where(eq(jobs.id, id))
-      .run()
-    if (Number(r.changes) === 0) throw appError('notFound')
+    this.orm.transaction((tx) => {
+      const before = tx
+        .select({ validity: jobs.validity, rating: jobs.rating, note: jobs.note })
+        .from(jobs)
+        .where(eq(jobs.id, id))
+        .get()
+      if (!before) throw appError('notFound')
+      tx.update(jobs)
+        .set({ validity, validitySource: 'user', validityReason: reason, validityCheckedAt: now.toISOString() })
+        .where(eq(jobs.id, id))
+        .run()
+      const inputChanged = (before.validity === 'not_found') !== (validity === 'not_found')
+      if (inputChanged && (before.rating !== null || before.note !== null)) this.bumpRevision(tx, 'job')
+    })
   }
 
   listJobs(): JobRow[] {
@@ -894,17 +1046,56 @@ export class AppDb {
    * Sets the user's status. "applied" fills applied_at and "rejected" fills rejected_at with today,
    * only if empty: an earlier date (or one the user typed) is never overwritten. Dates stay when the status changes.
    */
-  setJobStatus(id: number, status: JobStatus | null, day = today()): void {
+  setJobStatus(id: number, status: JobStatus | null, day = today()): { companyChanged: boolean } {
     if (status !== null && !JOB_STATUSES.includes(status)) throw appError('unknownStatus')
-    this.orm
-      .update(jobs)
-      .set({
-        userStatus: status,
-        appliedAt: status === 'applied' ? sql`COALESCE(${jobs.appliedAt}, ${day})` : undefined,
-        rejectedAt: status === 'rejected' ? sql`COALESCE(${jobs.rejectedAt}, ${day})` : undefined
-      })
-      .where(eq(jobs.id, id))
+    return this.orm.transaction((tx) => {
+      tx.update(jobs)
+        .set({
+          userStatus: status,
+          appliedAt: status === 'applied' ? sql`COALESCE(${jobs.appliedAt}, ${day})` : undefined,
+          rejectedAt: status === 'rejected' ? sql`COALESCE(${jobs.rejectedAt}, ${day})` : undefined
+        })
+        .where(eq(jobs.id, id))
+        .run()
+      const companyId = tx.select({ companyId: jobs.companyId }).from(jobs).where(eq(jobs.id, id)).get()?.companyId
+      return { companyChanged: companyId != null && this.deriveCompanyStatus(tx, companyId) }
+    })
+  }
+
+  /**
+   * The company's list status follows its jobs' application statuses: any "interview" → interview, otherwise
+   * any "applied" → applied, otherwise all jobs "rejected" → rejected (which is the blacklist). The newest action
+   * wins over a status set by hand, except "excluded": that is the user's explicit ban and is never lifted here.
+   * When the rule no longer applies, a status it set earlier is removed; a status set by hand stays.
+   * Returns whether the company changed.
+   */
+  private deriveCompanyStatus(tx: Executor, companyId: number): boolean {
+    const company = tx
+      .select({ status: companies.status, source: companies.statusSource })
+      .from(companies)
+      .where(eq(companies.id, companyId))
+      .get()
+    if (!company || company.status === 'excluded') return false
+    const statuses = tx
+      .select({ status: jobs.userStatus })
+      .from(jobs)
+      .where(eq(jobs.companyId, companyId))
+      .all()
+      .map((r) => r.status)
+    const derived: CompanyListStatus | null = statuses.includes('interview')
+      ? 'interview'
+      : statuses.includes('applied')
+        ? 'applied'
+        : statuses.length > 0 && statuses.every((s) => s === 'rejected')
+          ? 'rejected'
+          : null
+    if (derived === company.status) return false
+    if (derived === null && company.source !== 'jobs') return false
+    tx.update(companies)
+      .set({ status: derived, reason: '', statusSource: derived ? 'jobs' : null, updatedAt: new Date().toISOString() })
+      .where(eq(companies.id, companyId))
       .run()
+    return true
   }
 
   /** Manual edit of a date; null clears it. */
@@ -947,6 +1138,7 @@ function toJobRow(r: typeof jobs.$inferSelect): JobRow {
     rating: isJobRating(r.rating) ? r.rating : null,
     note: r.note,
     validity: JOB_VALIDITY.find((v) => v === r.validity) ?? 'unchecked',
+    validitySource: r.validitySource === 'user' ? 'user' : 'search',
     validityReason: r.validityReason,
     brief: parseWith(JobBrief, r.brief)
   }
@@ -957,6 +1149,7 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
     id: r.id,
     name: r.name,
     status: r.status,
+    statusSource: r.status ? (r.statusSource ?? 'manual') : null,
     reason: r.reason,
     website: r.website,
     product: r.product,
@@ -972,6 +1165,74 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
     updatedAt: r.updatedAt,
     jobCount: Number(jobCount)
   }
+}
+
+const clip = (text: string | null, max = 1000) => (text && text.length > max ? `${text.slice(0, max)}…` : text)
+const first = (items: string[], n = 10) => items.slice(0, n).map((x) => clip(x, 300)!)
+
+function toCompanyInput(r: typeof companies.$inferSelect, jobTitles: string[]): CompanyInput {
+  const facts = parseWith(CompanyFacts, r.facts) ?? EMPTY_COMPANY_FACTS
+  return {
+    id: r.id,
+    name: r.name,
+    rating: isCompanyRating(r.rating) ? r.rating : null,
+    note: clip(r.note),
+    product: r.product,
+    industry: r.industry,
+    productType: r.productType,
+    tasks: first(facts.tasks),
+    stack: first(facts.stack.map((s) => s.name)),
+    hiringCountries: first(facts.hiringGeography.map((g) => g.country)),
+    jobTitles: first(jobTitles, 5)
+  }
+}
+
+function toJobInput(r: typeof jobs.$inferSelect): JobInput {
+  const brief = parseWith(JobBrief, r.brief)
+  const finding = JobFinding.safeParse(r.finding)
+  return {
+    id: r.id,
+    title: r.title,
+    company: r.company,
+    rating: isJobRating(r.rating) ? r.rating : null,
+    note: clip(r.note),
+    closed: r.validity === 'closed',
+    role: brief?.role ?? null,
+    product: brief?.product ?? null,
+    team: brief?.team ?? null,
+    responsibilities: first(brief?.responsibilities ?? []),
+    frontendTasks: first(brief?.frontendTasks ?? []),
+    techStack: first(brief?.techStack ?? (Array.isArray(r.techStack) ? r.techStack : []), 15),
+    frontendShare: brief?.frontendBackend.level ?? 'unknown',
+    autonomy: brief?.autonomy ?? null,
+    locations: first(
+      (brief?.locations ?? []).map((l) => `${l.text} (${l.mode})`),
+      5
+    ),
+    requirements: first(brief?.requirements ?? []),
+    conditions: first(brief?.conditions ?? []),
+    summary: clip(finding.success ? finding.data.summary : '', 600) ?? ''
+  }
+}
+
+function toPreferenceProfile(r: typeof preferenceProfiles.$inferSelect): PreferenceProfile | null {
+  const content = StoredProfileContent.safeParse(r.content)
+  if (!content.success) return null
+  return {
+    id: r.id,
+    kind: r.kind,
+    version: r.version,
+    createdAt: r.createdAt,
+    model: r.model,
+    inputRevision: r.inputRevision,
+    content: content.data,
+    records: Array.isArray(r.snapshot) ? (r.snapshot as (CompanyInput | JobInput)[]) : []
+  }
+}
+
+/** Jobs whose rating or note feeds the job profile: rated or noted, and not marked as non-existent. */
+function jobFeedbackInput() {
+  return and(or(isNotNull(jobs.rating), isNotNull(jobs.note)), ne(jobs.validity, 'not_found'))
 }
 
 /** Trimmed note; empty = no note. */
