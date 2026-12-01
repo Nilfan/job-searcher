@@ -81,6 +81,8 @@ export const EMPTY_CRITERIA: SearchCriteria = {
   soft: { preferredRoles: [], allowNonSeniorTitles: true, interestingDomains: [] }
 }
 
+export const COMPANY_LIST_STATUSES = ['rejected', 'excluded', 'known', 'needs_clarification'] as const
+
 export type CompanyListStatus =
   | 'rejected' // the user was rejected: never suggest again
   | 'excluded' // excluded by the user or by a rule: never suggest again

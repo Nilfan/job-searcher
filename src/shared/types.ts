@@ -139,6 +139,8 @@ export interface CompanyRecord {
   isDemo: boolean
   createdAt: string
   updatedAt: string
+  /** Jobs linked to this company. */
+  jobCount: number
 }
 
 /** One salary amount with its exact meaning. A market reference is never shown as the employer's offer. */
@@ -262,6 +264,8 @@ export type AppEvent =
   | { type: 'limits_changed'; limits: LimitsState }
   /** Jobs changed outside a search (e.g. a dropped job was added). */
   | { type: 'jobs_changed' }
+  /** Company cards changed (added, rated, list status), from any window. */
+  | { type: 'companies_changed' }
 
 export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
 
@@ -334,6 +338,21 @@ export interface AppApi {
     setStatus(id: number, status: JobStatus | null): Promise<JobRow[]>
     /** date = YYYY-MM-DD or null to clear. */
     setDate(id: number, field: JobDateField, date: string | null): Promise<JobRow[]>
+    /** User interest 1–5; null clears it. Independent of status, validity and the company's rating. */
+    setRating(id: number, rating: number | null): Promise<JobRow[]>
+    /** Why this rating; empty clears it. */
+    setNote(id: number, note: string | null): Promise<JobRow[]>
+    setValidity(id: number, validity: JobValidity, reason: string | null): Promise<JobRow[]>
+  }
+  companies: {
+    list(): Promise<CompanyRecord[]>
+    /** Adds a company by name only; no website needed, nothing is looked up. */
+    add(name: string): Promise<CompanyRecord[]>
+    /** User interest 1–4; null clears it. Never changes the list status. */
+    setRating(id: number, rating: number | null): Promise<CompanyRecord[]>
+    setNote(id: number, note: string | null): Promise<CompanyRecord[]>
+    /** Status list entry (blacklist etc.); null takes the company off the list. */
+    setListStatus(id: number, status: CompanyListStatus | null, reason: string): Promise<CompanyRecord[]>
   }
   chat: {
     send(text: string): Promise<void>

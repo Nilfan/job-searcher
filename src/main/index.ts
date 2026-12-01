@@ -4,7 +4,8 @@ import { fileURLToPath } from 'node:url'
 import { Codex, type ModelReasoningEffort, type ThreadOptions } from '@openai/codex-sdk'
 import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebContents } from 'electron'
 import { appError, errorMessage, type ProgressKey } from '../shared/errors'
-import type { Preferences } from '../shared/search/request'
+import type { CompanyListStatus, Preferences } from '../shared/search/request'
+import type { JobValidity } from '../shared/search/records'
 import {
   LANGUAGES,
   THEMES,
@@ -62,7 +63,9 @@ function showWindow(): void {
 const DEMO_MODE = process.env.JOB_SEARCHER_FAKE_CODEX === '1'
 // Demo mode gets its own data folder (database, settings, sign-in) and its own single-instance lock,
 // so it can run next to the real app without touching it.
-if (DEMO_MODE) app.setPath('userData', join(app.getPath('appData'), 'job-searcher-demo'))
+// JOB_SEARCHER_DATA_DIR (demo mode only) points at a throwaway folder, e.g. for UI checks that click around.
+if (DEMO_MODE)
+  app.setPath('userData', process.env.JOB_SEARCHER_DATA_DIR || join(app.getPath('appData'), 'job-searcher-demo'))
 
 // One copy only: a second launch just shows the running one (two schedulers would search twice).
 const isFirstInstance = app.requestSingleInstanceLock()
@@ -320,6 +323,52 @@ app.whenReady().then(() => {
     if (date !== null && typeof date !== 'string') throw appError('badDate')
     db.setJobDate(id, field as JobDateField, date === '' ? null : (date as string | null))
     return db.listJobs()
+  })
+
+  // User feedback. Inputs are checked here for type and again in AppDb for range.
+  const rating = (x: unknown) => (x === null || typeof x === 'number' ? x : NaN)
+  const note = (x: unknown) => (typeof x === 'string' ? x : null)
+  const id = (x: unknown) => {
+    if (typeof x !== 'number') throw appError('badId')
+    return x
+  }
+  const jobsChanged = () => {
+    broadcast({ type: 'jobs_changed' })
+    return db.listJobs()
+  }
+  const companiesChanged = () => {
+    broadcast({ type: 'companies_changed' })
+    return db.listCompanyRecords()
+  }
+  ipcMain.handle('jobs:setRating', (_event, jobId: unknown, value: unknown) => {
+    db.setJobRating(id(jobId), rating(value))
+    return jobsChanged()
+  })
+  ipcMain.handle('jobs:setNote', (_event, jobId: unknown, value: unknown) => {
+    db.setJobNote(id(jobId), note(value))
+    return jobsChanged()
+  })
+  ipcMain.handle('jobs:setValidity', (_event, jobId: unknown, validity: unknown, reason: unknown) => {
+    db.setJobValidity(id(jobId), validity as JobValidity, note(reason))
+    return jobsChanged()
+  })
+
+  ipcMain.handle('companies:list', () => db.listCompanyRecords())
+  ipcMain.handle('companies:add', (_event, name: unknown) => {
+    db.addCompany(typeof name === 'string' ? name : '')
+    return companiesChanged()
+  })
+  ipcMain.handle('companies:setRating', (_event, companyId: unknown, value: unknown) => {
+    db.setCompanyRating(id(companyId), rating(value))
+    return companiesChanged()
+  })
+  ipcMain.handle('companies:setNote', (_event, companyId: unknown, value: unknown) => {
+    db.setCompanyNote(id(companyId), note(value))
+    return companiesChanged()
+  })
+  ipcMain.handle('companies:setListStatus', (_event, companyId: unknown, status: unknown, reason: unknown) => {
+    db.setCompanyListStatusById(id(companyId), (status ?? null) as CompanyListStatus | null, note(reason) ?? '')
+    return companiesChanged()
   })
 
   ipcMain.handle('chat:send', async (event, text: unknown) => {

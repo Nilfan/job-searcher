@@ -59,7 +59,17 @@ const api: AppApi = {
   jobs: {
     list: () => ipcRenderer.invoke('jobs:list'),
     setStatus: (id, status) => ipcRenderer.invoke('jobs:setStatus', id, status),
-    setDate: (id, field, date) => ipcRenderer.invoke('jobs:setDate', id, field, date)
+    setDate: (id, field, date) => ipcRenderer.invoke('jobs:setDate', id, field, date),
+    setRating: (id, rating) => ipcRenderer.invoke('jobs:setRating', id, rating),
+    setNote: (id, note) => ipcRenderer.invoke('jobs:setNote', id, note),
+    setValidity: (id, validity, reason) => ipcRenderer.invoke('jobs:setValidity', id, validity, reason)
+  },
+  companies: {
+    list: () => ipcRenderer.invoke('companies:list'),
+    add: (name) => ipcRenderer.invoke('companies:add', name),
+    setRating: (id, rating) => ipcRenderer.invoke('companies:setRating', id, rating),
+    setNote: (id, note) => ipcRenderer.invoke('companies:setNote', id, note),
+    setListStatus: (id, status, reason) => ipcRenderer.invoke('companies:setListStatus', id, status, reason)
   },
   chat: {
     send: (text) => ipcRenderer.invoke('chat:send', text),

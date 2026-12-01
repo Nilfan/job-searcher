@@ -3,6 +3,7 @@ import {
   CURRENCIES,
   type CompanyListEntry,
   type CompanyListStatus,
+  COMPANY_LIST_STATUSES,
   type Preferences,
   type Resume,
   type SearchCriteria,
@@ -393,6 +394,12 @@ CREATE TRIGGER jobs_feedback_delete AFTER DELETE ON jobs
   BEGIN UPDATE feedback_revisions SET revision = revision + 1 WHERE kind = 'job'; END;
 `
 
+/** Longest company name accepted when added by hand. */
+export const COMPANY_NAME_MAX = 200
+
+/** Company row plus the number of linked jobs. */
+const COMPANY_SELECT = `SELECT c.*, (SELECT COUNT(*) FROM jobs j WHERE j.company_id = c.id) AS job_count FROM companies c`
+
 /** Longest resume text kept (also the limit for extracted text). */
 export const RESUME_MAX_CHARS = 60_000
 
@@ -697,12 +704,45 @@ export class AppDb {
   }
 
   getCompany(id: number): CompanyRecord | null {
-    const r = this.db.prepare(`SELECT * FROM companies WHERE id = ?`).get(id) as Row | undefined
+    const r = this.db.prepare(`${COMPANY_SELECT} WHERE c.id = ?`).get(id) as Row | undefined
     return r ? toCompanyRecord(r) : null
   }
 
   listCompanyRecords(): CompanyRecord[] {
-    return (this.db.prepare(`SELECT * FROM companies ORDER BY name COLLATE NOCASE`).all() as Row[]).map(toCompanyRecord)
+    return (this.db.prepare(`${COMPANY_SELECT} ORDER BY c.name COLLATE NOCASE`).all() as Row[]).map(toCompanyRecord)
+  }
+
+  /**
+   * Adds a company by name only (website and facts stay unknown; nothing is looked up).
+   * A name that normalizes to an existing company is refused, so "Acme" and "Acme GmbH" do not become two cards.
+   */
+  addCompany(name: string, now = new Date()): number {
+    const clean = String(name ?? '')
+      .trim()
+      .replace(/\s+/g, ' ')
+    if (!clean) throw appError('companyNameEmpty')
+    if (clean.length > COMPANY_NAME_MAX) throw appError('companyNameTooLong', String(COMPANY_NAME_MAX))
+    const existing = this.db
+      .prepare(`SELECT name FROM companies WHERE normalized_name = ?`)
+      .get(normalizeCompany(clean) || clean.toLowerCase()) as Row | undefined
+    if (existing) throw appError('companyExists', String(existing.name))
+    return this.companyIdFor(clean, 'user', false, now.toISOString())
+  }
+
+  /** Status list entry of a company by id (null = off the list). Rating and note are not touched. */
+  setCompanyListStatusById(id: number, status: CompanyListStatus | null, reason: string, now = new Date()): void {
+    if (status !== null && !COMPANY_LIST_STATUSES.includes(status)) throw appError('unknownStatus')
+    this.changeOne(
+      `UPDATE companies SET status = ?, reason = ?, updated_at = ? WHERE id = ?`,
+      status,
+      status
+        ? String(reason ?? '')
+            .trim()
+            .slice(0, 500)
+        : '',
+      now.toISOString(),
+      id
+    )
   }
 
   /** 1–4 stars or null to clear. Does not change the list status: a low rating is not a blacklist. */
@@ -1243,7 +1283,8 @@ function toCompanyRecord(r: Row): CompanyRecord {
     origin: COMPANY_ORIGINS.find((o) => o === r.origin) ?? 'legacy_list',
     isDemo: r.is_demo === 1,
     createdAt: String(r.created_at),
-    updatedAt: String(r.updated_at)
+    updatedAt: String(r.updated_at),
+    jobCount: Number(r.job_count ?? 0)
   }
 }
 

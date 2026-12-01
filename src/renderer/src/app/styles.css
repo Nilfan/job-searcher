@@ -1052,3 +1052,178 @@ button.icon.small {
 .auth.bad button.primary {
   background: var(--accent);
 }
+
+/* ratings (stars are a radio group: one tab stop, arrows/digits, Delete clears) */
+.stars-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.stars {
+  display: inline-flex;
+}
+.stars .star {
+  background: none;
+  border: none;
+  padding: 0 1px;
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+  color: var(--line);
+  -webkit-text-stroke: 1px #8888;
+}
+.stars .star.on {
+  color: #f5b301;
+  -webkit-text-stroke: 0;
+}
+.stars:hover .star {
+  color: #f5b30199;
+}
+.stars .star:hover ~ .star {
+  color: var(--line);
+}
+.stars .star:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+  border-radius: 4px;
+}
+.stars .star:disabled {
+  cursor: default;
+}
+.scale {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+
+/* validity is shown apart from interest and application status */
+.badge.validity.open {
+  background: #2a8a3e1f;
+  color: var(--ok);
+}
+.badge.validity.closed,
+.badge.validity.wrong_location,
+.badge.validity.duplicate {
+  background: #dd33331f;
+  color: var(--bad);
+}
+.badge.validity.unconfirmed,
+.badge.validity.source_unavailable {
+  background: #c078002a;
+  color: var(--warn);
+}
+.badge.bad {
+  background: #dd33331f;
+  color: var(--bad);
+}
+.job-feedback {
+  display: grid;
+  grid-template-columns: minmax(180px, 240px) 1fr;
+  gap: 16px;
+  align-items: start;
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.field.inline {
+  margin: 0;
+}
+.note-editor textarea {
+  width: 100%;
+}
+.note-editor .toolbar {
+  margin-top: 6px;
+}
+
+/* companies */
+.add-company {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.add-company small {
+  flex-basis: 100%;
+}
+.add-company .error-box {
+  flex-basis: 100%;
+}
+.search-input {
+  min-width: 200px;
+}
+.companies-layout {
+  display: grid;
+  grid-template-columns: minmax(320px, 1fr) minmax(360px, 1.2fr);
+  gap: 16px;
+  align-items: start;
+}
+.companies-table tr.selected td {
+  background: var(--soft);
+}
+.company-card section {
+  margin-top: 14px;
+}
+.company-card h4 {
+  margin: 0 0 6px;
+}
+.facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 4px 12px;
+  margin: 0;
+}
+.facts dt {
+  color: GrayText;
+}
+.facts dd {
+  margin: 0;
+}
+.unknown {
+  color: GrayText;
+  font-style: italic;
+}
+.sources {
+  padding-left: 18px;
+  word-break: break-all;
+}
+.linked-jobs {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.linked-jobs li {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 0;
+  border-bottom: 1px solid var(--line);
+}
+.linked-jobs .badge {
+  margin-left: 0;
+}
+.companies-table td {
+  vertical-align: middle;
+}
+.stars .star:not(.on) {
+  color: #8886;
+}
+.stars-clear {
+  background: none;
+  border: none;
+  padding: 0 4px;
+  font-size: 16px;
+  line-height: 1;
+  color: GrayText;
+  cursor: pointer;
+}
+.stars-clear:hover {
+  color: var(--bad);
+}
+.job-interest {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 4px 0;
+}

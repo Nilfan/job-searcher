@@ -1,2 +1,5 @@
 export { ChevronDownIcon, GearIcon } from './icons'
 export { useModalDialog } from './useModalDialog'
+export { StarRating } from './StarRating'
+export { ratingFromKey } from './ratingKeys'
+export { NoteEditor } from './NoteEditor'

@@ -1,3 +1,4 @@
+import type { JobValidity } from '@contract/search/feedback'
 import type { JobDateField, JobRow, JobStatus } from '@contract/types'
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
@@ -34,4 +35,16 @@ export async function setJobStatus(id: number, status: JobStatus | null): Promis
 export async function setJobDate(id: number, field: JobDateField, date: string | null): Promise<void> {
   const jobs = await window.api.jobs.setDate(id, field, date)
   store.set({ jobs, error: null })
+}
+
+export async function setJobRating(id: number, rating: number | null): Promise<void> {
+  store.set({ jobs: await window.api.jobs.setRating(id, rating), error: null })
+}
+
+export async function setJobNote(id: number, note: string | null): Promise<void> {
+  store.set({ jobs: await window.api.jobs.setNote(id, note), error: null })
+}
+
+export async function setJobValidity(id: number, validity: JobValidity, reason: string | null): Promise<void> {
+  store.set({ jobs: await window.api.jobs.setValidity(id, validity, reason), error: null })
 }

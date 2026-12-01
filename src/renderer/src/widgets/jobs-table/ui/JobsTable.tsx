@@ -1,7 +1,9 @@
 import { Fragment, useState } from 'react'
 import type { JobRow } from '@contract/types'
 import { JobDetails } from '@/entities/job'
+import { JobNoteEditor, JobRatingStars } from '@/features/rate-job'
 import { JobDateCell, JobStatusSelect } from '@/features/set-job-status'
+import { JobValiditySelect } from '@/features/set-job-validity'
 import { useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 
@@ -53,9 +55,16 @@ export function JobsTable(props: {
                   {badge && <span className="badge">{t(badge)}</span>}
                   {job.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
                   {job.addedManually && <span className="badge warn">{t('job.addedManually')}</span>}
+                  <span className={`badge validity ${job.validity}`} title={job.validityReason ?? undefined}>
+                    {t(`validity.${job.validity}`)}
+                  </span>
                   <div className="job-company">
                     {job.company}
                     {f.companyAlreadyKnown && <span className="badge">{t('badge.knownCompany')}</span>}
+                  </div>
+                  <div className="job-interest">
+                    <span className="muted small">{t('col.interest')}:</span>
+                    <JobRatingStars job={job} onResult={props.onResult} />
                   </div>
                   <div className="fits">
                     {f.countryFits.map((c) => (
@@ -100,6 +109,10 @@ export function JobsTable(props: {
               {isOpen && (
                 <tr className="details-row">
                   <td colSpan={columns}>
+                    <div className="job-feedback">
+                      <JobValiditySelect job={job} onResult={props.onResult} />
+                      <JobNoteEditor key={job.id} job={job} onResult={props.onResult} />
+                    </div>
                     <JobDetails f={f} />
                   </td>
                 </tr>
