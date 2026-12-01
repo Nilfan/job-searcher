@@ -14,6 +14,9 @@ import type {
   SALARY_PERIODS,
   Source
 } from './search/records'
+import type { LastFill } from './search/records'
+import type { AiActivity } from './ai-activity'
+import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
 import type { CompanyInput, JobInput, StoredProfileContent } from './search/preferences'
 import type { ProfileKind } from './search/feedback'
 import type { JobFinding, RejectedCandidate } from './search/result'
@@ -137,6 +140,10 @@ export interface CompanyRecord {
   product: string | null
   industry: string | null
   productType: string | null
+  /** 2–3 plain sentences about the product; null = unknown. */
+  description: string | null
+  /** Outcome of the last basic-information fill; null = never filled. Completeness is computed from the fields. */
+  lastFill: LastFill | null
   facts: CompanyFacts
   factsUpdatedAt: string | null
   note: string | null
@@ -180,6 +187,8 @@ export interface PreferenceProfile {
   content: StoredProfileContent
   /** The records as they were when the profile was built, to show what each insight cites. */
   records: (CompanyInput | JobInput)[]
+  /** Indexes of preference cards the user switched off (not passed to the search). */
+  disabled: number[]
 }
 
 export interface PreferenceState {
@@ -190,6 +199,10 @@ export interface PreferenceState {
   stale: boolean
   /** Rated or noted records available now. */
   inputCount: number
+  /** Saved versions of this profile. */
+  versionCount: number
+  /** Of those (within the size limit): records with only a name and a rating, which cannot support a preference. */
+  onlyNameCount: number
   building: boolean
 }
 
@@ -198,6 +211,8 @@ export type PreferenceBuildResult =
   | { status: 'built'; profile: PreferenceProfile; changedDuringBuild: boolean }
   /** Nothing rated or noted: no model call was made. */
   | { status: 'no_input' }
+  /** Every rated record has only a name (no facts, no note): no model call was made, nothing saved. */
+  | { status: 'insufficient'; onlyNameCount: number }
 
 /** A job as seen in one run: new, or already stored before. */
 export interface RunJob extends JobRow {
@@ -306,6 +321,12 @@ export type AppEvent =
   | { type: 'companies_changed' }
   /** A preference profile started or finished building, or a new version was saved. */
   | { type: 'preferences_changed' }
+  /** A ChatGPT request started (what it is) or the running one ended (null). One at a time. */
+  | { type: 'ai_activity'; activity: AiActivity | null }
+  /** A job verification started (jobId) or finished (null). */
+  | { type: 'job_verify_state'; jobId: number | null }
+  /** Progress of the basic-information fill of companies. */
+  | { type: 'company_info_state'; state: FillRunState }
 
 export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
 
@@ -383,6 +404,11 @@ export interface AppApi {
     /** Why this rating; empty clears it. */
     setNote(id: number, note: string | null): Promise<JobRow[]>
     setValidity(id: number, validity: JobValidity, reason: string | null): Promise<JobRow[]>
+    /** Verifies a job added by hand: opens its link and checks it against the profile. Saves the record. */
+    verify(id: number): Promise<{ jobs: JobRow[]; notes: string }>
+    /** The job being verified now, or null. */
+    verifyState(): Promise<number | null>
+    cancelVerify(): Promise<void>
   }
   preferences: {
     /** Both profiles: latest version, whether it is outdated, how many records are rated now. */
@@ -390,6 +416,10 @@ export interface AppApi {
     /** Builds a new version from stored ratings only, with web access switched off. */
     build(kind: ProfileKind): Promise<PreferenceBuildResult>
     cancel(): Promise<void>
+    /** Deletes all saved versions of one profile. Ratings and notes stay. Refused while a build runs. */
+    clear(kind: ProfileKind): Promise<{ deleted: number }>
+    /** Switches one preference card of a saved version on or off. Does not make the profile outdated. */
+    setEnabled(profileId: number, index: number, enabled: boolean): Promise<void>
   }
   companies: {
     list(): Promise<CompanyRecord[]>
@@ -400,6 +430,20 @@ export interface AppApi {
     setNote(id: number, note: string | null): Promise<CompanyRecord[]>
     /** Status list entry (blacklist etc.); null takes the company off the list. */
     setListStatus(id: number, status: CompanyListStatus | null, reason: string): Promise<CompanyRecord[]>
+    /** Basic information typed in by the user; an empty value clears the field. */
+    setBasicInfo(id: number, values: Partial<BasicValues>): Promise<CompanyRecord[]>
+  }
+  ai: {
+    /** The ChatGPT request running now (search, preferences, company fill, job check, chat), or null. */
+    current(): Promise<AiActivity | null>
+  }
+  companyInfo: {
+    /** Which selected companies would be researched and which skipped; no model call. */
+    plan(ids: number[]): Promise<FillPlan>
+    /** Fills the missing basic fields of the selected companies with a short web lookup each. */
+    fill(ids: number[], model: string | null, effort: string | null): Promise<FillRunState>
+    state(): Promise<FillRunState>
+    cancel(): Promise<void>
   }
   chat: {
     send(text: string): Promise<void>

@@ -1,0 +1,1 @@
+ALTER TABLE `preference_profiles` ADD `disabled_json` text DEFAULT '[]' NOT NULL;

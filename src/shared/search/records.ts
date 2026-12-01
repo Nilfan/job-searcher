@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { FILL_OUTCOMES, SOURCED_FIELDS } from './company-info-constants'
 import { Evidence, FrontendShare, Location } from './result'
 
 /**
@@ -24,7 +25,17 @@ export const CompanyFacts = z.strictObject({
   hiringGeography: z.array(z.strictObject({ country: z.string(), evidence: z.array(Evidence) })),
   sources: z.array(Source),
   /** Names of facts that were looked for and not found. */
-  unknowns: z.array(z.string())
+  unknowns: z.array(z.string()),
+  /** Which sources back which basic field (Stage 3.6); missing in records saved before it. */
+  fieldSources: z
+    .array(
+      z.strictObject({
+        field: z.enum(SOURCED_FIELDS),
+        urls: z.array(z.string()),
+        origin: z.enum(['research', 'user'])
+      })
+    )
+    .default([])
 })
 export type CompanyFacts = z.infer<typeof CompanyFacts>
 export const EMPTY_COMPANY_FACTS: CompanyFacts = {
@@ -32,8 +43,19 @@ export const EMPTY_COMPANY_FACTS: CompanyFacts = {
   stack: [],
   hiringGeography: [],
   sources: [],
-  unknowns: []
+  unknowns: [],
+  fieldSources: []
 }
+
+/** Outcome of the last basic-information fill of a company (`companies.basic_info_json`). */
+export const LastFill = z.strictObject({
+  outcome: z.enum(FILL_OUTCOMES),
+  at: z.string(),
+  message: z.string(),
+  candidates: z.array(z.strictObject({ name: z.string(), website: z.string().nullable(), note: z.string() })),
+  model: z.string().nullable()
+})
+export type LastFill = z.infer<typeof LastFill>
 
 // ---- job brief ----
 

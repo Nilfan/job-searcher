@@ -1,9 +1,13 @@
 import {
-  COMPANY_SECTIONS,
-  CompanyPreferenceAnswer,
-  JOB_SECTIONS,
-  JobPreferenceAnswer,
-  type Insight
+  CompanyPreferenceCards,
+  JobPreferenceCards,
+  NEGATIVE_UP_TO,
+  POSITIVE_FROM,
+  preferenceTitleKey,
+  type CompanyInput,
+  type JobInput,
+  type Preference,
+  type PreferenceCards
 } from '../../shared/search/preferences'
 import type { ProfileKind } from '../../shared/search/feedback'
 
@@ -13,24 +17,30 @@ const RANK = { low: 0, medium: 1, high: 2 } as const
 const BY_RANK = ['low', 'medium', 'high'] as const
 
 /**
- * The app's own limit on confidence, whatever the model said: one supporting record → at most "low",
- * two → at most "medium". A single rating never becomes a firm rule.
+ * The app's own limits, whatever the model said: one supporting record → at most "low" confidence and always
+ * tentative; two → at most "medium". A single rating never becomes a firm rule.
  */
-export function capConfidence(insight: Insight): Insight {
-  const n = new Set(insight.supportingIds).size
+export function capConfidence<T extends Pick<Preference, 'supportingIds' | 'confidence'>>(item: T): T {
+  const n = new Set(item.supportingIds).size
   const cap = n <= 1 ? 0 : n === 2 ? 1 : 2
-  return { ...insight, confidence: BY_RANK[Math.min(RANK[insight.confidence], cap)] }
+  return { ...item, confidence: BY_RANK[Math.min(RANK[item.confidence], cap)] }
 }
 
 /**
- * Parses and checks a profile answer: JSON, strict schema, and every cited id must be one of the records sent.
- * Returns the answer with confidence capped, or readable errors for one repair request.
+ * Parses and checks a profile answer:
+ * - JSON and the strict schema (at most MAX_PREFERENCES cards);
+ * - every card cites at least one record, only records that were sent, and none that has only a name;
+ * - a record supports a direction only if its rating points that way or it has a note saying why;
+ * - counter-examples are records that were sent and are not also supporting;
+ * - no two cards with the same title.
+ * Returns the answer with confidence capped and single-record cards marked tentative, or readable errors for
+ * one repair request.
  */
 export function parsePreferenceOutput(
   kind: ProfileKind,
   raw: string,
-  inputIds: ReadonlySet<number>
-): PreferenceOutcome<CompanyPreferenceAnswer | JobPreferenceAnswer> {
+  records: readonly (CompanyInput | JobInput)[]
+): PreferenceOutcome<PreferenceCards> {
   const text = raw
     .trim()
     .replace(/^```(?:json)?\s*/i, '')
@@ -41,26 +51,56 @@ export function parsePreferenceOutput(
   } catch (e) {
     return { ok: false, errors: [`Not valid JSON: ${e instanceof Error ? e.message : String(e)}`] }
   }
-  const parsed = (kind === 'company' ? CompanyPreferenceAnswer : JobPreferenceAnswer).safeParse(value)
+  const parsed = (kind === 'company' ? CompanyPreferenceCards : JobPreferenceCards).safeParse(value)
   if (!parsed.success)
     return {
       ok: false,
       errors: parsed.error.issues.slice(0, 30).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
     }
 
-  const answer = parsed.data as Record<string, unknown>
-  const sections: readonly string[] = kind === 'company' ? COMPANY_SECTIONS : JOB_SECTIONS
+  const answer = parsed.data as PreferenceCards
+  const byId = new Map(records.map((r) => [r.id, r]))
   const errors: string[] = []
-  for (const section of sections) {
-    ;(answer[section] as Insight[]).forEach((insight, i) => {
-      if (insight.supportingIds.length === 0) errors.push(`${section}.${i}.supportingIds: cite at least one record`)
-      for (const id of insight.supportingIds)
-        if (!inputIds.has(id)) errors.push(`${section}.${i}.supportingIds: ${id} is not one of the records`)
-    })
-  }
+  const titles = new Map<string, number>()
+  answer.preferences.forEach((p, i) => {
+    const at = `preferences.${i}`
+    if (p.supportingIds.length === 0) errors.push(`${at}.supportingIds: cite at least one record`)
+    for (const id of new Set(p.supportingIds)) {
+      const r = byId.get(id)
+      if (!r) errors.push(`${at}.supportingIds: ${id} is not one of the records`)
+      else if (r.onlyName)
+        errors.push(
+          `${at}.supportingIds: record ${id} has only a name (no facts, no note); it cannot support a preference`
+        )
+      else if (!r.note && !pointsTo(kind, r.rating, p.direction))
+        errors.push(
+          `${at}.supportingIds: record ${id} is rated ${r.rating ?? 'none'} without a note; it does not support direction "${p.direction}"`
+        )
+    }
+    for (const id of new Set(p.counterIds)) {
+      if (!byId.has(id)) errors.push(`${at}.counterIds: ${id} is not one of the records`)
+      else if (p.supportingIds.includes(id)) errors.push(`${at}.counterIds: ${id} is also a supporting record`)
+    }
+    const key = preferenceTitleKey(p.title)
+    const same = titles.get(key)
+    if (same !== undefined) errors.push(`${at}.title: repeats preferences.${same}; merge them into one card`)
+    else titles.set(key, i)
+  })
   if (errors.length) return { ok: false, errors: errors.slice(0, 30) }
 
-  const capped = { ...answer }
-  for (const section of sections) capped[section] = (answer[section] as Insight[]).map(capConfidence)
-  return { ok: true, answer: capped as CompanyPreferenceAnswer | JobPreferenceAnswer }
+  return {
+    ok: true,
+    answer: {
+      ...answer,
+      preferences: answer.preferences.map((p) => {
+        const capped = capConfidence(p)
+        return { ...capped, tentative: p.tentative || new Set(p.supportingIds).size < 2 }
+      })
+    }
+  }
+}
+
+function pointsTo(kind: ProfileKind, rating: number | null, direction: Preference['direction']): boolean {
+  if (rating === null) return false
+  return direction === 'more' ? rating >= POSITIVE_FROM[kind] : rating <= NEGATIVE_UP_TO[kind]
 }

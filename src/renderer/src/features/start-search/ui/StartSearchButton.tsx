@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { PromptPreview } from '@contract/types'
 import { cancelSearch, PromptDialog, promptMeta, useSearchRun } from '@/entities/search-run'
 import { useI18n } from '@/shared/i18n'
+import { useAiBusy } from '@/entities/ai-activity'
 
 /**
  * Manual search in two steps: build the prompt and show it, then send exactly that prompt.
@@ -40,12 +41,19 @@ export function StartSearchButton(props: { canSearch: boolean; onResult(error: u
     }
   }
 
+  const ai = useAiBusy('search')
+
   return (
     <>
       {running ? (
         <button onClick={cancelSearch}>{t('search.stop')}</button>
       ) : (
-        <button className="primary big" disabled={!props.canSearch || preparing} onClick={() => void prepare()}>
+        <button
+          className="primary big"
+          disabled={!props.canSearch || preparing || ai.blocked}
+          title={ai.reason}
+          onClick={() => void prepare()}
+        >
           {preparing ? t('prompt.preparing') : t('search.start')}
         </button>
       )}

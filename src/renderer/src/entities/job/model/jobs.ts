@@ -48,3 +48,26 @@ export async function setJobNote(id: number, note: string | null): Promise<void>
 export async function setJobValidity(id: number, validity: JobValidity, reason: string | null): Promise<void> {
   store.set({ jobs: await window.api.jobs.setValidity(id, validity, reason), error: null })
 }
+
+/** Verifies a job added by hand (web check of its own link). Resolves with what could not be checked. */
+export async function verifyJob(id: number): Promise<string> {
+  const { jobs, notes } = await window.api.jobs.verify(id)
+  store.set({ jobs, error: null })
+  return notes
+}
+
+export function cancelJobVerify(): Promise<void> {
+  return window.api.jobs.cancelVerify()
+}
+
+const verifying = createStore<number | null>(null, (s) => {
+  void window.api.jobs.verifyState().then((id) => s.set(id))
+  onAppEvent((e) => {
+    if (e.type === 'job_verify_state') s.set(e.jobId)
+  })
+})
+
+/** The job being verified now (in any window), or null. */
+export function useVerifyingJob(): number | null {
+  return useStore(verifying)
+}

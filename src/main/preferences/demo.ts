@@ -1,49 +1,45 @@
-import type { CompanyInput, Insight, JobInput } from '../../shared/search/preferences'
+import {
+  NEGATIVE_UP_TO,
+  POSITIVE_FROM,
+  type CompanyInput,
+  type JobInput,
+  type Preference
+} from '../../shared/search/preferences'
 
 /**
- * DEMO answer for the test adapter (no Codex call). Reads the records from the prompt and returns a clearly
- * marked profile: high ratings attract, low ratings repel. Never used with the real adapter.
+ * DEMO answer for the test adapter (no Codex call). Reads the records from the prompt and returns clearly
+ * marked cards: highly rated records → one "more" card, low-rated → one "less" card. Records with only a name
+ * are never cited. Never used with the real adapter.
  */
 export function demoPreferenceAnswer(prompt: string): string {
-  const kind = /^PROFILE: (company|job)/m.exec(prompt)?.[1] ?? 'company'
+  const kind = /^PROFILE: (company|job)/m.exec(prompt)?.[1] === 'job' ? 'job' : 'company'
   const block = /<<<RECORDS\n([\s\S]*?)\nRECORDS>>>/.exec(prompt)?.[1] ?? '[]'
-  const records = JSON.parse(block) as (CompanyInput | JobInput)[]
+  const records = (JSON.parse(block) as (CompanyInput | JobInput)[]).filter((r) => !r.onlyName)
   const label = (r: CompanyInput | JobInput) => ('name' in r ? r.name : r.title)
-  const high = records.filter((r) => (r.rating ?? 0) >= (kind === 'company' ? 3 : 4))
-  const low = records.filter((r) => r.rating !== null && r.rating <= 2)
-  const insight = (attitude: Insight['attitude'], rs: (CompanyInput | JobInput)[]): Insight[] =>
+  const high = records.filter((r) => r.rating !== null && r.rating >= POSITIVE_FROM[kind])
+  const low = records.filter((r) => r.rating !== null && r.rating <= NEGATIVE_UP_TO[kind])
+  const card = (direction: Preference['direction'], rs: (CompanyInput | JobInput)[], counter: typeof rs) =>
     rs.length
       ? [
           {
-            statement: `DEMO: ${attitude === 'attracts' ? 'like' : 'unlike'} ${rs.map(label).join(', ')}`,
-            attitude,
-            supportingIds: rs.map((r) => r.id),
+            title: `DEMO: ${direction === 'more' ? 'like' : 'unlike'} ${rs.map(label).join(', ')}`,
+            conclusion: `DEMO: ${direction === 'more' ? 'suggest more' : 'lower the priority of'} records like these.`,
+            direction,
+            aspect: 'other',
             explanation: 'DEMO: built by the test adapter from the ratings only.',
+            supportingIds: rs.map((r) => r.id),
+            counterIds: counter.map((r) => r.id),
             confidence: 'high',
-            gaps: ['DEMO data: no real analysis was made']
+            tentative: false,
+            caveats: ['DEMO data: no real analysis was made']
           }
         ]
       : []
-  const common = { summary: `DEMO profile from ${records.length} record(s). Codex was not called.`, gaps: ['DEMO'] }
-  return JSON.stringify(
-    kind === 'company'
-      ? {
-          ...common,
-          industries: insight('attracts', high),
-          products: [],
-          tasks: [],
-          traits: insight('repels', low),
-          directions: []
-        }
-      : {
-          ...common,
-          responsibilities: insight('attracts', high),
-          productTasks: [],
-          stack: [],
-          ownership: [],
-          team: [],
-          workFormat: [],
-          avoid: insight('repels', low)
-        }
-  )
+  return JSON.stringify({
+    summary: records.length
+      ? `DEMO profile from ${records.length} described record(s). Codex was not called.`
+      : 'DEMO: no record has facts or a note, so there is nothing to conclude. Codex was not called.',
+    preferences: [...card('more', high, low), ...card('less', low, high)],
+    gaps: ['DEMO']
+  })
 }

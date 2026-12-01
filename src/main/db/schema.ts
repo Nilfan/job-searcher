@@ -96,6 +96,10 @@ export const companies = sqliteTable(
     product: text('product'),
     industry: text('industry'),
     productType: text('product_type'),
+    /** 2–3 plain sentences: what the product does and for whom (Stage 3.6). */
+    description: text('description'),
+    /** Outcome of the last basic-information fill (LastFill); null = never filled. Not the card's completeness. */
+    basicInfo: json<unknown>('basic_info_json'),
     facts: json<unknown>('facts_json')
       .notNull()
       .default({ tasks: [], stack: [], hiringGeography: [], sources: [], unknowns: [] }),
@@ -295,7 +299,12 @@ export const preferenceProfiles = sqliteTable(
     snapshot: json<unknown[]>('snapshot_json').notNull().default([]),
     inputRevision: integer('input_revision').notNull(),
     model: text('model'),
-    createdAt: text('created_at').notNull()
+    createdAt: text('created_at').notNull(),
+    /**
+     * User choice, not model output: indexes of the preference cards switched off in this version. Switched-off
+     * cards stay visible but are not passed to the search.
+     */
+    disabled: json<number[]>('disabled_json').notNull().default([])
   },
   (t) => [
     unique('preference_profiles_kind_version').on(t.kind, t.version),

@@ -1,11 +1,16 @@
-import { Fragment, useState } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import type { JobRow } from '@contract/types'
 import { JobDetails } from '@/entities/job'
 import { JobNoteEditor, JobRatingStars } from '@/features/rate-job'
 import { JobDateCell, JobStatusSelect } from '@/features/set-job-status'
 import { JobValiditySelect } from '@/features/set-job-validity'
+import { VerifyJobButton } from '@/features/verify-job'
 import { useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
+import { ChevronDownIcon } from '@/shared/ui'
+
+/** Clicks on these inside a row do their own thing and do not open or close the details. */
+const ROW_CONTROLS = 'input, select, textarea, button, a, label, dialog, .stars-wrap'
 
 export function JobsTable(props: {
   jobs: JobRow[]
@@ -15,9 +20,11 @@ export function JobsTable(props: {
   showDates?: boolean
   /** Result of a status or date change made in the table: null on success, else the error. */
   onResult(error: unknown): void
+  /** Rows after the jobs, e.g. the marker that loads the next batch of an endless list. */
+  footer?: ReactNode
 }) {
   const showDates = Boolean(props.showDates)
-  const columns = showDates ? 6 : 4
+  const columns = showDates ? 5 : 3
   const { t, locale } = useI18n()
   const [open, setOpen] = useState<Set<number>>(new Set())
   const toggle = (id: number) =>
@@ -33,7 +40,6 @@ export function JobsTable(props: {
       <thead>
         <tr>
           <th>{t('col.job')}</th>
-          <th>{t('col.stack')}</th>
           <th>{t('col.status')}</th>
           {showDates && <th>{t('col.applied')}</th>}
           {showDates && <th>{t('col.rejected')}</th>}
@@ -48,11 +54,17 @@ export function JobsTable(props: {
           return (
             <Fragment key={job.id}>
               <tr
-                className={
+                className={`${
                   job.status === 'not_suitable' || job.validity === 'closed' || job.validity === 'not_found'
                     ? 'row unsuitable'
                     : 'row'
-                }
+                } toggles`}
+                onClick={(e) => {
+                  // The row opens or closes its details, except clicks on its own controls and text selection.
+                  if ((e.target as HTMLElement).closest(ROW_CONTROLS)) return
+                  if (window.getSelection()?.toString()) return
+                  toggle(job.id)
+                }}
               >
                 <td className="job-cell">
                   <a className="job-title" href={job.url} target="_blank" rel="noreferrer">
@@ -61,6 +73,7 @@ export function JobsTable(props: {
                   {badge && <span className="badge">{t(badge)}</span>}
                   {job.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
                   {job.addedManually && <span className="badge warn">{t('job.addedManually')}</span>}
+                  {job.addedManually && <VerifyJobButton job={job} onResult={props.onResult} />}
 
                   <div className="job-company">
                     {job.company}
@@ -86,15 +99,6 @@ export function JobsTable(props: {
                   </div>
                 </td>
                 <td>
-                  <div className="chips">
-                    {job.techStack.map((s) => (
-                      <span key={s} className="chip">
-                        {s}
-                      </span>
-                    ))}
-                  </div>
-                </td>
-                <td>
                   <JobStatusSelect job={job} onResult={props.onResult} />
                 </td>
                 {showDates && (
@@ -107,15 +111,34 @@ export function JobsTable(props: {
                     <JobDateCell job={job} field="rejectedAt" onResult={props.onResult} />
                   </td>
                 )}
-                <td>
-                  <button className="link" onClick={() => toggle(job.id)}>
-                    {isOpen ? t('job.hideDetails') : t('job.details')}
+                <td className="toggle-col">
+                  <button
+                    className={`icon details-toggle${isOpen ? ' open' : ''}`}
+                    aria-expanded={isOpen}
+                    aria-controls={`job-details-${job.id}`}
+                    aria-label={isOpen ? t('job.hideDetails') : t('job.details')}
+                    title={isOpen ? t('job.hideDetails') : t('job.details')}
+                    onClick={() => toggle(job.id)}
+                  >
+                    <ChevronDownIcon />
                   </button>
                 </td>
               </tr>
               {isOpen && (
-                <tr className="details-row">
+                <tr className="details-row" id={`job-details-${job.id}`}>
                   <td colSpan={columns}>
+                    {job.techStack.length > 0 && (
+                      <div className="job-stack">
+                        <span className="muted small">{t('col.stack')}:</span>
+                        <div className="chips">
+                          {job.techStack.map((s) => (
+                            <span key={s} className="chip">
+                              {s}
+                            </span>
+                          ))}
+                        </div>
+                      </div>
+                    )}
                     <div className="job-feedback">
                       <JobValiditySelect job={job} onResult={props.onResult} />
                       <JobNoteEditor key={job.id} job={job} onResult={props.onResult} />
@@ -127,6 +150,7 @@ export function JobsTable(props: {
             </Fragment>
           )
         })}
+        {props.footer}
       </tbody>
     </table>
   )

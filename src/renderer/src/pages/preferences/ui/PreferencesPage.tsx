@@ -1,7 +1,9 @@
 import type { PreferenceState } from '@contract/types'
-import { ProfileView, usePreferences } from '@/entities/preference-profile'
+import { ProfileInfo, ProfileView, usePreferences } from '@/entities/preference-profile'
 import { BuildPreferences } from '@/features/build-preferences'
+import { ClearPreferences } from '@/features/clear-preferences'
 import { translateError, useI18n } from '@/shared/i18n'
+import { PageTitle } from '@/shared/ui'
 
 /** Company and job preference profiles: state, build on request, and the latest version. */
 export function PreferencesPage() {
@@ -22,8 +24,7 @@ export function PreferencesPage() {
 
   return (
     <div className="section">
-      <h2>{t('prefs.title')}</h2>
-      <p className="muted">{t('prefs.intro')}</p>
+      <PageTitle title={t('prefs.title')} info={t('prefs.intro')} infoLabel={t('page.about')} />
       {error ? <div className="error-box">{translateError(t, error)}</div> : null}
 
       {states.map((s) => (
@@ -33,7 +34,16 @@ export function PreferencesPage() {
             {status(s)}
           </h3>
           {s.stale && s.profile && <div className="warn-box">{t('prefs.staleHint')}</div>}
-          <BuildPreferences state={s} otherBuilding={anyBuilding && !s.building} />
+          <BuildPreferences
+            state={s}
+            otherBuilding={anyBuilding && !s.building}
+            actions={
+              <>
+                <ClearPreferences state={s} anyBuilding={anyBuilding} />
+                {s.profile && <ProfileInfo profile={s.profile} />}
+              </>
+            }
+          />
           {s.profile && <ProfileView profile={s.profile} />}
         </div>
       ))}

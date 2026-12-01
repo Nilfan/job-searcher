@@ -1,3 +1,4 @@
+import type { AiGate } from './ai-gate'
 import { Codex, type Thread, type ThreadEvent, type ThreadOptions } from '@openai/codex-sdk'
 import { errorMessage } from '../shared/errors'
 import type { ChatErrorKind, ChatEvent } from '../shared/types'
@@ -55,7 +56,9 @@ export class CodexChat {
 
   constructor(
     private threadOptions: ThreadOptions,
-    codex?: Codex
+    codex?: Codex,
+    /** One ChatGPT request at a time across the app: a reply waits for nothing and refuses when busy. */
+    private readonly gate?: AiGate
   ) {
     this.codex = codex ?? new Codex()
   }
@@ -84,6 +87,13 @@ export class CodexChat {
       emit({ type: 'error', kind: 'busy', message: errorMessage('chatBusy') })
       return
     }
+    let release: () => void
+    try {
+      release = this.gate?.claim('chat') ?? (() => {})
+    } catch {
+      emit({ type: 'error', kind: 'busy', message: errorMessage('aiBusy') })
+      return
+    }
     const controller = new AbortController()
     this.controller = controller
     this.thread ??= this.codex.startThread(this.threadOptions)
@@ -101,6 +111,7 @@ export class CodexChat {
       else emit({ type: 'error', kind: classifyError(message), message })
     } finally {
       this.controller = null
+      release()
     }
   }
 }

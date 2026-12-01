@@ -1,4 +1,5 @@
 import type { CompanyListStatus } from '@contract/search/request'
+import type { BasicValues } from '@contract/search/company-info-constants'
 import type { CompanyRecord } from '@contract/types'
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
@@ -51,4 +52,9 @@ export async function setCompanyListStatus(
   reason: string
 ): Promise<void> {
   apply(await window.api.companies.setListStatus(id, status, reason))
+}
+
+/** Basic information typed in by the user; an empty value clears the field. */
+export async function setCompanyBasicInfo(id: number, values: Partial<BasicValues>): Promise<void> {
+  apply(await window.api.companies.setBasicInfo(id, values))
 }

@@ -62,19 +62,34 @@ const api: AppApi = {
     setDate: (id, field, date) => ipcRenderer.invoke('jobs:setDate', id, field, date),
     setRating: (id, rating) => ipcRenderer.invoke('jobs:setRating', id, rating),
     setNote: (id, note) => ipcRenderer.invoke('jobs:setNote', id, note),
-    setValidity: (id, validity, reason) => ipcRenderer.invoke('jobs:setValidity', id, validity, reason)
+    setValidity: (id, validity, reason) => ipcRenderer.invoke('jobs:setValidity', id, validity, reason),
+    verify: (id) => ipcRenderer.invoke('jobs:verify', id),
+    verifyState: () => ipcRenderer.invoke('jobs:verifyState'),
+    cancelVerify: () => ipcRenderer.invoke('jobs:cancelVerify')
   },
   preferences: {
     state: () => ipcRenderer.invoke('preferences:state'),
     build: (kind) => ipcRenderer.invoke('preferences:build', kind),
-    cancel: () => ipcRenderer.invoke('preferences:cancel')
+    cancel: () => ipcRenderer.invoke('preferences:cancel'),
+    clear: (kind) => ipcRenderer.invoke('preferences:clear', kind),
+    setEnabled: (profileId, index, enabled) => ipcRenderer.invoke('preferences:setEnabled', profileId, index, enabled)
   },
   companies: {
     list: () => ipcRenderer.invoke('companies:list'),
     add: (name) => ipcRenderer.invoke('companies:add', name),
     setRating: (id, rating) => ipcRenderer.invoke('companies:setRating', id, rating),
     setNote: (id, note) => ipcRenderer.invoke('companies:setNote', id, note),
-    setListStatus: (id, status, reason) => ipcRenderer.invoke('companies:setListStatus', id, status, reason)
+    setListStatus: (id, status, reason) => ipcRenderer.invoke('companies:setListStatus', id, status, reason),
+    setBasicInfo: (id, values) => ipcRenderer.invoke('companies:setBasicInfo', id, values)
+  },
+  ai: {
+    current: () => ipcRenderer.invoke('ai:current')
+  },
+  companyInfo: {
+    plan: (ids) => ipcRenderer.invoke('companyInfo:plan', ids),
+    fill: (ids, model, effort) => ipcRenderer.invoke('companyInfo:fill', ids, model, effort),
+    state: () => ipcRenderer.invoke('companyInfo:state'),
+    cancel: () => ipcRenderer.invoke('companyInfo:cancel')
   },
   chat: {
     send: (text) => ipcRenderer.invoke('chat:send', text),

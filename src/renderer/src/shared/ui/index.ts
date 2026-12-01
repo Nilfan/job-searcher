@@ -1,5 +1,6 @@
-export { ChevronDownIcon, GearIcon } from './icons'
+export { AlertIcon, ChevronDownIcon, CloseIcon, GearIcon, InfoIcon, StopIcon } from './icons'
 export { useModalDialog } from './useModalDialog'
 export { StarRating } from './StarRating'
 export { ratingFromKey } from './ratingKeys'
 export { NoteEditor } from './NoteEditor'
+export { PageTitle } from './PageTitle'

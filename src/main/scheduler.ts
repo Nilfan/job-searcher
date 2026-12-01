@@ -14,7 +14,7 @@ export const RECENT_RUN_MS = 2 * 60 * 60_000
  * - Several plans due at once → one search; all of them are marked handled.
  * - A launch missed while the app was closed fires once on the next start.
  * - If any search started in the last 2 hours, the launch is skipped — unless a due plan has "run if recent" on.
- *   A search that is running right now always blocks a scheduled launch.
+ *   A search, or any other ChatGPT request, running right now always blocks a scheduled launch.
  * - Manual searches are never limited by these rules.
  * - No retries: if the search cannot start, the reason is recorded and the plan waits for its next time.
  */
@@ -28,6 +28,8 @@ export class Scheduler {
       onProgress: ProgressFn
       onChanged: () => void
       now?: () => Date
+      /** True while any ChatGPT request runs (preferences, company fill, job check, chat). */
+      aiBusy?: () => boolean
     }
   ) {}
 
@@ -83,7 +85,7 @@ export class Scheduler {
       this.deps.onChanged()
     }
 
-    if (search.running) {
+    if (search.running || this.deps.aiBusy?.()) {
       mark('skipped_running', null)
       return null
     }

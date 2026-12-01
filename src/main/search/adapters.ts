@@ -21,6 +21,10 @@ export interface ResearchSession {
  */
 export interface SessionOptions {
   web: 'live' | 'off'
+  /** Model for this session only (e.g. a light model for company basic information); omitted = the app's model. */
+  model?: string | null
+  /** Reasoning effort for this session only; omitted = the app's setting. */
+  effort?: string | null
 }
 
 export interface ResearchAdapter {
@@ -38,7 +42,13 @@ export const OFFLINE_THREAD_OPTIONS = {
 
 /** Thread options for a session: the app's base options, plus the offline lock when web is off. */
 export function sessionThreadOptions(base: ThreadOptions, options: SessionOptions): ThreadOptions {
-  return options.web === 'off' ? { ...base, ...OFFLINE_THREAD_OPTIONS } : base
+  const chosen: ThreadOptions = { ...base }
+  // A session-level choice replaces the app's model and effort together: an effort belongs to its model.
+  if (options.model) {
+    chosen.model = options.model
+    chosen.modelReasoningEffort = (options.effort ?? undefined) as ThreadOptions['modelReasoningEffort']
+  } else if (options.effort) chosen.modelReasoningEffort = options.effort as ThreadOptions['modelReasoningEffort']
+  return options.web === 'off' ? { ...chosen, ...OFFLINE_THREAD_OPTIONS } : chosen
 }
 
 /** Real research through the official Codex SDK (ChatGPT plan). A new thread per run: no memory of earlier runs. */

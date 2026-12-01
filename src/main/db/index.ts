@@ -18,6 +18,7 @@ import {
   EMPTY_COMPANY_FACTS,
   JOB_VALIDITY,
   JobBrief,
+  LastFill,
   isCompanyRating,
   isJobRating,
   type CompanyOrigin,
@@ -25,8 +26,21 @@ import {
   type ProfileKind
 } from '../../shared/search/records'
 import {
+  BASIC_FIELDS,
+  DESCRIPTION_MAX,
+  missingBasicFields,
+  type BasicField,
+  type BasicValues,
+  type CompanyInfoAnswer,
+  type FillOutcome,
+  type SourcedField
+} from '../../shared/search/company-info'
+import {
   MAX_PROFILE_RECORDS,
   StoredProfileContent,
+  hasCards,
+  preferenceTitleKey,
+  type PreferenceCards,
   type CompanyInput,
   type JobInput
 } from '../../shared/search/preferences'
@@ -65,6 +79,7 @@ import {
   runJobs,
   salaryFacts,
   schedules,
+  searchDirections,
   searchRuns
 } from './schema'
 
@@ -314,11 +329,14 @@ export class AppDb {
   ): PreferenceProfile {
     const kind = input.content.kind
     const id = this.orm.transaction((tx) => {
-      const last = tx
-        .select({ v: max(preferenceProfiles.version) })
+      const previous = tx
+        .select()
         .from(preferenceProfiles)
         .where(eq(preferenceProfiles.kind, kind))
-        .get()?.v
+        .orderBy(desc(preferenceProfiles.version))
+        .limit(1)
+        .get()
+      const last = previous?.version
       return Number(
         tx
           .insert(preferenceProfiles)
@@ -330,7 +348,8 @@ export class AppDb {
             snapshot: input.records,
             inputRevision: input.inputRevision,
             model: input.model,
-            createdAt: now.toISOString()
+            createdAt: now.toISOString(),
+            disabled: carriedOverDisabled(previous, input.content)
           })
           .run().lastInsertRowid
       )
@@ -348,6 +367,56 @@ export class AppDb {
       .limit(1)
       .get()
     return r ? toPreferenceProfile(r) : null
+  }
+
+  /**
+   * Switches one preference card of a saved version on or off. A user choice: the profile content and the
+   * feedback revision do not change. Returns the updated profile.
+   */
+  setPreferenceEnabled(profileId: number, index: number, enabled: boolean): PreferenceProfile {
+    return this.orm.transaction((tx) => {
+      const row = tx.select().from(preferenceProfiles).where(eq(preferenceProfiles.id, profileId)).get()
+      const profile = row ? toPreferenceProfile(row) : null
+      if (!row || !profile) throw appError('notFound')
+      if (!hasCards(profile.content) || !Number.isInteger(index) || !profile.content.answer.preferences[index])
+        throw appError('badId')
+      const set = new Set(profile.disabled)
+      if (enabled) set.delete(index)
+      else set.add(index)
+      const disabled = [...set].sort((a, b) => a - b)
+      tx.update(preferenceProfiles).set({ disabled }).where(eq(preferenceProfiles.id, profileId)).run()
+      return { ...profile, disabled }
+    })
+  }
+
+  /** Saved versions of a profile (cheap; for the clean-up confirmation). */
+  preferenceProfileCount(kind: ProfileKind): number {
+    return (
+      this.orm.select({ n: count() }).from(preferenceProfiles).where(eq(preferenceProfiles.kind, kind)).get()?.n ?? 0
+    )
+  }
+
+  /**
+   * Deletes every saved version of one profile, on the user's explicit request. Ratings, notes, facts and the
+   * other profile are not touched, and the feedback revision stays as it is. Search directions that used these
+   * versions keep their record but lose the link. One transaction; returns how many versions were deleted.
+   */
+  clearPreferenceProfiles(kind: ProfileKind): number {
+    return this.orm.transaction((tx) => {
+      const ids = tx
+        .select({ id: preferenceProfiles.id })
+        .from(preferenceProfiles)
+        .where(eq(preferenceProfiles.kind, kind))
+        .all()
+        .map((r) => r.id)
+      if (ids.length === 0) return 0
+      const column = kind === 'company' ? searchDirections.companyProfileId : searchDirections.jobProfileId
+      tx.update(searchDirections)
+        .set(kind === 'company' ? { companyProfileId: null } : { jobProfileId: null })
+        .where(inArray(column, ids))
+        .run()
+      return Number(tx.delete(preferenceProfiles).where(inArray(preferenceProfiles.id, ids)).run().changes)
+    })
   }
 
   // ---- companies ----
@@ -507,6 +576,7 @@ export class AppDb {
       product?: string | null
       industry?: string | null
       productType?: string | null
+      description?: string | null
       facts?: CompanyFacts
     },
     now = new Date()
@@ -520,12 +590,143 @@ export class AppDb {
         .where(eq(companies.id, id))
         .run()
       const significant =
-        (['website', 'product', 'industry', 'productType'] as const).some(
+        (['website', 'product', 'industry', 'productType', 'description'] as const).some(
           (k) => k in facts && facts[k] !== before[k]
         ) ||
         ('facts' in facts && JSON.stringify(facts.facts) !== JSON.stringify(before.facts))
       if (significant && (before.rating !== null || before.note !== null)) this.bumpRevision(tx, 'company')
     })
+  }
+
+  /**
+   * Basic information typed in by the user. Overwrites what is there (the user is the authority); an empty
+   * value clears the field. The edited fields lose their research sources and are marked as the user's.
+   */
+  setCompanyBasicInfo(id: number, values: Partial<BasicValues>, now = new Date()): void {
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(companies).where(eq(companies.id, id)).get()
+      if (!row) throw appError('notFound')
+      const facts = parseWith(CompanyFacts, row.facts) ?? EMPTY_COMPANY_FACTS
+      const next: Partial<BasicValues> = {}
+      for (const f of BASIC_FIELDS) {
+        if (!(f in values)) continue
+        const max = f === 'description' ? DESCRIPTION_MAX : f === 'website' ? 500 : 300
+        const v =
+          String(values[f] ?? '')
+            .trim()
+            .replace(/\s+/g, ' ')
+            .slice(0, max) || null
+        if (f === 'website' && v && !/^https?:\/\//i.test(v)) throw appError('badUrl')
+        if (v !== row[f]) next[f] = v
+      }
+      const edited = Object.keys(next) as BasicField[]
+      if (edited.length === 0) return
+      const fieldSources = [
+        ...facts.fieldSources.filter((s) => !edited.includes(s.field as BasicField)),
+        ...edited.filter((f) => next[f]).map((f) => ({ field: f, urls: [], origin: 'user' as const }))
+      ]
+      const t = now.toISOString()
+      tx.update(companies)
+        .set({ ...next, facts: { ...facts, fieldSources }, factsUpdatedAt: t, updatedAt: t })
+        .where(eq(companies.id, id))
+        .run()
+      if (row.rating !== null || row.note !== null) this.bumpRevision(tx, 'company')
+    })
+  }
+
+  /**
+   * Saves one basic-information lookup. Fills only fields that are still empty when saving (a value the user
+   * typed during the lookup wins), adds confirmed stack entries that are not there yet, and records the sources
+   * of what was filled. Ambiguous or unknown companies keep their fields; only the outcome is stored.
+   * Returns the outcome and the fields that were filled.
+   */
+  applyCompanyBasicInfo(
+    id: number,
+    answer: CompanyInfoAnswer,
+    model: string | null,
+    now = new Date()
+  ): { outcome: FillOutcome; filled: SourcedField[]; message: string } {
+    return this.orm.transaction((tx) => {
+      const row = tx.select().from(companies).where(eq(companies.id, id)).get()
+      if (!row) throw appError('notFound')
+      const t = now.toISOString()
+      const facts = parseWith(CompanyFacts, row.facts) ?? EMPTY_COMPANY_FACTS
+      const status = answer.identity.status
+      if (status !== 'found') {
+        const outcome: FillOutcome = status === 'ambiguous' ? 'needs_clarification' : 'not_found'
+        const message = answer.identity.explanation.trim().slice(0, 500)
+        const lastFill: LastFill = {
+          outcome,
+          at: t,
+          message,
+          candidates: answer.identity.candidates.slice(0, 6),
+          model
+        }
+        tx.update(companies).set({ basicInfo: lastFill }).where(eq(companies.id, id)).run()
+        return { outcome, filled: [], message }
+      }
+
+      const urlsFor = (f: SourcedField) => answer.sources.filter((s) => s.usedFor.includes(f)).map((s) => s.url)
+      const next: Partial<BasicValues> = {}
+      for (const f of BASIC_FIELDS) if (!row[f]?.trim() && answer[f]) next[f] = answer[f]
+      const filled: SourcedField[] = Object.keys(next) as BasicField[]
+
+      const have = new Set(facts.stack.map((x) => x.name.toLowerCase()))
+      const newStack = answer.stack
+        .filter((x) => !have.has(x.name.toLowerCase()))
+        .map((x) => ({
+          name: x.name,
+          confirmed: true,
+          evidence: x.evidence.map((e) => ({ url: e.url, quote: e.quote.slice(0, 300), checkedAt: t }))
+        }))
+      if (newStack.length) filled.push('stack')
+
+      const knownUrls = new Set(facts.sources.map((x) => x.url))
+      const usedUrls = new Set(filled.flatMap(urlsFor))
+      const sources = [
+        ...facts.sources,
+        ...[...usedUrls].filter((u) => !knownUrls.has(u)).map((url) => ({ url, checkedAt: t }))
+      ]
+      const fieldSources = [
+        ...facts.fieldSources.filter((x) => !filled.includes(x.field)),
+        ...filled.map((f) => ({ field: f, urls: urlsFor(f), origin: 'research' as const }))
+      ]
+      const after = { ...pickBasic(row), ...next }
+      const missing = missingBasicFields(after)
+      const outcome: FillOutcome = missing.length === 0 ? 'filled' : filled.length ? 'partial' : 'not_found'
+      const message = missing.length ? `missing: ${missing.join(', ')}` : ''
+      const lastFill: LastFill = { outcome, at: t, message, candidates: [], model }
+      const nextFacts: CompanyFacts = {
+        ...facts,
+        stack: [...facts.stack, ...newStack],
+        sources,
+        fieldSources,
+        unknowns: answer.unknowns.slice(0, 20)
+      }
+      tx.update(companies)
+        .set({
+          ...next,
+          facts: nextFacts,
+          basicInfo: lastFill,
+          ...(filled.length ? { factsUpdatedAt: t, updatedAt: t } : {})
+        })
+        .where(eq(companies.id, id))
+        .run()
+      if (filled.length && (row.rating !== null || row.note !== null)) this.bumpRevision(tx, 'company')
+      return { outcome, filled, message }
+    })
+  }
+
+  /** A lookup that failed (error, timeout, cancelled): only the outcome is stored; the card keeps its fields. */
+  recordCompanyFillError(id: number, message: string, model: string | null, now = new Date()): void {
+    const lastFill: LastFill = {
+      outcome: 'error',
+      at: now.toISOString(),
+      message: message.slice(0, 500),
+      candidates: [],
+      model
+    }
+    this.orm.update(companies).set({ basicInfo: lastFill }).where(eq(companies.id, id)).run()
   }
 
   private updateCompany(id: number, values: Partial<typeof companies.$inferInsert>): void {
@@ -899,6 +1100,58 @@ export class AppDb {
     })
   }
 
+  /** One stored job, as the jobs list shows it; null when there is no such job. */
+  getJob(id: number): JobRow | null {
+    const r = this.orm.select().from(jobs).where(eq(jobs.id, id)).get()
+    return r ? toJobRow(r) : null
+  }
+
+  /**
+   * Saves the verification of one job the user added by hand. The checked record replaces the placeholders of
+   * that same job (its URL stays the record's identity), so it is no longer "added manually". The user's
+   * rating, note, application status, dates and company link are kept; a validity the user set is replaced only
+   * by positive evidence. An empty company website is filled from the record. One transaction.
+   */
+  applyVerifiedJob(jobId: number, verified: JobFinding, now = new Date()): void {
+    const at = now.toISOString()
+    this.orm.transaction((tx) => {
+      const existing = tx.select().from(jobs).where(eq(jobs.id, jobId)).get()
+      if (!existing) throw appError('notFound')
+      const finding: JobFinding = { ...verified, url: existing.url }
+      tx.update(jobs)
+        .set({ title: finding.title, techStack: finding.techStack, finding, addedManually: false })
+        .where(eq(jobs.id, jobId))
+        .run()
+      const companyId = existing.companyId ?? this.companyIdFor(finding.company, 'search', existing.isDemo, at, tx)
+      const brief = briefFromFinding(finding, at)
+      this.applyFinding(tx, jobId, companyId, finding, brief, at, existing.validitySource === 'user')
+
+      const hasFeedback = existing.rating !== null || existing.note !== null
+      const significant = existing.title !== finding.title || JSON.stringify(existing.brief) !== JSON.stringify(brief)
+      if (hasFeedback && significant) this.bumpRevision(tx, 'job')
+
+      // The employer's website, as the verified posting names it, fills an empty company website.
+      const company = tx.select().from(companies).where(eq(companies.id, companyId)).get()
+      if (company && !company.website?.trim() && verified.companyWebsite) {
+        const facts = parseWith(CompanyFacts, company.facts) ?? EMPTY_COMPANY_FACTS
+        const fieldSources = [
+          ...facts.fieldSources.filter((x) => x.field !== 'website'),
+          { field: 'website' as const, urls: [verified.url], origin: 'research' as const }
+        ]
+        tx.update(companies)
+          .set({
+            website: verified.companyWebsite,
+            facts: { ...facts, fieldSources },
+            factsUpdatedAt: at,
+            updatedAt: at
+          })
+          .where(eq(companies.id, companyId))
+          .run()
+        if (company.rating !== null || company.note !== null) this.bumpRevision(tx, 'company')
+      }
+    })
+  }
+
   /** Model-side data of a job from a finding: brief, validity, salary facts, company link. */
   private applyFinding(
     tx: Executor,
@@ -1155,6 +1408,8 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
     product: r.product,
     industry: r.industry,
     productType: r.productType,
+    description: r.description,
+    lastFill: parseWith(LastFill, r.basicInfo),
     facts: parseWith(CompanyFacts, r.facts) ?? EMPTY_COMPANY_FACTS,
     factsUpdatedAt: r.factsUpdatedAt,
     note: r.note,
@@ -1167,35 +1422,51 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
   }
 }
 
+const pickBasic = (r: typeof companies.$inferSelect): BasicValues => ({
+  website: r.website,
+  product: r.product,
+  industry: r.industry,
+  productType: r.productType,
+  description: r.description
+})
+
 const clip = (text: string | null, max = 1000) => (text && text.length > max ? `${text.slice(0, max)}…` : text)
 const first = (items: string[], n = 10) => items.slice(0, n).map((x) => clip(x, 300)!)
 
 function toCompanyInput(r: typeof companies.$inferSelect, jobTitles: string[]): CompanyInput {
   const facts = parseWith(CompanyFacts, r.facts) ?? EMPTY_COMPANY_FACTS
-  return {
+  const input = {
     id: r.id,
     name: r.name,
     rating: isCompanyRating(r.rating) ? r.rating : null,
     note: clip(r.note),
+    onlyName: false,
+    website: r.website,
     product: r.product,
     industry: r.industry,
     productType: r.productType,
-    tasks: first(facts.tasks),
-    stack: first(facts.stack.map((s) => s.name)),
-    hiringCountries: first(facts.hiringGeography.map((g) => g.country)),
+    description: clip(r.description, 600),
+    stack: first(facts.stack.filter((s) => s.confirmed).map((s) => s.name)),
     jobTitles: first(jobTitles, 5)
   }
+  // Titles of linked jobs are context, not facts about what the company does.
+  input.onlyName =
+    !input.note &&
+    ![input.website, input.product, input.industry, input.productType, input.description].some((x) => x?.trim()) &&
+    input.stack.length === 0
+  return input
 }
 
 function toJobInput(r: typeof jobs.$inferSelect): JobInput {
   const brief = parseWith(JobBrief, r.brief)
   const finding = JobFinding.safeParse(r.finding)
-  return {
+  const input: JobInput = {
     id: r.id,
     title: r.title,
     company: r.company,
     rating: isJobRating(r.rating) ? r.rating : null,
     note: clip(r.note),
+    onlyName: false,
     closed: r.validity === 'closed',
     role: brief?.role ?? null,
     product: brief?.product ?? null,
@@ -1213,6 +1484,12 @@ function toJobInput(r: typeof jobs.$inferSelect): JobInput {
     conditions: first(brief?.conditions ?? []),
     summary: clip(finding.success ? finding.data.summary : '', 600) ?? ''
   }
+  input.onlyName =
+    !input.note &&
+    !input.summary.trim() &&
+    ![input.role, input.product, input.team, input.autonomy].some((x) => x?.trim()) &&
+    [input.responsibilities, input.frontendTasks, input.techStack, input.requirements].every((l) => l.length === 0)
+  return input
 }
 
 function toPreferenceProfile(r: typeof preferenceProfiles.$inferSelect): PreferenceProfile | null {
@@ -1226,8 +1503,28 @@ function toPreferenceProfile(r: typeof preferenceProfiles.$inferSelect): Prefere
     model: r.model,
     inputRevision: r.inputRevision,
     content: content.data,
-    records: Array.isArray(r.snapshot) ? (r.snapshot as (CompanyInput | JobInput)[]) : []
+    records: Array.isArray(r.snapshot) ? (r.snapshot as (CompanyInput | JobInput)[]) : [],
+    disabled: Array.isArray(r.disabled) ? r.disabled.filter((i) => Number.isInteger(i)) : []
   }
+}
+
+/**
+ * A rebuild keeps the user's choice: a card of the new version starts switched off when the previous version
+ * had a switched-off card with the same title (case and punctuation ignored).
+ */
+function carriedOverDisabled(
+  previous: typeof preferenceProfiles.$inferSelect | undefined,
+  next: StoredProfileContent
+): number[] {
+  const before = previous ? toPreferenceProfile(previous) : null
+  if (!before || !hasCards(before.content) || !hasCards(next) || before.disabled.length === 0) return []
+  const off = new Set(
+    before.disabled.flatMap((i) => {
+      const card = (before.content as { answer: PreferenceCards }).answer.preferences[i]
+      return card ? [preferenceTitleKey(card.title)] : []
+    })
+  )
+  return next.answer.preferences.flatMap((p, i) => (off.has(preferenceTitleKey(p.title)) ? [i] : []))
 }
 
 /** Jobs whose rating or note feeds the job profile: rated or noted, and not marked as non-existent. */

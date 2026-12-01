@@ -3,6 +3,7 @@ import { useDroppedJobs } from '@/entities/dropped-job'
 import { RestoreDroppedButton } from '@/features/restore-dropped-job'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
+import { PageTitle } from '@/shared/ui'
 
 /** Jobs searches dropped, with the reason; any of them can be added to "Found jobs" by hand. */
 export function DroppedPage() {
@@ -17,8 +18,7 @@ export function DroppedPage() {
 
   return (
     <div className="section wide">
-      <h2>{t('dropped.title')}</h2>
-      <p className="muted">{t('dropped.intro')}</p>
+      <PageTitle title={t('dropped.title')} info={t('dropped.intro')} infoLabel={t('page.about')} />
 
       {items.length > 0 && (
         <div className="toolbar">

@@ -1,13 +1,22 @@
 import { useState } from 'react'
 import type { CompanyRecord } from '@contract/types'
-import { useCompanies } from '@/entities/company'
+import { CompletenessBadge, useCompanies } from '@/entities/company'
 import { AddCompanyForm } from '@/features/add-company'
+import { FillBasicInfo, FillProgress } from '@/features/fill-company-info'
 import { CompanyRatingStars } from '@/features/rate-company'
 import { CompanyListStatusSelect } from '@/features/set-company-list-status'
 import { translateError, useI18n } from '@/shared/i18n'
-import { CompanyCard } from '@/widgets/company-card'
+import { useIncrementalList } from '@/shared/lib'
+import { CompanyCard, CompanyCardSkeleton } from '@/widgets/company-card'
+import { PageTitle } from '@/shared/ui'
 
 type Filter = 'all' | 'rated' | 'unrated' | 'listed'
+
+/** Clicks on these inside a row do their own thing and do not open the company. */
+const ROW_CONTROLS = 'input, select, textarea, button, a, label, .stars-wrap'
+
+/** Rows added to the list per batch while scrolling. */
+const PAGE = 50
 
 const matches = (c: CompanyRecord, f: Filter) =>
   f === 'all' || (f === 'rated' ? c.rating !== null : f === 'unrated' ? c.rating === null : c.status !== null)
@@ -19,25 +28,56 @@ export function CompaniesPage() {
   const [filter, setFilter] = useState<Filter>('all')
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<number | null>(null)
+  /** Rows ticked for a group action; independent of stars and list statuses. */
+  const [checked, setChecked] = useState<Set<number>>(new Set())
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
 
   const q = query.trim().toLowerCase()
   const visible = companies.filter((c) => matches(c, filter) && (!q || c.name.toLowerCase().includes(q)))
   const current = companies.find((c) => c.id === selected) ?? null
+  const list = useIncrementalList(visible, PAGE, `${filter}|${q}`)
+  // Only companies that still exist count (a card may disappear in another window).
+  const checkedIds = companies.filter((c) => checked.has(c.id)).map((c) => c.id)
+  const allVisibleChecked = visible.length > 0 && visible.every((c) => checked.has(c.id))
+  const toggle = (id: number, on: boolean) =>
+    setChecked((cur) => {
+      const next = new Set(cur)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  const toggleVisible = (on: boolean) =>
+    setChecked((cur) => {
+      const next = new Set(cur)
+      for (const c of visible) on ? next.add(c.id) : next.delete(c.id)
+      return next
+    })
 
   return (
-    <div className="section wide">
-      <h2>{t('companies.title')}</h2>
-      <p className="muted">{t('companies.intro')}</p>
+    <div className="section wide list-page companies-page">
+      <PageTitle title={t('companies.title')} info={t('companies.intro')} infoLabel={t('page.about')} />
 
-      <AddCompanyForm
-        onAdded={(company) => {
-          setQuery('')
-          setFilter('all')
-          setSelected(company.id)
-        }}
-      />
+      {/* Add a company on the left; group actions for the ticked rows on the right. */}
+      <div className="companies-head">
+        <AddCompanyForm
+          onAdded={(company) => {
+            setQuery('')
+            setFilter('all')
+            setSelected(company.id)
+          }}
+        />
+        {/* Always shown, so the group action is easy to find; disabled until a row is ticked. */}
+        <div className="selection-actions">
+          <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
+            {t('companies.selected', { n: checkedIds.length })}
+          </span>
+          <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
+            {t('companies.clearSelection')}
+          </button>
+          <FillBasicInfo ids={checkedIds} />
+        </div>
+      </div>
 
       <div className="toolbar">
         <div className="tabs">
@@ -57,25 +97,58 @@ export function CompaniesPage() {
         />
       </div>
 
+      <FillProgress />
+
       {error ? <div className="error-box">{translateError(t, error)}</div> : null}
       {companies.length === 0 && <p className="muted">{t('companies.empty')}</p>}
 
       <div className="companies-layout">
-        <div className="table-scroll">
+        <div className="table-scroll list-scroll" ref={list.rootRef}>
           <table className="jobs-table companies-table">
             <thead>
               <tr>
+                <th className="check-col">
+                  <input
+                    type="checkbox"
+                    checked={allVisibleChecked}
+                    disabled={visible.length === 0}
+                    onChange={(e) => toggleVisible(e.target.checked)}
+                    aria-label={t('companies.selectAll')}
+                    title={t('companies.selectAll')}
+                  />
+                </th>
                 <th>{t('companies.colName')}</th>
                 <th>{t('companyRating.title')}</th>
                 <th>{t('companies.colList')}</th>
+                <th>{t('companies.colCompleteness')}</th>
                 <th>{t('companies.colJobs')}</th>
               </tr>
             </thead>
             <tbody>
-              {visible.map((c) => (
-                <tr key={c.id} className={c.id === selected ? 'row selected' : 'row'}>
+              {list.shown.map((c) => (
+                <tr
+                  key={c.id}
+                  className={c.id === selected ? 'row selected' : 'row'}
+                  onClick={(e) => {
+                    // The row opens the company, except clicks on its own controls (checkbox, stars, status).
+                    if (!(e.target as HTMLElement).closest(ROW_CONTROLS)) setSelected(c.id)
+                  }}
+                >
+                  <td className="check-col">
+                    <input
+                      type="checkbox"
+                      checked={checked.has(c.id)}
+                      onChange={(e) => toggle(c.id, e.target.checked)}
+                      aria-label={t('companies.selectOne', { name: c.name })}
+                    />
+                  </td>
                   <td>
-                    <button className="link" aria-pressed={c.id === selected} onClick={() => setSelected(c.id)}>
+                    <button
+                      className="link company-name"
+                      title={c.name}
+                      aria-pressed={c.id === selected}
+                      onClick={() => setSelected(c.id)}
+                    >
                       {c.name}
                     </button>
                     {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
@@ -86,9 +159,19 @@ export function CompaniesPage() {
                   <td>
                     <CompanyListStatusSelect company={c} onResult={setActionError} />
                   </td>
+                  <td>
+                    <CompletenessBadge company={c} />
+                  </td>
                   <td>{c.jobCount}</td>
                 </tr>
               ))}
+              {list.hasMore && (
+                <tr ref={list.sentinelRef} className="list-sentinel">
+                  <td colSpan={6} className="muted small">
+                    {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -97,7 +180,7 @@ export function CompaniesPage() {
           {current ? (
             <CompanyCard company={current} onResult={setActionError} />
           ) : (
-            companies.length > 0 && <p className="muted">{t('companies.pick')}</p>
+            companies.length > 0 && <CompanyCardSkeleton />
           )}
         </div>
       </div>

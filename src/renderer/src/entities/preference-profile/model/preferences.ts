@@ -42,3 +42,16 @@ export async function buildPreferences(kind: ProfileKind): Promise<PreferenceBui
 export function cancelPreferencesBuild(): Promise<void> {
   return window.api.preferences.cancel()
 }
+
+/** Deletes all saved versions of one profile; ratings and notes stay. */
+export async function clearPreferences(kind: ProfileKind): Promise<{ deleted: number }> {
+  const result = await window.api.preferences.clear(kind)
+  store.set({ states: await window.api.preferences.state(), error: null })
+  return result
+}
+
+/** Switches one preference card on or off; the page reloads on `preferences_changed`. */
+export async function setPreferenceEnabled(profileId: number, index: number, enabled: boolean): Promise<void> {
+  await window.api.preferences.setEnabled(profileId, index, enabled)
+  store.set({ states: await window.api.preferences.state(), error: null })
+}

@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebConten
 import { appError, errorMessage, type ProgressKey } from '../shared/errors'
 import type { CompanyListStatus, Preferences } from '../shared/search/request'
 import type { JobValidity } from '../shared/search/records'
+import { BASIC_FIELDS, type BasicField } from '../shared/search/company-info-constants'
 import {
   LANGUAGES,
   THEMES,
@@ -19,6 +20,7 @@ import {
   type ModelInfo
 } from '../shared/types'
 import { CodexAuth } from './auth'
+import { AiGate } from './ai-gate'
 import { CodexChat } from './codex-chat'
 import { codexEnv } from './codex-cli'
 import { AppDb } from './db'
@@ -27,6 +29,10 @@ import { demoLimits, readRateLimits } from './rate-limits'
 import { readResume, RESUME_EXTENSIONS } from './resume'
 import { CodexResearchAdapter, FakeResearchAdapter } from './search/adapters'
 import { restoreDropped } from './search/dropped'
+import { CompanyInfoService } from './company-info/service'
+import { demoJobVerifyAnswer } from './job-verify/demo'
+import { JobVerifyService } from './job-verify/service'
+import { demoCompanyInfoAnswer } from './company-info/demo'
 import { demoPreferenceAnswer } from './preferences/demo'
 import { PreferenceService } from './preferences/service'
 import { SearchService } from './search/service'
@@ -137,9 +143,12 @@ app.whenReady().then(() => {
     approvalPolicy: 'never',
     webSearchMode: 'live'
   }
-  const chat = new CodexChat({ ...baseThread, ...threadOptionsFrom(settings.get()) }, codex)
+  // One ChatGPT request at a time across the app; every window shows what is running.
+  const gate = new AiGate((activity) => broadcast({ type: 'ai_activity', activity }))
+  const chat = new CodexChat({ ...baseThread, ...threadOptionsFrom(settings.get()) }, codex, gate)
   const search = new SearchService({
     db,
+    gate,
     adapter: DEMO_MODE
       ? new FakeResearchAdapter(undefined, 1500)
       : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
@@ -155,6 +164,7 @@ app.whenReady().then(() => {
   // Preference profiles: offline sessions only (the adapter switches web, network and tools off per session).
   const preferences = new PreferenceService({
     db,
+    gate,
     adapter: DEMO_MODE
       ? new FakeResearchAdapter((_attempt, prompt) => demoPreferenceAnswer(prompt), 1200)
       : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
@@ -163,10 +173,34 @@ app.whenReady().then(() => {
     canUse: () => auth.canUse(),
     onChanged: () => broadcast({ type: 'preferences_changed' })
   })
+  // Verifying one job the user added by hand: a web check of its own link, with the app's model.
+  const jobVerify = new JobVerifyService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoJobVerifyAnswer(prompt), 1500)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onState: (jobId) => broadcast({ type: 'job_verify_state', jobId })
+  })
+  // Basic company information: a short web lookup per company, with a model the user picks for it.
+  const companyInfo = new CompanyInfoService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoCompanyInfoAnswer(prompt), 1500)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onState: (state) => broadcast({ type: 'company_info_state', state }),
+    onCompanyChanged: () => broadcast({ type: 'companies_changed' })
+  })
   const onProgress = (key: ProgressKey, detail?: string) =>
     broadcast({ type: 'search_progress', key, detail: detail ?? null })
   const scheduler = new Scheduler({
     db,
+    aiBusy: () => gate.busy,
     search,
     onProgress,
     onChanged: () => broadcast({ type: 'schedules_changed' })
@@ -364,11 +398,20 @@ app.whenReady().then(() => {
     db.setJobNote(id(jobId), note(value))
     return jobsChanged()
   })
+  ipcMain.handle('jobs:verifyState', () => jobVerify.verifying)
+  ipcMain.handle('jobs:cancelVerify', () => jobVerify.cancel())
+  ipcMain.handle('jobs:verify', async (_event, jobId: unknown) => {
+    const { notes } = await jobVerify.verify(id(jobId))
+    broadcast({ type: 'companies_changed' }) // the company website may have been filled
+    if (!DEMO_MODE) void refreshLimits() // a check spends plan usage
+    return { jobs: jobsChanged(), notes }
+  })
   ipcMain.handle('jobs:setValidity', (_event, jobId: unknown, validity: unknown, reason: unknown) => {
     db.setJobValidity(id(jobId), validity as JobValidity, note(reason))
     return jobsChanged()
   })
 
+  ipcMain.handle('ai:current', () => gate.current)
   ipcMain.handle('preferences:state', () => preferences.state())
   ipcMain.handle('preferences:build', async (_event, kind: unknown) => {
     if (kind !== 'company' && kind !== 'job') throw appError('badId')
@@ -377,7 +420,37 @@ app.whenReady().then(() => {
     return result
   })
   ipcMain.handle('preferences:cancel', () => preferences.cancel())
+  ipcMain.handle('preferences:setEnabled', (_event, profileId: unknown, index: unknown, enabled: unknown) => {
+    if (typeof index !== 'number' || !Number.isInteger(index) || index < 0) throw appError('badId')
+    preferences.setEnabled(id(profileId), index, enabled === true)
+  })
+  ipcMain.handle('preferences:clear', (_event, kind: unknown) => {
+    if (kind !== 'company' && kind !== 'job') throw appError('badId')
+    return preferences.clear(kind)
+  })
 
+  ipcMain.handle('companies:setBasicInfo', (_event, companyId: unknown, values: unknown) => {
+    const v = (values ?? {}) as Record<string, unknown>
+    const clean: Partial<Record<BasicField, string | null>> = {}
+    for (const f of BASIC_FIELDS) if (f in v) clean[f] = typeof v[f] === 'string' ? (v[f] as string) : null
+    db.setCompanyBasicInfo(id(companyId), clean)
+    return companiesChanged()
+  })
+  const companyIds = (x: unknown) => (Array.isArray(x) ? x.map(id) : [])
+  ipcMain.handle('companyInfo:plan', (_event, ids: unknown) => companyInfo.plan(companyIds(ids)))
+  ipcMain.handle('companyInfo:state', () => companyInfo.current())
+  ipcMain.handle('companyInfo:cancel', () => companyInfo.cancel())
+  ipcMain.handle('companyInfo:fill', async (_event, ids: unknown, model: unknown, effort: unknown) => {
+    // Only a model from the catalog, and only one of its efforts; anything else falls back to the app's setting.
+    const chosen = DEMO_MODE ? undefined : models.find((m) => m.slug === model)
+    const choice = {
+      model: chosen?.slug ?? null,
+      effort: chosen?.efforts.some((e) => e.effort === effort) ? (effort as string) : null
+    }
+    const state = await companyInfo.fill(companyIds(ids), choice)
+    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
+    return state
+  })
   ipcMain.handle('companies:list', () => db.listCompanyRecords())
   ipcMain.handle('companies:add', (_event, name: unknown) => {
     db.addCompany(typeof name === 'string' ? name : '')

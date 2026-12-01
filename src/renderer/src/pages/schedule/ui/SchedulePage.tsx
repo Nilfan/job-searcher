@@ -10,6 +10,7 @@ import {
 import { ScheduleForm } from '@/features/edit-schedule'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime, weekdayNames } from '@/shared/lib'
+import { PageTitle } from '@/shared/ui'
 
 export function SchedulePage() {
   const { t, locale } = useI18n()
@@ -30,8 +31,7 @@ export function SchedulePage() {
 
   return (
     <div className="section">
-      <h2>{t('schedule.title')}</h2>
-      <p className="muted">{t('schedule.intro', { tz: timeZone })}</p>
+      <PageTitle title={t('schedule.title')} info={t('schedule.intro', { tz: timeZone })} infoLabel={t('page.about')} />
 
       {editing === null && (
         <div className="toolbar">

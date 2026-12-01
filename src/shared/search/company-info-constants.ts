@@ -1,0 +1,90 @@
+/**
+ * Basic company information (Stage 3.6), shared by main and renderer. No zod here: the renderer imports this file.
+ */
+
+/** The minimum set of a company card. All five present = "Basic information". Stack is shown apart. */
+export const BASIC_FIELDS = ['website', 'product', 'industry', 'productType', 'description'] as const
+export type BasicField = (typeof BASIC_FIELDS)[number]
+
+/** Fields a source can back, including the optional stack. */
+export const SOURCED_FIELDS = [...BASIC_FIELDS, 'stack'] as const
+export type SourcedField = (typeof SOURCED_FIELDS)[number]
+
+/** Computed from the stored fields only; never set by the model, independent of rating, blacklist and errors. */
+export const COMPLETENESS = ['empty', 'partial', 'basic'] as const
+export type Completeness = (typeof COMPLETENESS)[number]
+
+export type BasicValues = Record<BasicField, string | null>
+
+/** Fields of the minimum set that hold no text. */
+export function missingBasicFields(c: BasicValues): BasicField[] {
+  return BASIC_FIELDS.filter((f) => !c[f]?.trim())
+}
+
+export function companyCompleteness(c: BasicValues): Completeness {
+  const missing = missingBasicFields(c).length
+  return missing === 0 ? 'basic' : missing === BASIC_FIELDS.length ? 'empty' : 'partial'
+}
+
+/** Outcome of the last fill of one company. Kept apart from completeness: an error does not empty a card. */
+export const FILL_OUTCOMES = ['filled', 'partial', 'needs_clarification', 'not_found', 'error'] as const
+export type FillOutcome = (typeof FILL_OUTCOMES)[number]
+
+/** A company the name may mean, offered when the name is ambiguous. */
+export interface CompanyCandidate {
+  name: string
+  website: string | null
+  note: string
+}
+
+export interface LastFill {
+  outcome: FillOutcome
+  at: string
+  /** Short explanation: why clarification is needed, what was not found, or the error. */
+  message: string
+  candidates: CompanyCandidate[]
+  model: string | null
+}
+
+/** Which source backs which field. `origin: "user"` = typed in by the user, no source. */
+export interface FieldSource {
+  field: SourcedField
+  urls: string[]
+  origin: 'research' | 'user'
+}
+
+/** Progress of one company in a fill run. */
+export const FILL_ITEM_STATES = ['queued', 'running', 'skipped', 'cancelled', ...FILL_OUTCOMES] as const
+export type FillItemState = (typeof FILL_ITEM_STATES)[number]
+
+export interface FillItem {
+  id: number
+  name: string
+  state: FillItemState
+  /** Fields missing before the run (empty for a skipped company). */
+  missing: BasicField[]
+  message: string | null
+}
+
+export interface FillRunState {
+  running: boolean
+  model: string | null
+  effort: string | null
+  startedAt: string | null
+  finishedAt: string | null
+  items: FillItem[]
+}
+
+/** What a run would do, without calling the model. */
+export interface FillPlan {
+  targets: { id: number; name: string; missing: BasicField[] }[]
+  /** Already have every basic field: not researched. */
+  skipped: { id: number; name: string }[]
+}
+
+/** Companies researched at the same time. */
+export const FILL_CONCURRENCY = 2
+/** Most companies in one run. */
+export const FILL_MAX_COMPANIES = 50
+/** Longest stored description. */
+export const DESCRIPTION_MAX = 600

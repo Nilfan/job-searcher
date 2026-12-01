@@ -10,6 +10,7 @@ import { randomUUID } from 'node:crypto'
 import type { Language, PromptPreview, RunSummary, RunTrigger } from '../../shared/types'
 import { classifyError } from '../codex-chat'
 import { droppedKey, type AppDb } from '../db'
+import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
 import { buildRepairPrompt, buildSearchPrompt } from './prompt'
 
@@ -71,6 +72,8 @@ export interface SearchServiceDeps {
   /** Called for every run (manual or scheduled), e.g. to notify all windows. */
   onStarted?: (runId: number, trigger: RunTrigger) => void
   onFinished?: (run: RunSummary) => void
+  /** One ChatGPT request at a time across the app. */
+  gate?: AiGate
 }
 
 /** One search at a time: prompt from the database → Codex → validation (+1 repair) → company rules → SQLite. */
@@ -156,7 +159,8 @@ export class SearchService {
   async run(onProgress: ProgressFn, trigger: RunTrigger = 'manual', previewId?: string): Promise<RunSummary> {
     const { db, adapter } = this.deps
     if (this.controller) throw appError('searchBusy')
-    // Claim the "running" slot synchronously, before any await, so a concurrent start sees it.
+    // Claim the "running" slot and the app-wide ChatGPT gate synchronously, before any await.
+    const release = this.deps.gate?.claim('search', trigger === 'schedule' ? 'schedule' : 'manual') ?? (() => {})
     const controller = new AbortController()
     this.controller = controller
     let prompt: string
@@ -165,6 +169,7 @@ export class SearchService {
       prompt = previewId ? this.takePreview(previewId) : this.buildPrompt()
     } catch (e) {
       this.controller = null
+      release()
       throw e
     }
 
@@ -257,6 +262,7 @@ export class SearchService {
     } finally {
       clearTimeout(timer)
       this.controller = null
+      release()
     }
     const summary = db.getRun(runId)!
     this.deps.onFinished?.(summary)

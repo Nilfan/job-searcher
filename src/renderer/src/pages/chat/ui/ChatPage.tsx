@@ -5,6 +5,7 @@ import { useSession } from '@/entities/session'
 import { useAppEvent } from '@/shared/api'
 import { translateError, useI18n, type MessageKey, type Translate } from '@/shared/i18n'
 import { applyEvent, type Message } from '../model/messages'
+import { useAiBusy } from '@/entities/ai-activity'
 
 const HINTS: Partial<Record<ChatErrorKind, MessageKey>> = {
   not_logged_in: 'chat.hint.not_logged_in',
@@ -51,9 +52,11 @@ export function ChatPage() {
     bottom.current?.scrollIntoView({ behavior: 'smooth' })
   }, [messages])
 
+  const ai = useAiBusy('chat')
+
   async function send() {
     const text = input.trim()
-    if (!text || busy || !signedIn) return
+    if (!text || busy || !signedIn || ai.blocked) return
     setInput('')
     setBusy(true)
     setMessages((m) => [...m, { role: 'user', text }, { role: 'assistant', parts: [] }])
@@ -86,7 +89,7 @@ export function ChatPage() {
       </div>
       <div className="messages">
         {messages.length === 0 && (
-          <p className="empty">{signedIn ? t('chat.emptySignedIn') : t('chat.emptySignedOut')}</p>
+          <p className="empty-state">{signedIn ? t('chat.emptySignedIn') : t('chat.emptySignedOut')}</p>
         )}
         {messages.map((m, i) => {
           if (m.role === 'user')
@@ -145,7 +148,7 @@ export function ChatPage() {
         {busy ? (
           <button onClick={() => void window.api.chat.abort()}>{t('chat.stop')}</button>
         ) : (
-          <button onClick={() => void send()} disabled={!signedIn || !input.trim()}>
+          <button onClick={() => void send()} disabled={!signedIn || !input.trim() || ai.blocked} title={ai.reason}>
             {t('chat.send')}
           </button>
         )}

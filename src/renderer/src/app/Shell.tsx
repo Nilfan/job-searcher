@@ -57,10 +57,10 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         <div hidden={section !== 'search'}>
           <SearchPage />
         </div>
-        <div hidden={section !== 'jobs'}>
+        <div hidden={section !== 'jobs'} className="fill">
           <JobsPage />
         </div>
-        <div hidden={section !== 'companies'}>
+        <div hidden={section !== 'companies'} className="fill">
           <CompaniesPage />
         </div>
         <div hidden={section !== 'preferences'}>
@@ -80,7 +80,7 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
       </main>
 
-      <RunningBadge onOpen={() => setSection('search')} />
+      <RunningBadge onOpen={setSection} />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onLanguage={props.onLanguage} />
     </div>
   )

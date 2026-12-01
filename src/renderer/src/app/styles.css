@@ -101,6 +101,19 @@ button.big {
   padding: 10px 22px;
   font-size: 15px;
 }
+button.danger {
+  background: var(--bad);
+  color: white;
+  border-color: var(--bad);
+}
+button.danger-outline {
+  color: var(--bad);
+  border-color: var(--bad);
+  background: none;
+}
+dialog.confirm-dialog {
+  max-width: 480px;
+}
 button.link {
   border: none;
   padding: 0;
@@ -459,7 +472,8 @@ textarea {
   flex: 1;
   resize: none;
 }
-.empty {
+/* Empty-state message (e.g. the chat before the first message). Named apart from the "empty" state of the stars. */
+.empty-state {
   opacity: 0.6;
   text-align: center;
   margin-top: 40px;
@@ -1239,6 +1253,34 @@ button.icon.small {
 .preference-card .build-preferences {
   margin: 8px 0 12px;
 }
+.profile-info {
+  position: relative;
+  display: inline-flex;
+}
+.profile-info-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 10;
+  min-width: 240px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 4px 14px #0004;
+  white-space: nowrap;
+}
+.blocked-hint {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin: 0;
+}
+.blocked-hint .alert-icon {
+  flex: none;
+  margin-top: 2px;
+}
 .insights {
   list-style: none;
   padding: 0;
@@ -1259,6 +1301,91 @@ button.icon.small {
 }
 .profile-view h4 {
   margin: 0 0 4px;
+}
+.preference-cards {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 8px;
+}
+.preference-item {
+  border: 1px solid var(--line);
+  border-left-width: 4px;
+  border-radius: 6px;
+  padding: 8px 10px;
+}
+.preference-item.more {
+  border-left-color: var(--ok, #2e7d32);
+}
+.preference-item.less {
+  border-left-color: var(--warn, #b26a00);
+}
+.preference-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.preference-item > details {
+  flex: 1;
+  min-width: 0;
+}
+.preference-toggle {
+  flex: none;
+  margin-top: 4px;
+}
+/* Switched off by the user: still readable on hover or when opened, but visibly out of use. */
+.preference-item.off > details {
+  opacity: 0.45;
+  filter: blur(0.6px) grayscale(0.6);
+  transition:
+    opacity 0.15s,
+    filter 0.15s;
+}
+.preference-item.off > details:hover,
+.preference-item.off > details[open],
+.preference-item.off > details:focus-within {
+  opacity: 0.75;
+  filter: none;
+}
+.preference-item summary {
+  cursor: pointer;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.preference-item summary .badge {
+  margin-left: 0;
+}
+.preference-item summary {
+  list-style: none;
+}
+.preference-item summary::-webkit-details-marker {
+  display: none;
+}
+/* Collapse indicator on the right: points down when closed, up when open. */
+.preference-chevron {
+  margin-left: auto;
+  display: inline-flex;
+  opacity: 0.7;
+  transition: transform 0.15s;
+}
+.preference-item details[open] .preference-chevron {
+  transform: rotate(180deg);
+}
+.preference-item summary:hover .preference-chevron {
+  opacity: 1;
+}
+.preference-details {
+  margin-top: 6px;
+}
+.preference-details p {
+  margin: 4px 0;
+}
+.preference-sources {
+  margin: 2px 0 6px;
+  padding-left: 18px;
 }
 
 /* inline status selects */
@@ -1306,4 +1433,370 @@ button.icon.small {
 }
 .jobs-table input[type='date'] {
   width: 132px;
+}
+
+/* companies: selection and basic information (Stage 3.6) */
+.check-col {
+  width: 28px;
+  text-align: center;
+}
+.selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+.badge.completeness.empty {
+  opacity: 0.7;
+}
+.badge.completeness.partial {
+  color: var(--warn);
+}
+.badge.completeness.basic {
+  color: var(--ok);
+}
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+.fill-list {
+  margin: 4px 0 8px;
+  padding-left: 18px;
+}
+.fill-list li {
+  margin: 2px 0;
+}
+.fill-progress {
+  position: relative;
+  margin: 8px 0 12px;
+}
+/* Close button in the top-right corner of a card; the title row keeps clear of it. */
+.card-close {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  border-radius: 6px;
+}
+.fill-progress .toolbar {
+  padding-right: 32px;
+  align-items: center;
+}
+/* Stops a running operation: a real button, kept to the right of the title row. */
+.stop-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  padding: 4px 12px;
+}
+.stop-button:hover {
+  background: color-mix(in srgb, var(--bad) 12%, transparent);
+}
+.fill-progress .toolbar {
+  margin-bottom: 4px;
+}
+dialog.fill-dialog {
+  max-width: 600px;
+  max-height: 85vh;
+  overflow: auto;
+}
+dialog.fill-dialog h4 {
+  margin: 10px 0 2px;
+}
+.fill-model {
+  margin: 10px 0;
+}
+.basic-info-form {
+  display: grid;
+  gap: 6px;
+  margin-top: 8px;
+}
+.basic-info-form label {
+  display: grid;
+  gap: 2px;
+}
+.source-link {
+  margin-left: 4px;
+  text-decoration: none;
+}
+
+/* companies: add form on the left, group actions on the right */
+.companies-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px 24px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.companies-head .add-company {
+  margin-bottom: 0;
+  flex: 1 1 320px;
+}
+.companies-head .selection-actions {
+  margin-left: auto;
+  /* Level with the input and button of the form, below its label. */
+  align-self: flex-start;
+  padding-top: 20px;
+}
+
+/* placeholder card while no company is chosen */
+.company-card.skeleton {
+  border-style: dashed;
+}
+.company-card.skeleton section,
+.company-card.skeleton .skeleton-title {
+  opacity: 0.55;
+}
+.skeleton-hint {
+  margin: 0 0 16px;
+  font-weight: 600;
+}
+.skeleton-title {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  margin: 8px 0 0;
+}
+.skeleton-title .skeleton-bar:first-child {
+  height: 18px;
+}
+.skeleton-bar {
+  display: inline-block;
+  height: 11px;
+  max-width: 100%;
+  border-radius: 6px;
+  background: var(--line);
+  vertical-align: middle;
+}
+.skeleton-row {
+  margin: 6px 0;
+}
+.skeleton-fact {
+  display: contents;
+}
+
+/* list pages (Companies, Found jobs): fill the window; the list scrolls on its own */
+.section.list-page {
+  height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-bottom: 12px;
+}
+.list-page > * {
+  flex: none;
+}
+.list-page > .list-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.list-scroll {
+  overscroll-behavior: contain;
+}
+.list-scroll thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* Opaque even though header text is faded: the faded look comes from the text colour, not opacity. */
+  opacity: 1;
+  color: color-mix(in srgb, CanvasText 70%, transparent);
+  background: Canvas;
+  box-shadow: inset 0 -1px 0 var(--line);
+}
+.companies-page > .companies-layout {
+  flex: 1 1 auto;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+}
+.companies-page .table-scroll,
+.companies-page .company-detail {
+  min-height: 0;
+  height: 100%;
+}
+/* The list's scrollbars are always visible (.list-scroll); the card scrolls only when it is long. */
+.companies-page .company-detail {
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.companies-page .fill-progress {
+  max-height: 28vh;
+  overflow: auto;
+}
+.list-sentinel td {
+  text-align: center;
+  padding: 10px;
+}
+
+/* companies table: equal rows, contents centred vertically; a click on the row opens the company */
+.companies-table tbody tr.row td {
+  height: 56px;
+  padding-top: 4px;
+  padding-bottom: 4px;
+  vertical-align: middle;
+}
+.companies-table tbody tr.row {
+  cursor: pointer;
+}
+.companies-table tbody tr.row:not(.selected):hover td {
+  background: var(--soft);
+}
+.companies-table tbody tr.row .stars-wrap,
+.companies-table tbody tr.row select,
+.companies-table tbody tr.row input {
+  cursor: default;
+}
+/* Long names take two lines at most; the full name is in the tooltip. */
+.companies-table .company-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  text-align: left;
+}
+
+/* page title with the description behind an info icon */
+.page-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 0 0 12px;
+}
+.page-title h2 {
+  margin: 0;
+}
+.info-tip {
+  position: relative;
+  display: inline-flex;
+}
+.info-tip-text {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 20;
+  width: max-content;
+  max-width: min(440px, 70vw);
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 4px 14px #0004;
+  font-size: 13px;
+  font-weight: normal;
+  line-height: 1.4;
+  visibility: hidden;
+  opacity: 0;
+  transition:
+    opacity 0.12s,
+    visibility 0.12s;
+}
+.info-tip:hover .info-tip-text,
+.info-tip:focus-within .info-tip-text {
+  visibility: visible;
+  opacity: 1;
+  transition-delay: 0.15s;
+}
+
+/* list scroll areas: scrollbars always visible, with room between them and the rows.
+   Each bar is 16px: a 6px transparent strip next to the list, then the 10px visible track. */
+.list-scroll {
+  overflow: scroll;
+  padding: 0;
+}
+.list-scroll::-webkit-scrollbar {
+  width: 16px;
+  height: 16px;
+}
+.list-scroll::-webkit-scrollbar-track,
+.list-scroll::-webkit-scrollbar-thumb {
+  background-clip: padding-box;
+  border: 0 solid transparent;
+  border-radius: 8px;
+}
+.list-scroll::-webkit-scrollbar-track:vertical,
+.list-scroll::-webkit-scrollbar-thumb:vertical {
+  border-left-width: 6px;
+}
+.list-scroll::-webkit-scrollbar-track:horizontal,
+.list-scroll::-webkit-scrollbar-thumb:horizontal {
+  border-top-width: 6px;
+}
+.list-scroll::-webkit-scrollbar-track {
+  background-color: var(--soft);
+}
+.list-scroll::-webkit-scrollbar-thumb {
+  background-color: color-mix(in srgb, CanvasText 35%, transparent);
+}
+.list-scroll::-webkit-scrollbar-thumb:hover {
+  background-color: color-mix(in srgb, CanvasText 55%, transparent);
+}
+.list-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* found jobs: chevron that opens the details row; the stack is shown inside it */
+.jobs-table .toggle-col {
+  width: 40px;
+  text-align: center;
+  /* Level with the job title and the status select, like the other cells of the row. */
+  vertical-align: top;
+  padding-top: 6px;
+}
+.details-toggle {
+  border-radius: 6px;
+}
+.details-toggle svg {
+  transition: transform 0.15s;
+}
+.details-toggle.open svg {
+  transform: rotate(180deg);
+}
+.job-stack {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+/* In the details row the stack has the full width (the old narrow stack column limited it to 260px). */
+.jobs-table .job-stack .chips {
+  flex: 1;
+  min-width: 0;
+  max-width: none;
+}
+
+/* found jobs: the whole row opens and closes the details */
+.jobs-table tbody tr.row.toggles {
+  cursor: pointer;
+}
+.jobs-table tbody tr.row.toggles:hover td {
+  background: var(--soft);
+}
+.jobs-table tbody tr.row.toggles :is(input, select, textarea, .stars-wrap) {
+  cursor: auto;
+}
+
+/* found jobs: verifying a job added by hand */
+.verify-job {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: 6px;
+  vertical-align: middle;
+}
+button.small-button {
+  padding: 3px 10px;
+  font-size: 12px;
+}
+.verify-job .stop-button {
+  margin-left: 0;
+  padding: 3px 10px;
+  font-size: 12px;
 }

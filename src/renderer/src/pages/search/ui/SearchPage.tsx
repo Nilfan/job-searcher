@@ -9,6 +9,7 @@ import { useAppInfo } from '@/shared/config'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 import { JobsTable } from '@/widgets/jobs-table'
+import { PageTitle } from '@/shared/ui'
 
 /** The run's jobs with their current status and dates; `change` (new / seen) stays as the run recorded it. */
 function withCurrentState(run: RunSummary, jobs: JobRow[]): RunSummary {
@@ -36,8 +37,7 @@ export function SearchPage() {
 
   return (
     <div className="section wide">
-      <h2>{t('search.title')}</h2>
-      <p className="muted">{t('search.intro')}</p>
+      <PageTitle title={t('search.title')} info={t('search.intro')} infoLabel={t('page.about')} />
 
       <div className="toolbar">
         <StartSearchButton canSearch={canSearch} onResult={setError} />

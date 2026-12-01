@@ -23,3 +23,43 @@ export function ChevronDownIcon() {
     </svg>
   )
 }
+
+/** Warning triangle in the current text colour; decorative (the text next to it says what is wrong). */
+export function AlertIcon() {
+  return (
+    <svg className="alert-icon" viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 1.5 15 14H1L8 1.5Z" fill="currentColor" />
+      <path d="M8 6v4" stroke="Canvas" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="12" r="0.9" fill="Canvas" />
+    </svg>
+  )
+}
+
+/** "i" in a circle, in the current text colour. */
+export function InfoIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true">
+      <circle cx="8" cy="8" r="6.75" fill="none" stroke="currentColor" strokeWidth="1.5" />
+      <path d="M8 7.2v4" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" />
+      <circle cx="8" cy="4.9" r="0.95" fill="currentColor" />
+    </svg>
+  )
+}
+
+/** "×" for closing a panel, in the current text colour. */
+export function CloseIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+    </svg>
+  )
+}
+
+/** Filled square: "stop" for a running operation, in the current text colour. */
+export function StopIcon() {
+  return (
+    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true">
+      <rect x="3" y="3" width="10" height="10" rx="1.5" fill="currentColor" />
+    </svg>
+  )
+}

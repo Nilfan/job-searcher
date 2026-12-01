@@ -4,8 +4,13 @@ import { DEAD_VALIDITY } from '@contract/search/feedback'
 import { useJobs } from '@/entities/job'
 import { translateError, useI18n } from '@/shared/i18n'
 import { JobsTable } from '@/widgets/jobs-table'
+import { PageTitle } from '@/shared/ui'
+import { useIncrementalList } from '@/shared/lib'
 
 type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
+
+/** Rows added to the list per batch while scrolling. */
+const PAGE = 50
 
 export function JobsPage() {
   const { t } = useI18n()
@@ -25,6 +30,7 @@ export function JobsPage() {
   const pool = jobs.filter((j) => (showUnsuitable || j.status !== 'not_suitable') && (showDead || !isDead(j)))
   const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
   const visible = pool.filter((j) => matches(j, filter))
+  const list = useIncrementalList(visible, PAGE, `${filter}|${showUnsuitable}|${showDead}`)
   const label = (f: Filter) => {
     const n = pool.filter((j) => matches(j, f)).length
     if (f === 'all') return t('jobs.filterAll', { n })
@@ -33,9 +39,8 @@ export function JobsPage() {
   }
 
   return (
-    <div className="section wide">
-      <h2>{t('jobs.title')}</h2>
-      <p className="muted">{t('jobs.intro')}</p>
+    <div className="section wide list-page">
+      <PageTitle title={t('jobs.title')} info={t('jobs.intro')} infoLabel={t('page.about')} />
 
       <div className="toolbar">
         <div className="tabs">
@@ -59,7 +64,24 @@ export function JobsPage() {
       {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
       {jobs.length > 0 && pool.length === 0 && <p className="muted">{t('jobs.allHidden')}</p>}
 
-      {visible.length > 0 && <JobsTable jobs={visible} showDates onResult={setActionError} />}
+      {visible.length > 0 && (
+        <div className="list-scroll" ref={list.rootRef}>
+          <JobsTable
+            jobs={list.shown}
+            showDates
+            onResult={setActionError}
+            footer={
+              list.hasMore && (
+                <tr ref={list.sentinelRef} className="list-sentinel">
+                  <td colSpan={5} className="muted small">
+                    {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
+                  </td>
+                </tr>
+              )
+            }
+          />
+        </div>
+      )}
     </div>
   )
 }

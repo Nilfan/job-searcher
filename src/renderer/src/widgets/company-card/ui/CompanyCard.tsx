@@ -1,9 +1,11 @@
 import type { CompanyRecord } from '@contract/types'
+import { CompletenessBadge } from '@/entities/company'
 import { useJobs } from '@/entities/job'
+import { EditBasicInfo } from '@/features/edit-company-info'
 import { CompanyNoteEditor, CompanyRatingScale, CompanyRatingStars } from '@/features/rate-company'
 import { JobRatingStars } from '@/features/rate-job'
 import { CompanyListStatusEditor } from '@/features/set-company-list-status'
-import { useI18n } from '@/shared/i18n'
+import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 
 /**
@@ -18,11 +20,19 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
   const known = (value: string | null) => value ?? <span className="unknown">{t('companies.unknown')}</span>
   const f = c.facts
   const nothingKnown =
-    !c.website &&
-    !c.product &&
-    !c.industry &&
-    !c.productType &&
-    f.tasks.length + f.stack.length + f.hiringGeography.length + f.sources.length === 0
+    !c.website && !c.product && !c.industry && !c.productType && !c.description && f.stack.length === 0
+  /** Which sources back a field, or "entered by you". */
+  const sourceOf = (field: string) => {
+    const fs = f.fieldSources.find((x) => x.field === field)
+    if (!fs) return null
+    if (fs.origin === 'user') return <span className="muted small"> · {t('companies.byUser')}</span>
+    return fs.urls.map((u, n) => (
+      <a key={u} className="small source-link" href={u} target="_blank" rel="noreferrer" title={u}>
+        [{n + 1}]
+      </a>
+    ))
+  }
+  const last = c.lastFill
 
   return (
     <div className="card company-card">
@@ -46,10 +56,43 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
       </section>
 
       <section>
-        <h4>{t('companies.facts')}</h4>
+        <h4>
+          {t('companies.facts')} <CompletenessBadge company={c} />
+        </h4>
         {nothingKnown && <p className="muted">{t('companies.nothingKnown')}</p>}
+        {last && last.outcome !== 'filled' && (
+          <div className={last.outcome === 'error' ? 'error-box' : 'warn-box'}>
+            <div>
+              {t(`fill.state.${last.outcome}` as MessageKey)} · {formatDateTime(last.at, locale)}
+            </div>
+            {last.outcome === 'error' ? (
+              <div className="small">{translateError(t, last.message)}</div>
+            ) : (
+              last.outcome !== 'partial' && last.message && <div className="small">{last.message}</div>
+            )}
+            {last.candidates.length > 0 && (
+              <ul className="small">
+                {last.candidates.map((x) => (
+                  <li key={x.name}>
+                    {x.name}
+                    {x.website && (
+                      <>
+                        {' — '}
+                        <a href={x.website} target="_blank" rel="noreferrer">
+                          {x.website}
+                        </a>
+                      </>
+                    )}
+                    {x.note && <span className="muted"> — {x.note}</span>}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {last.outcome === 'needs_clarification' && <div className="small">{t('fill.clarifyHint')}</div>}
+          </div>
+        )}
         <dl className="facts">
-          <dt>{t('companies.website')}</dt>
+          <dt>{t('companies.field.website')}</dt>
           <dd>
             {c.website ? (
               <a href={c.website} target="_blank" rel="noreferrer">
@@ -58,39 +101,71 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
             ) : (
               known(null)
             )}
+            {c.website && sourceOf('website')}
           </dd>
-          <dt>{t('companies.product')}</dt>
-          <dd>{known(c.product)}</dd>
-          <dt>{t('companies.industry')}</dt>
-          <dd>{known(c.industry)}</dd>
-          <dt>{t('companies.productType')}</dt>
-          <dd>{known(c.productType)}</dd>
-          <dt>{t('companies.tasks')}</dt>
-          <dd>{f.tasks.length ? f.tasks.join('; ') : known(null)}</dd>
+          <dt>{t('companies.field.product')}</dt>
+          <dd>
+            {known(c.product)}
+            {c.product && sourceOf('product')}
+          </dd>
+          <dt>{t('companies.field.industry')}</dt>
+          <dd>
+            {known(c.industry)}
+            {c.industry && sourceOf('industry')}
+          </dd>
+          <dt>{t('companies.field.productType')}</dt>
+          <dd>
+            {known(c.productType)}
+            {c.productType && sourceOf('productType')}
+          </dd>
+          <dt>{t('companies.field.description')}</dt>
+          <dd>
+            {known(c.description)}
+            {c.description && sourceOf('description')}
+          </dd>
           <dt>{t('companies.stack')}</dt>
           <dd>
-            {f.stack.length
-              ? f.stack.map((s) => `${s.name}${s.confirmed ? ' ✓' : ` (${t('companies.unconfirmed')})`}`).join(', ')
-              : known(null)}
+            {f.stack.length ? (
+              f.stack.map((x, n) => (
+                <span key={x.name}>
+                  {n > 0 && ', '}
+                  {x.name}
+                  {x.confirmed ? ' ✓' : ` (${t('companies.unconfirmed')})`}
+                  {x.evidence.map((e, k) => (
+                    <a
+                      key={k}
+                      className="small source-link"
+                      href={e.url}
+                      target="_blank"
+                      rel="noreferrer"
+                      title={`“${e.quote}”`}
+                    >
+                      [{k + 1}]
+                    </a>
+                  ))}
+                </span>
+              ))
+            ) : (
+              <span className="unknown">{t('companies.stackUnknown')}</span>
+            )}
           </dd>
-          <dt>{t('companies.hiring')}</dt>
-          <dd>{f.hiringGeography.length ? f.hiringGeography.map((g) => g.country).join(', ') : known(null)}</dd>
         </dl>
         {f.unknowns.length > 0 && (
           <p className="muted small">{t('companies.notFound', { fields: f.unknowns.join(', ') })}</p>
         )}
         {f.sources.length > 0 && (
           <ul className="sources small">
-            {f.sources.map((s) => (
-              <li key={s.url}>
-                <a href={s.url} target="_blank" rel="noreferrer">
-                  {s.url}
+            {f.sources.map((src) => (
+              <li key={src.url}>
+                <a href={src.url} target="_blank" rel="noreferrer">
+                  {src.url}
                 </a>{' '}
-                — {formatDateTime(s.checkedAt, locale)}
+                — {formatDateTime(src.checkedAt, locale)}
               </li>
             ))}
           </ul>
         )}
+        <EditBasicInfo key={c.id} company={c} />
       </section>
 
       <section>
