@@ -1,10 +1,11 @@
 import type { Language } from '@contract/types'
 import { LanguageSelect } from '@/features/change-language'
 import { ThemeSwitch } from '@/features/change-theme'
+import { DataSection } from '@/features/clear-data'
 import { useI18n } from '@/shared/i18n'
 import { useModalDialog } from '@/shared/ui'
 
-/** App options: interface language and theme. */
+/** App options: interface language, theme, and clearing data (Stage 3.9). */
 export function SettingsDialog(props: { open: boolean; onClose(): void; onLanguage(language: Language): void }) {
   const { t } = useI18n()
   const ref = useModalDialog(props.open)
@@ -14,6 +15,7 @@ export function SettingsDialog(props: { open: boolean; onClose(): void; onLangua
       <h3>{t('settings.title')}</h3>
       <LanguageSelect onLanguage={props.onLanguage} />
       <ThemeSwitch />
+      <DataSection />
       <div className="toolbar end">
         <button onClick={props.onClose}>{t('settings.close')}</button>
       </div>

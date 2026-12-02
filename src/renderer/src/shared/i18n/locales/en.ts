@@ -153,6 +153,20 @@ export const en = {
   'job.clearDate': 'Clear date',
   'job.addedManually': 'added manually, not verified',
 
+  'dropped.lift': 'Lift exclusion…',
+  'dropped.liftTitle': 'Lift your exclusion of {company}?',
+  'dropped.liftWhat':
+    'Removes the list status “{status}” you set for this company, so later searches stop skipping it. Ratings and notes stay.',
+  'dropped.liftPick': 'Return these dropped jobs of the company to “Found jobs”:',
+  'dropped.liftNoJobs': 'No dropped job of this company can be returned (no link, or already returned).',
+  'dropped.liftKeeps':
+    'Other rules (countries, seniority, role type, …) still apply to later searches. Returned jobs are not marked as verified.',
+  'dropped.liftConfirm': 'Lift and return {n}',
+  'dropped.listStill': 'The company is still on your list ({status}): later searches drop its jobs again.',
+  'dropped.listFromJobs':
+    'The company is “{status}” because of your application statuses; change them in “Found jobs” to lift it.',
+  'dropped.listLifted': 'The company is no longer on your list.',
+  'errors.notManualExclusion': 'This company status was not set by hand, so it cannot be lifted here.',
   'dropped.title': 'Dropped jobs',
   'dropped.intro':
     'Jobs that searches found but dropped, with the reason. If one actually suits you, add it to Found jobs. The same job dropped again is updated, not duplicated.',
@@ -164,7 +178,7 @@ export const en = {
   'dropped.added': 'Added {date}',
   'dropped.noUrl': 'No link',
   'dropped.allReasons': 'All reasons ({n})',
-  'dropped.hideAdded': 'Hide added',
+  'dropped.hideAdded': 'Hide returned',
 
   'fit.eligible': 'fits',
   'fit.not_eligible': 'does not fit',
@@ -496,6 +510,11 @@ export const en = {
   'errors.companyExists': 'This company is already in the list',
 
   'page.about': 'About this page',
+  'nav.jobsEmpty': 'No found jobs yet. Run a search, or add a job from “Dropped jobs”.',
+  'nav.droppedEmpty': 'No dropped jobs yet. Searches list here the jobs they reject, with the reason.',
+  'nav.jobsEmptyMoved': '“Found jobs” is empty now, so you are back on Search. Run a search to find jobs.',
+  'nav.droppedEmptyMoved': '“Dropped jobs” is empty now, so you are back on Search.',
+  'nav.noticeClose': 'Close',
   'nav.preferences': 'My preferences',
   'prefs.title': 'My preferences',
   'prefs.intro':
@@ -623,6 +642,65 @@ export const en = {
   'errors.preferenceTooLong': 'The preference is too long. Keep it under 500 characters.',
   'errors.preferencesFull':
     'The profile already has 10 preferences. Delete one to add another: switching off does not free a place.',
+  'data.title': 'Data',
+  'data.intro':
+    'Clear parts of what the app stores. Each step asks for confirmation and cannot be undone. Searches, new research series and updates never delete anything on their own.',
+  'data.clear.companies': 'Clear companies',
+  'data.clear.jobs': 'Clear found jobs',
+  'data.clear.dropped': 'Clear dropped jobs',
+  'data.clear.history': 'Clear search history',
+  'data.clear.preferences': 'Clear preferences and industries',
+  'data.clear.schedules': 'Clear schedules',
+  'data.clear.resume': 'Clear resume',
+  'data.clear.wishes': 'Clear wishes',
+  'data.clear.rules': 'Clear search rules',
+  'data.clear.all': 'Erase all data',
+  'data.allHint': 'Everything above, plus resume, wishes, search rules and schedules.',
+  'data.profileTitle': 'Clear',
+  'data.profileHint': 'Each part is cleared on its own, after a confirmation.',
+  'data.deletes.companies': '{n} company card(s) with ratings, notes, basic information, sources and list statuses',
+  'data.deletes.jobs':
+    '{n} found job(s) with ratings, notes, application statuses and dates, briefs, {salary} salary fact(s) and {assessments} model assessment(s)',
+  'data.deletes.dropped': '{n} dropped job(s)',
+  'data.deletes.history': '{runs} search run(s), {directions} search direction(s) and {steps} research step(s)',
+  'data.deletes.preferences':
+    '{versions} built profile version(s), {custom} own preference(s), {dismissed} deleted suggestion(s) and {industries} industr(y/ies)',
+  'data.deletes.schedules': '{n} schedule(s)',
+  'data.deletes.resume': 'Resume text and the stored copy of the file ({file})',
+  'data.deletes.wishes': 'Countries, minimum salary and free-text wishes',
+  'data.deletes.rules': 'Every hard rule and soft preference of the search, exclusion countries included',
+  'data.deletes.profile': 'Resume (text and file copy), wishes and search rules',
+  'data.deletes.company': 'The card with its rating, note, basic information, sources and list status',
+  'data.deletes.job':
+    'The job with its rating, note, application status and dates, brief, salary facts and model assessments',
+  'data.keeps.companies':
+    'Found jobs stay and keep the company name; a search links them to a new card again. The company preferences become outdated if rated companies are deleted.',
+  'data.keeps.jobs':
+    'Companies, dropped jobs and search history stay. Dropped jobs that were added can be added again. A company status set from job statuses is lifted; one set by you stays.',
+  'data.keeps.dropped': 'Found jobs stay, also the ones added from “Dropped jobs”.',
+  'data.keeps.history': 'Found jobs, dropped jobs and schedules stay.',
+  'data.keeps.preferences': 'Ratings and notes stay: the profiles can be built again.',
+  'data.keeps.resume': 'Wishes and search rules stay.',
+  'data.keeps.wishes': 'The currency, resume and search rules stay.',
+  'data.keeps.rules': 'Resume and wishes stay. With no rules, nothing is excluded by them.',
+  'data.keeps.all': 'Stays: ChatGPT sign-in, interface language, theme and model choice.',
+  'data.keeps.company': 'Its {n} found job(s) stay and keep the company name.',
+  'data.keeps.job': 'The company stays. If the job came from “Dropped jobs”, it can be added again.',
+  'data.warn.blacklist':
+    '{n} compan(y/ies) on the blacklist (rejected or excluded) will be deleted too: searches will no longer skip them.',
+  'data.warn.companyBlacklist': 'This company is on the blacklist. After deleting, searches will no longer skip it.',
+  'data.irreversible': 'This cannot be undone.',
+  'data.confirm': 'Delete',
+  'data.confirmAll': 'Erase everything',
+  'data.word': 'ERASE',
+  'data.wordPrompt': 'Type {word} to confirm',
+  'data.nothing': 'Nothing to clear.',
+  'data.busy': 'Not available now: {what} is using this data. Wait for it to finish or stop it.',
+  'data.deleteCompany': 'Delete company',
+  'data.deleteCompanyTitle': 'Delete “{name}”?',
+  'data.deleteJob': 'Delete job',
+  'data.deleteJobTitle': 'Delete “{title}” at {company}?',
+  'errors.dataBusy': 'Not available while ChatGPT is working with this data. Wait for it to finish or stop it.',
   'errors.preferencesBusy': 'A preference profile is already being built. Wait for it or cancel it.',
 
   'validity.not_found': 'does not exist',

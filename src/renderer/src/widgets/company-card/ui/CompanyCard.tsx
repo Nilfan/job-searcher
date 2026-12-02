@@ -1,6 +1,7 @@
 import type { CompanyRecord } from '@contract/types'
 import { CompletenessBadge } from '@/entities/company'
 import { useJobs } from '@/entities/job'
+import { DeleteCompanyButton } from '@/features/delete-record'
 import { EditBasicInfo } from '@/features/edit-company-info'
 import { CompanyNoteEditor, CompanyRatingScale, CompanyRatingStars } from '@/features/rate-company'
 import { JobRatingStars } from '@/features/rate-job'
@@ -188,6 +189,10 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
             </li>
           ))}
         </ul>
+      </section>
+
+      <section className="danger-zone">
+        <DeleteCompanyButton company={c} linkedJobs={linked.length} />
       </section>
     </div>
   )

@@ -20,6 +20,8 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
   // A new upload or a save from elsewhere replaces the draft.
   useEffect(() => {
     setDraft(resume?.text ?? '')
+    // Cleared (Stage 3.9): an earlier "saved" message no longer describes anything.
+    if (!resume) setMessage(null)
   }, [resume?.text])
 
   const dirty = draft !== (resume?.text ?? '')
@@ -45,11 +47,6 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
     // Uploading replaces the text, including hand edits: ask first.
     if ((resume?.editedAt || dirty) && !window.confirm(t('profile.replaceEditedConfirm'))) return
     void act(() => window.api.profile.pickResume(), t('profile.resumeLoaded'))
-  }
-
-  function remove() {
-    if (!window.confirm(t('profile.removeConfirm'))) return
-    void act(() => window.api.profile.removeResume(), t('profile.resumeRemoved'))
   }
 
   const source = resume
@@ -112,11 +109,6 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
             <button onClick={upload} disabled={busy}>
               {resume?.fileName ? t('profile.replace') : t('profile.upload')}
             </button>
-            {resume && (
-              <button onClick={remove} disabled={busy}>
-                {t('profile.remove')}
-              </button>
-            )}
           </div>
         </>
       )}

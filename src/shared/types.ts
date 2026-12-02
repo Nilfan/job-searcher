@@ -15,6 +15,7 @@ import type {
   Source
 } from './search/records'
 import type { LastFill } from './search/records'
+import type { DataPart, DataSummary } from './data'
 import type { AiActivity } from './ai-activity'
 import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
 import type {
@@ -252,6 +253,11 @@ export interface DroppedJob {
   /** Set when the user added it to the jobs list. */
   restoredJobId: number | null
   restoredAt: string | null
+  /**
+   * The company's card now (by exact normalized name), so the page can tell whether the exclusion that dropped
+   * the job still holds and who set it. Null when there is no card.
+   */
+  companyNow: { id: number; status: CompanyListStatus | null; statusSource: CompanyStatusSource | null } | null
 }
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
@@ -337,6 +343,12 @@ export type AppEvent =
   | { type: 'companies_changed' }
   /** A preference profile started or finished building, or a new version was saved. */
   | { type: 'preferences_changed' }
+  /** Dropped jobs changed outside a search (cleared, restored). */
+  | { type: 'dropped_changed' }
+  /** Search history was cleared. */
+  | { type: 'history_changed' }
+  /** Resume, wishes or search rules changed outside the profile page (cleared). */
+  | { type: 'profile_changed' }
   /** A ChatGPT request started (what it is) or the running one ended (null). One at a time. */
   | { type: 'ai_activity'; activity: AiActivity | null }
   /** A job verification started (jobId) or finished (null). */
@@ -399,7 +411,19 @@ export interface AppApi {
     isRunning(): Promise<boolean>
     lastRun(): Promise<RunSummary | null>
   }
+  /** Clearing data on the user's request (Stage 3.9). */
+  data: {
+    /** How much each part holds now. */
+    summary(): Promise<DataSummary>
+    /** Clears one part (or `all`); refused with E:dataBusy while a ChatGPT task touching it runs. */
+    clear(part: DataPart): Promise<DataSummary>
+  }
   dropped: {
+    /**
+     * Lifts the user's own exclusion of a company and returns the chosen dropped jobs of it to the jobs list.
+     * Refused (E:notManualExclusion) when the status was not set by hand.
+     */
+    liftCompanyExclusion(companyId: number, droppedIds: number[]): Promise<DroppedJob[]>
     list(): Promise<DroppedJob[]>
     /** Adds the dropped job to "Found jobs" (marked as added manually). */
     restore(id: number): Promise<DroppedJob[]>
@@ -411,6 +435,8 @@ export interface AppApi {
     remove(id: number): Promise<Schedule[]>
   }
   jobs: {
+    /** Deletes one found job with its feedback, brief and salary facts (Stage 3.9). */
+    delete(id: number): Promise<void>
     list(): Promise<JobRow[]>
     setStatus(id: number, status: JobStatus | null): Promise<JobRow[]>
     /** date = YYYY-MM-DD or null to clear. */
@@ -446,6 +472,8 @@ export interface AppApi {
   }
   companies: {
     list(): Promise<CompanyRecord[]>
+    /** Deletes one company card (Stage 3.9); its jobs stay and lose the link. */
+    delete(id: number): Promise<void>
     /** Adds a company by name only; no website needed, nothing is looked up. */
     add(name: string): Promise<CompanyRecord[]>
     /** User interest 1–4; null clears it. Never changes the list status. */

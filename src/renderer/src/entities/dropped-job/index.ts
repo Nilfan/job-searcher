@@ -1,1 +1,1 @@
-export { restoreDroppedJob, useDroppedJobs } from './model/dropped'
+export { liftCompanyExclusion, restoreDroppedJob, useDroppedJobs } from './model/dropped'

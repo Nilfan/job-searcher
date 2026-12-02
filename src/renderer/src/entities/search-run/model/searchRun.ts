@@ -27,6 +27,9 @@ const store = createStore<SearchRunState>({ running: null, progress: [], lastRun
         progress: [...cur.progress.slice(-49), { key: `progress.${e.key}` as MessageKey, detail: e.detail }]
       }))
     else if (e.type === 'search_finished') s.set((cur) => ({ ...cur, running: null, lastRun: e.run }))
+    // History or jobs cleared (Stage 3.9): the last run, or the jobs it lists, may be gone.
+    else if (e.type === 'history_changed' || e.type === 'jobs_changed')
+      void window.api.search.lastRun().then((lastRun) => s.set((cur) => ({ ...cur, lastRun, progress: [] })))
   })
 })
 

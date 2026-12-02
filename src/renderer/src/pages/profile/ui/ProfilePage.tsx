@@ -1,4 +1,5 @@
 import { useProfile } from '@/entities/profile'
+import { ClearDataButton } from '@/features/clear-data'
 import { ResumeCard } from '@/features/edit-resume'
 import { PreferencesForm } from '@/features/edit-preferences'
 import { SearchRulesForm } from '@/features/edit-search-rules'
@@ -15,8 +16,20 @@ export function ProfilePage() {
       <h2>{t('profile.title')}</h2>
 
       <ResumeCard resume={profile.resume} />
-      <PreferencesForm saved={profile.preferences} />
-      <SearchRulesForm saved={profile.criteria} />
+      {/* Keyed by the saved values: a clear (here or from another window) resets the form to them. */}
+      <PreferencesForm key={JSON.stringify(profile.preferences)} saved={profile.preferences} />
+      <SearchRulesForm key={JSON.stringify(profile.criteria)} saved={profile.criteria} />
+
+      {/* Stage 3.9: each part is cleared on its own, after a confirmation. */}
+      <div className="card">
+        <h3>{t('data.profileTitle')}</h3>
+        <p className="muted small">{t('data.profileHint')}</p>
+        <div className="toolbar">
+          <ClearDataButton part="resume" />
+          <ClearDataButton part="wishes" />
+          <ClearDataButton part="rules" />
+        </div>
+      </div>
     </div>
   )
 }

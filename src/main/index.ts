@@ -28,13 +28,15 @@ import { listModels } from './models'
 import { demoLimits, readRateLimits } from './rate-limits'
 import { readResume, RESUME_EXTENSIONS } from './resume'
 import { CodexResearchAdapter, FakeResearchAdapter } from './search/adapters'
-import { restoreDropped } from './search/dropped'
+import { liftCompanyExclusion, restoreDropped } from './search/dropped'
 import { CompanyInfoService } from './company-info/service'
 import { demoJobVerifyAnswer } from './job-verify/demo'
 import { JobVerifyService } from './job-verify/service'
 import { demoCompanyInfoAnswer } from './company-info/demo'
 import { demoPreferenceAnswer } from './preferences/demo'
 import { PreferenceService } from './preferences/service'
+import { DataService } from './data/service'
+import { DATA_PARTS, type DataPart } from '../shared/data'
 import { SearchService } from './search/service'
 import { Scheduler } from './scheduler'
 import { AppTray } from './tray'
@@ -161,6 +163,8 @@ app.whenReady().then(() => {
       if (!DEMO_MODE) void refreshLimits() // a search spends plan usage
     }
   })
+  // Clearing data on request (Stage 3.9): refused while a ChatGPT task that touches the part is running.
+  const data = new DataService({ db, gate, resumeDir, broadcast: (type) => broadcast({ type }) })
   // Preference profiles: offline sessions only (the adapter switches web, network and tools off per session).
   const preferences = new PreferenceService({
     db,
@@ -314,7 +318,8 @@ app.whenReady().then(() => {
     return db.getProfile()
   })
   ipcMain.handle('profile:removeResume', () => {
-    db.clearResume()
+    // Text and the stored copy of the file (Stage 3.9), refused while a search or a job check reads it.
+    data.clear('resume')
     return db.getProfile()
   })
   ipcMain.handle('profile:savePreferences', (_event, preferences: Preferences) => {
@@ -341,6 +346,15 @@ app.whenReady().then(() => {
     if (typeof id !== 'number') throw appError('badId')
     restoreDropped(db, id, DEMO_MODE)
     broadcast({ type: 'jobs_changed' })
+    broadcast({ type: 'dropped_changed' })
+    return db.listDropped()
+  })
+  ipcMain.handle('dropped:liftCompanyExclusion', (_event, companyId: unknown, droppedIds: unknown) => {
+    const ids = Array.isArray(droppedIds) ? droppedIds.map(id) : []
+    liftCompanyExclusion(db, id(companyId), ids, DEMO_MODE)
+    broadcast({ type: 'jobs_changed' })
+    broadcast({ type: 'companies_changed' })
+    broadcast({ type: 'dropped_changed' })
     return db.listDropped()
   })
 
@@ -418,6 +432,14 @@ app.whenReady().then(() => {
   })
 
   ipcMain.handle('ai:current', () => gate.current)
+  ipcMain.handle('data:summary', () => data.summary())
+  ipcMain.handle('data:clear', (_event, part: unknown) => {
+    if (!DATA_PARTS.includes(part as DataPart)) throw appError('badId')
+    data.clear(part as DataPart)
+    return data.summary()
+  })
+  ipcMain.handle('companies:delete', (_event, companyId: unknown) => data.deleteCompany(id(companyId)))
+  ipcMain.handle('jobs:delete', (_event, jobId: unknown) => data.deleteJob(id(jobId)))
   ipcMain.handle('preferences:state', () => preferences.state())
   ipcMain.handle('preferences:build', async (_event, kind: unknown) => {
     if (kind !== 'company' && kind !== 'job') throw appError('badId')

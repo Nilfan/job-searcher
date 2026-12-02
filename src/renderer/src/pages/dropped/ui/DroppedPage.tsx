@@ -1,6 +1,7 @@
 import { useState } from 'react'
+import type { DroppedJob } from '@contract/types'
 import { useDroppedJobs } from '@/entities/dropped-job'
-import { RestoreDroppedButton } from '@/features/restore-dropped-job'
+import { LiftCompanyExclusion, RestoreDroppedButton } from '@/features/restore-dropped-job'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 import { PageTitle } from '@/shared/ui'
@@ -10,7 +11,8 @@ export function DroppedPage() {
   const { t, locale } = useI18n()
   const items = useDroppedJobs()
   const [reason, setReason] = useState<string>('all')
-  const [hideAdded, setHideAdded] = useState(false)
+  // Returned jobs are history, not current drops: hidden unless asked for (Stage 3.9).
+  const [hideAdded, setHideAdded] = useState(true)
   const [error, setError] = useState<unknown>(null)
 
   const reasons = [...new Set(items.map((d) => d.reason))]
@@ -78,18 +80,38 @@ export function DroppedPage() {
                 <td className="reason-cell">
                   <span className="reason-tag">{t(`reason.${d.reason}`)}</span>
                   <div className="small">{d.details}</div>
+                  {d.reason === 'company_on_list' && !d.restoredJobId && <ListStatusNow job={d} />}
                 </td>
                 <td className="small nowrap">
                   {t('dropped.seenTimes', { date: formatDateTime(d.lastSeenAt, locale), n: d.timesSeen })}
                 </td>
                 <td className="nowrap">
                   <RestoreDroppedButton job={d} onResult={setError} />
+                  {d.reason === 'company_on_list' && !d.restoredJobId && <LiftCompanyExclusion job={d} all={items} />}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       )}
+    </div>
+  )
+}
+
+/**
+ * Whether the list status that dropped the job still holds, and who set it: a status set by hand can be lifted
+ * here; one that follows the application statuses changes with them; a lifted one no longer drops the company.
+ */
+function ListStatusNow({ job }: { job: DroppedJob }) {
+  const { t } = useI18n()
+  const c = job.companyNow
+  if (!c || (c.status !== 'rejected' && c.status !== 'excluded'))
+    return <div className="small muted">{t('dropped.listLifted')}</div>
+  return (
+    <div className="small warn">
+      {t(c.statusSource === 'jobs' ? 'dropped.listFromJobs' : 'dropped.listStill', {
+        status: t(`companyStatus.${c.status}`)
+      })}
     </div>
   )
 }

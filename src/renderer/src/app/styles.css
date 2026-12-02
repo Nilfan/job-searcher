@@ -1945,3 +1945,59 @@ button.small-button {
   gap: 4px 10px;
   margin-top: 4px;
 }
+
+/* Stage 3.9: clearing data, empty sections. */
+.sidebar li button.nav-off {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.nav-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  margin: 0 0 12px;
+  background: #3b82f61a;
+}
+.nav-notice button {
+  margin-left: auto;
+}
+.data-section {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.data-section h4 {
+  margin: 0 0 4px;
+}
+.data-buttons {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 8px;
+  margin: 10px 0;
+}
+.data-all {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
+}
+.confirm-list {
+  margin: 8px 0;
+  padding-left: 18px;
+}
+.danger-zone {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px dashed var(--line);
+}
+button.small-button {
+  font-size: 12px;
+  padding: 3px 10px;
+}
+/* A dialog opened from a table cell must not inherit the cell's nowrap. */
+dialog.confirm-dialog {
+  white-space: normal;
+}

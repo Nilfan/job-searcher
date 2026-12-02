@@ -5,6 +5,7 @@ import { JobNoteEditor, JobRatingStars } from '@/features/rate-job'
 import { JobDateCell, JobStatusSelect } from '@/features/set-job-status'
 import { JobValiditySelect } from '@/features/set-job-validity'
 import { VerifyJobButton } from '@/features/verify-job'
+import { DeleteJobButton } from '@/features/delete-record'
 import { useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 import { ChevronDownIcon } from '@/shared/ui'
@@ -144,6 +145,9 @@ export function JobsTable(props: {
                       <JobNoteEditor key={job.id} job={job} onResult={props.onResult} />
                     </div>
                     <JobDetails f={f} />
+                    <div className="danger-zone">
+                      <DeleteJobButton job={job} />
+                    </div>
                   </td>
                 </tr>
               )}

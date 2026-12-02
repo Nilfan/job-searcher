@@ -46,9 +46,15 @@ const api: AppApi = {
     isRunning: () => ipcRenderer.invoke('search:isRunning'),
     lastRun: () => ipcRenderer.invoke('search:lastRun')
   },
+  data: {
+    summary: () => ipcRenderer.invoke('data:summary'),
+    clear: (part) => ipcRenderer.invoke('data:clear', part)
+  },
   dropped: {
     list: () => ipcRenderer.invoke('dropped:list'),
-    restore: (id) => ipcRenderer.invoke('dropped:restore', id)
+    restore: (id) => ipcRenderer.invoke('dropped:restore', id),
+    liftCompanyExclusion: (companyId, droppedIds) =>
+      ipcRenderer.invoke('dropped:liftCompanyExclusion', companyId, droppedIds)
   },
   schedules: {
     list: () => ipcRenderer.invoke('schedules:list'),
@@ -57,6 +63,7 @@ const api: AppApi = {
     remove: (id) => ipcRenderer.invoke('schedules:remove', id)
   },
   jobs: {
+    delete: (id) => ipcRenderer.invoke('jobs:delete', id),
     list: () => ipcRenderer.invoke('jobs:list'),
     setStatus: (id, status) => ipcRenderer.invoke('jobs:setStatus', id, status),
     setDate: (id, field, date) => ipcRenderer.invoke('jobs:setDate', id, field, date),
@@ -80,6 +87,7 @@ const api: AppApi = {
     deleteCustom: (id) => ipcRenderer.invoke('preferences:deleteCustom', id)
   },
   companies: {
+    delete: (id) => ipcRenderer.invoke('companies:delete', id),
     list: () => ipcRenderer.invoke('companies:list'),
     add: (name) => ipcRenderer.invoke('companies:add', name),
     setRating: (id, rating) => ipcRenderer.invoke('companies:setRating', id, rating),

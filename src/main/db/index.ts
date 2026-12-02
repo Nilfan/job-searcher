@@ -2,6 +2,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, or, sql } from 'drizzle-orm'
 import { drizzle, type NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { appError } from '../../shared/errors'
+import type { DataSummary } from '../../shared/data'
 import {
   COMPANY_LIST_STATUSES,
   CURRENCIES,
@@ -89,6 +90,10 @@ import {
   profile,
   runJobs,
   salaryFacts,
+  industries,
+  jobAssessments,
+  researchSeries,
+  researchSteps,
   schedules,
   searchDirections,
   searchRuns
@@ -1115,12 +1120,25 @@ export class AppDb {
   }
 
   listDropped(): DroppedJob[] {
+    const cards = new Map(
+      this.orm
+        .select({
+          id: companies.id,
+          key: companies.normalizedName,
+          status: companies.status,
+          statusSource: companies.statusSource
+        })
+        .from(companies)
+        .all()
+        .map((c) => [c.key, { id: c.id, status: c.status, statusSource: c.statusSource }] as const)
+    )
     return this.orm
       .select()
       .from(droppedJobs)
       .orderBy(desc(droppedJobs.lastSeenAt), desc(droppedJobs.id))
       .all()
       .map((r) => ({
+        companyNow: cards.get(companyKey(r.company)) ?? null,
         id: r.id,
         company: r.company,
         title: r.title,
@@ -1152,6 +1170,232 @@ export class AppDb {
       .set({ restoredJobId: jobId, restoredAt: now.toISOString() })
       .where(eq(droppedJobs.id, id))
       .run()
+  }
+
+  // ---- clearing data on request (Stage 3.9) ----
+  //
+  // Each operation runs in one transaction and leaves no reference pointing nowhere. Deleting rated or noted
+  // records bumps the feedback revision of their profile (it becomes outdated). Nothing here runs on its own.
+
+  /** How much each part holds now (for the confirmation dialogs). */
+  dataSummary(): DataSummary {
+    const n = (q: { get(): { n: number } | undefined }) => q.get()?.n ?? 0
+    const o = this.orm
+    const p = this.profileRow()
+    const criteria = normalizeCriteria(p.criteria)
+    return {
+      companies: {
+        total: n(o.select({ n: count() }).from(companies)),
+        blacklisted: n(
+          o
+            .select({ n: count() })
+            .from(companies)
+            .where(inArray(companies.status, ['rejected', 'excluded']))
+        ),
+        withFeedback: n(
+          o
+            .select({ n: count() })
+            .from(companies)
+            .where(or(isNotNull(companies.rating), isNotNull(companies.note)))
+        )
+      },
+      jobs: {
+        total: n(o.select({ n: count() }).from(jobs)),
+        withFeedback: n(
+          o
+            .select({ n: count() })
+            .from(jobs)
+            .where(or(isNotNull(jobs.rating), isNotNull(jobs.note)))
+        ),
+        salaryFacts: n(o.select({ n: count() }).from(salaryFacts).where(isNotNull(salaryFacts.jobId))),
+        assessments: n(o.select({ n: count() }).from(jobAssessments))
+      },
+      dropped: { total: n(o.select({ n: count() }).from(droppedJobs)) },
+      history: {
+        runs: n(o.select({ n: count() }).from(searchRuns)),
+        directions: n(o.select({ n: count() }).from(searchDirections)),
+        steps: n(o.select({ n: count() }).from(researchSteps))
+      },
+      preferences: {
+        versions: n(o.select({ n: count() }).from(preferenceProfiles)),
+        custom: n(o.select({ n: count() }).from(customPreferences)),
+        dismissed: n(o.select({ n: count() }).from(dismissedPreferences)),
+        industries: n(o.select({ n: count() }).from(industries))
+      },
+      schedules: { total: n(o.select({ n: count() }).from(schedules)) },
+      resume: { present: Boolean(p.resumeText), fileName: p.resumeFileName },
+      wishes: {
+        set: (Array.isArray(p.countries) && p.countries.length > 0) || p.minSalary !== null || Boolean(p.wishes.trim())
+      },
+      rules: { set: JSON.stringify(criteria) !== JSON.stringify(normalizeCriteria(null)) }
+    }
+  }
+
+  /**
+   * Found jobs with everything attached: ratings, notes, application statuses and dates, briefs, salary facts,
+   * model assessments and run links. Dropped jobs that were added from "Dropped jobs" can be added again.
+   * Company list statuses that only followed these jobs' application statuses are lifted; a status set by hand
+   * stays. Companies themselves stay.
+   */
+  clearJobs(): number {
+    return this.orm.transaction((tx) => this.deleteJobs(tx, null))
+  }
+
+  /** One found job and what is attached to it (see clearJobs). */
+  deleteJob(id: number): void {
+    this.orm.transaction((tx) => {
+      if (this.deleteJobs(tx, [id]) === 0) throw appError('notFound')
+    })
+  }
+
+  private deleteJobs(tx: Executor, ids: number[] | null): number {
+    const where = ids ? inArray(jobs.id, ids) : undefined
+    const rows = tx
+      .select({ id: jobs.id, companyId: jobs.companyId, rating: jobs.rating, note: jobs.note })
+      .from(jobs)
+      .where(where)
+      .all()
+    if (rows.length === 0) return 0
+    const jobIds = rows.map((r) => r.id)
+    tx.delete(runJobs).where(inArray(runJobs.jobId, jobIds)).run()
+    tx.delete(salaryFacts).where(inArray(salaryFacts.jobId, jobIds)).run()
+    tx.delete(jobAssessments).where(inArray(jobAssessments.jobId, jobIds)).run()
+    tx.update(droppedJobs)
+      .set({ restoredJobId: null, restoredAt: null })
+      .where(inArray(droppedJobs.restoredJobId, jobIds))
+      .run()
+    tx.delete(jobs).where(inArray(jobs.id, jobIds)).run()
+    for (const companyId of new Set(rows.flatMap((r) => (r.companyId === null ? [] : [r.companyId]))))
+      this.deriveCompanyStatus(tx, companyId)
+    if (rows.some((r) => r.rating !== null || r.note !== null)) this.bumpRevision(tx, 'job')
+    return rows.length
+  }
+
+  /**
+   * Company cards with their ratings, notes, facts and list statuses (the blacklist too). Found jobs stay and keep
+   * the company name; their link to the card is removed and is made again when a search finds them. Salary facts
+   * of a job stay with the job; company-only salary facts go.
+   */
+  clearCompanies(): number {
+    return this.orm.transaction((tx) => this.deleteCompanies(tx, null))
+  }
+
+  /** One company card (see clearCompanies). */
+  deleteCompany(id: number): void {
+    this.orm.transaction((tx) => {
+      if (this.deleteCompanies(tx, [id]) === 0) throw appError('notFound')
+    })
+  }
+
+  private deleteCompanies(tx: Executor, ids: number[] | null): number {
+    const rows = tx
+      .select({ id: companies.id, rating: companies.rating, note: companies.note })
+      .from(companies)
+      .where(ids ? inArray(companies.id, ids) : undefined)
+      .all()
+    if (rows.length === 0) return 0
+    const companyIds = rows.map((r) => r.id)
+    tx.update(jobs).set({ companyId: null }).where(inArray(jobs.companyId, companyIds)).run()
+    tx.update(salaryFacts)
+      .set({ companyId: null })
+      .where(and(inArray(salaryFacts.companyId, companyIds), isNotNull(salaryFacts.jobId)))
+      .run()
+    tx.delete(salaryFacts).where(inArray(salaryFacts.companyId, companyIds)).run()
+    tx.delete(companies).where(inArray(companies.id, companyIds)).run()
+    if (rows.some((r) => r.rating !== null || r.note !== null)) this.bumpRevision(tx, 'company')
+    return rows.length
+  }
+
+  /** Every dropped job. Found jobs (also the ones added from here) stay. */
+  clearDropped(): number {
+    return Number(this.orm.delete(droppedJobs).run().changes)
+  }
+
+  /**
+   * Search history: runs, research series, directions and research steps. Jobs, dropped jobs and schedules stay;
+   * their links to a deleted run are removed.
+   */
+  clearHistory(): number {
+    return this.orm.transaction((tx) => this.deleteHistory(tx))
+  }
+
+  private deleteHistory(tx: Executor): number {
+    tx.delete(researchSteps).run()
+    tx.delete(searchDirections).run()
+    tx.delete(runJobs).run()
+    tx.update(jobAssessments).set({ runId: null }).run()
+    tx.update(schedules).set({ lastRunId: null }).run()
+    tx.update(droppedJobs).set({ lastRunId: null }).run()
+    const runs = Number(tx.delete(searchRuns).run().changes)
+    tx.delete(researchSeries).run()
+    return runs
+  }
+
+  /**
+   * Preferences: every built version of both profiles, the user's own preferences, deleted suggestions and
+   * industries. Ratings and notes stay, so the profiles can be built again. Directions keep their record but lose
+   * the link to a deleted version.
+   */
+  clearAllPreferences(): number {
+    return this.orm.transaction((tx) => this.deletePreferences(tx))
+  }
+
+  private deletePreferences(tx: Executor): number {
+    tx.update(searchDirections).set({ companyProfileId: null, jobProfileId: null }).run()
+    const versions = Number(tx.delete(preferenceProfiles).run().changes)
+    tx.delete(customPreferences).run()
+    tx.delete(dismissedPreferences).run()
+    tx.delete(industries).run()
+    this.bumpSetRevision(tx, 'company')
+    this.bumpSetRevision(tx, 'job')
+    return versions
+  }
+
+  /** Every schedule; nothing else. */
+  clearSchedules(): number {
+    return Number(this.orm.delete(schedules).run().changes)
+  }
+
+  /** Countries, salary and wishes of "About me"; the currency stays (it always has a value). */
+  clearWishes(): void {
+    this.updateProfile({ countries: [], minSalary: null, wishes: '' })
+  }
+
+  /** The search rules: no hard rules and no soft preferences, never hidden defaults. */
+  clearCriteria(): void {
+    this.updateProfile({ criteria: normalizeCriteria(null) })
+  }
+
+  /**
+   * Everything above in one transaction: jobs, companies, dropped jobs, history, preferences, schedules, resume,
+   * wishes and rules. The app settings (language, theme, model) and the ChatGPT sign-in are not in the database
+   * and stay. Revisions move on, so nothing built earlier counts as up to date.
+   */
+  clearAll(): void {
+    this.orm.transaction((tx) => {
+      this.deleteJobs(tx, null)
+      this.deleteCompanies(tx, null)
+      tx.delete(droppedJobs).run()
+      this.deleteHistory(tx)
+      this.deletePreferences(tx)
+      tx.delete(schedules).run()
+      tx.update(profile)
+        .set({
+          resumeFileName: null,
+          resumeText: null,
+          resumeUploadedAt: null,
+          resumeEditedAt: null,
+          countries: [],
+          minSalary: null,
+          wishes: '',
+          criteria: normalizeCriteria(null),
+          updatedAt: new Date().toISOString()
+        })
+        .where(eq(profile.id, 1))
+        .run()
+      this.bumpRevision(tx, 'company')
+      this.bumpRevision(tx, 'job')
+    })
   }
 
   // ---- schedules ----
