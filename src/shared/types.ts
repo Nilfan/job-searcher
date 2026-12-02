@@ -15,6 +15,7 @@ import type {
   Source
 } from './search/records'
 import type { LastFill } from './search/records'
+import type { InterestArea, InterestAreaInput } from './search/interest-areas'
 import type { DataPart, DataSummary } from './data'
 import type { AiActivity } from './ai-activity'
 import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
@@ -343,6 +344,8 @@ export type AppEvent =
   | { type: 'companies_changed' }
   /** A preference profile started or finished building, or a new version was saved. */
   | { type: 'preferences_changed' }
+  /** Interest areas (Stage 4) were added, changed, switched on/off, deleted or cleared. */
+  | { type: 'interest_areas_changed' }
   /** Dropped jobs changed outside a search (cleared, restored). */
   | { type: 'dropped_changed' }
   /** Search history was cleared. */
@@ -469,6 +472,17 @@ export interface AppApi {
     updateCustom(id: number, text: string, direction: PreferenceDirection): Promise<void>
     setCustomEnabled(id: number, enabled: boolean): Promise<void>
     deleteCustom(id: number): Promise<void>
+  }
+  interestAreas: {
+    /** The user's interest areas (Stage 4), oldest first, switched-off ones included. */
+    list(): Promise<InterestArea[]>
+    /** Adds the user's own area, switched on; no model call. A duplicate name is refused (E:interestAreaExists). */
+    add(input: InterestAreaInput): Promise<InterestArea[]>
+    /** Changes name, description and examples; marks the area as edited. */
+    update(id: number, input: InterestAreaInput): Promise<InterestArea[]>
+    /** Switched-off areas stay saved and are not passed to the search. */
+    setActive(id: number, active: boolean): Promise<InterestArea[]>
+    remove(id: number): Promise<InterestArea[]>
   }
   companies: {
     list(): Promise<CompanyRecord[]>

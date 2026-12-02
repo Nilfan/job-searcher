@@ -6,6 +6,7 @@ import { app, BrowserWindow, dialog, ipcMain, nativeTheme, shell, type WebConten
 import { appError, errorMessage, type ProgressKey } from '../shared/errors'
 import type { CompanyListStatus, Preferences } from '../shared/search/request'
 import type { JobValidity } from '../shared/search/records'
+import type { InterestAreaInput } from '../shared/search/interest-areas'
 import { BASIC_FIELDS, type BasicField } from '../shared/search/company-info-constants'
 import {
   LANGUAGES,
@@ -472,6 +473,37 @@ app.whenReady().then(() => {
   ipcMain.handle('preferences:clear', (_event, kind: unknown) => {
     if (kind !== 'company' && kind !== 'job') throw appError('badId')
     return preferences.clear(kind)
+  })
+
+  // Stage 4: interest areas. No model call; the input is cleaned and checked again in AppDb.
+  const interestAreasChanged = () => {
+    broadcast({ type: 'interest_areas_changed' })
+    return db.listInterestAreas()
+  }
+  const areaInput = (x: unknown): InterestAreaInput => {
+    const v = (x ?? {}) as Record<string, unknown>
+    return {
+      name: typeof v.name === 'string' ? v.name : '',
+      description: typeof v.description === 'string' ? v.description : '',
+      examples: Array.isArray(v.examples) ? v.examples.filter((e): e is string => typeof e === 'string') : []
+    }
+  }
+  ipcMain.handle('interestAreas:list', () => db.listInterestAreas())
+  ipcMain.handle('interestAreas:add', (_event, input: unknown) => {
+    db.addInterestArea(areaInput(input))
+    return interestAreasChanged()
+  })
+  ipcMain.handle('interestAreas:update', (_event, areaId: unknown, input: unknown) => {
+    db.updateInterestArea(id(areaId), areaInput(input))
+    return interestAreasChanged()
+  })
+  ipcMain.handle('interestAreas:setActive', (_event, areaId: unknown, active: unknown) => {
+    db.setInterestAreaActive(id(areaId), active === true)
+    return interestAreasChanged()
+  })
+  ipcMain.handle('interestAreas:remove', (_event, areaId: unknown) => {
+    db.deleteInterestArea(id(areaId))
+    return interestAreasChanged()
   })
 
   ipcMain.handle('companies:setBasicInfo', (_event, companyId: unknown, values: unknown) => {

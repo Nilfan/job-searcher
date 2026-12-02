@@ -358,18 +358,31 @@ export const preferenceProfiles = sqliteTable(
   ]
 )
 
+/**
+ * Stage 4: the user's interest areas (industries or product areas). Only areas the user added or explicitly picked
+ * from suggestions are stored; an unpicked suggestion is never saved.
+ */
 export const industries = sqliteTable(
   'industries',
   {
     id: integer('id').primaryKey(),
     name: text('name').notNull(),
+    /** interestAreaKey(name): one area per key. */
     normalizedName: text('normalized_name').notNull().unique(),
+    /** "user" = Custom, "model" = Generated. */
     origin: text('origin').$type<'model' | 'user'>().notNull(),
+    /** Generated areas: why the model suggested it (its basis); never rewritten by an edit. Empty for custom. */
     explanation: text('explanation').notNull().default(''),
     examples: json<string[]>('examples_json').notNull().default([]),
-    selected: integer('selected', { mode: 'boolean' }).notNull().default(false),
+    /** Switched on: the search may use it. The column keeps its Stage 1 name. */
+    active: integer('selected', { mode: 'boolean' }).notNull().default(false),
     createdAt: text('created_at').notNull(),
-    updatedAt: text('updated_at').notNull()
+    updatedAt: text('updated_at').notNull(),
+    description: text('description').notNull().default(''),
+    /** Generated areas: the suggestion exactly as the model returned it (InterestAreaSuggestion). */
+    suggestion: json<unknown>('suggestion_json'),
+    /** When the user last changed name, description or examples. */
+    editedAt: text('edited_at')
   },
   () => [
     check('industries_origin_check', oneOf('origin', ['model', 'user'])),

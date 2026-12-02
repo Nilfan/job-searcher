@@ -54,6 +54,16 @@ import {
   type CompanyInput,
   type JobInput
 } from '../../shared/search/preferences'
+import {
+  MAX_AREA_DESCRIPTION_LENGTH,
+  MAX_AREA_EXAMPLE_LENGTH,
+  MAX_AREA_EXAMPLES,
+  MAX_AREA_NAME_LENGTH,
+  interestAreaKey,
+  type InterestArea,
+  type InterestAreaInput,
+  type InterestAreaSuggestion
+} from '../../shared/search/interest-areas'
 import { JobFinding, StoredJobFinding, upgradeRejectedReason, type RejectedCandidate } from '../../shared/search/result'
 import {
   JOB_STATUSES,
@@ -572,6 +582,88 @@ export class AppDb {
       tx.delete(customPreferences).where(eq(customPreferences.id, id)).run()
       this.bumpSetRevision(tx, row.kind)
     })
+  }
+
+  // ---- Stage 4: interest areas ----
+
+  /** The user's interest areas, oldest first, switched-off ones included. */
+  listInterestAreas(): InterestArea[] {
+    return this.orm.select().from(industries).orderBy(asc(industries.id)).all().map(toInterestArea)
+  }
+
+  /**
+   * Adds an area. Without `suggestion` it is the user's own (Custom); with it, a model suggestion the user picked
+   * (Generated), stored with the suggestion unchanged. Switched on. A name that matches an existing area (case,
+   * punctuation and spacing ignored) is refused, switched-off areas included.
+   */
+  addInterestArea(
+    input: InterestAreaInput,
+    suggestion: InterestAreaSuggestion | null = null,
+    now = new Date()
+  ): InterestArea {
+    const clean = cleanAreaInput(input)
+    const key = interestAreaKey(clean.name)
+    return this.orm.transaction((tx) => {
+      if (tx.select({ id: industries.id }).from(industries).where(eq(industries.normalizedName, key)).get())
+        throw appError('interestAreaExists')
+      const at = now.toISOString()
+      const row = tx
+        .insert(industries)
+        .values({
+          name: clean.name,
+          normalizedName: key,
+          origin: suggestion ? 'model' : 'user',
+          explanation: suggestion?.basis ?? '',
+          description: clean.description,
+          examples: clean.examples,
+          suggestion,
+          active: true,
+          createdAt: at,
+          updatedAt: at
+        })
+        .returning()
+        .get()
+      return toInterestArea(row)
+    })
+  }
+
+  /**
+   * Changes name, description and examples. A real change is marked with `editedAt`, so an edited generated area
+   * is not shown as unchanged model output; its original suggestion and basis stay. Activity does not change.
+   */
+  updateInterestArea(id: number, input: InterestAreaInput, now = new Date()): void {
+    const clean = cleanAreaInput(input)
+    const key = interestAreaKey(clean.name)
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(industries).where(eq(industries.id, id)).get()
+      if (!row) throw appError('notFound')
+      const other = tx.select({ id: industries.id }).from(industries).where(eq(industries.normalizedName, key)).get()
+      if (other && other.id !== id) throw appError('interestAreaExists')
+      const same =
+        row.name === clean.name &&
+        row.description === clean.description &&
+        JSON.stringify(row.examples ?? []) === JSON.stringify(clean.examples)
+      if (same) return
+      const at = now.toISOString()
+      tx.update(industries)
+        .set({ ...clean, normalizedName: key, updatedAt: at, editedAt: at })
+        .where(eq(industries.id, id))
+        .run()
+    })
+  }
+
+  /** Switches an area on or off; a switched-off area stays saved and is not passed to the search. */
+  setInterestAreaActive(id: number, active: boolean, now = new Date()): void {
+    const changed = this.orm
+      .update(industries)
+      .set({ active, updatedAt: now.toISOString() })
+      .where(eq(industries.id, id))
+      .run().changes
+    if (!Number(changed)) throw appError('notFound')
+  }
+
+  deleteInterestArea(id: number): void {
+    if (!Number(this.orm.delete(industries).where(eq(industries.id, id)).run().changes)) throw appError('notFound')
   }
 
   /**
@@ -1998,6 +2090,55 @@ function customText(text: unknown): string {
   if (!clean) throw appError('preferenceEmpty')
   if (clean.length > MAX_CUSTOM_PREFERENCE_LENGTH) throw appError('preferenceTooLong')
   return clean
+}
+
+/** An interest area as the user wrote it: trimmed; empty name or values over the limits refused. */
+function cleanAreaInput(input: unknown): InterestAreaInput {
+  const v = (input ?? {}) as Record<string, unknown>
+  const name = typeof v.name === 'string' ? v.name.trim().replace(/\s+/g, ' ') : ''
+  const description = typeof v.description === 'string' ? v.description.trim() : ''
+  const seen = new Set<string>()
+  const examples = (Array.isArray(v.examples) ? v.examples : [])
+    .map((x) => (typeof x === 'string' ? x.trim() : ''))
+    .filter((x) => {
+      const key = x.toLowerCase()
+      if (!x || seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+  if (!name || !interestAreaKey(name)) throw appError('interestAreaEmpty')
+  if (
+    name.length > MAX_AREA_NAME_LENGTH ||
+    description.length > MAX_AREA_DESCRIPTION_LENGTH ||
+    examples.length > MAX_AREA_EXAMPLES ||
+    examples.some((x) => x.length > MAX_AREA_EXAMPLE_LENGTH)
+  )
+    throw appError('interestAreaTooLong')
+  return { name, description, examples }
+}
+
+function toInterestArea(r: typeof industries.$inferSelect): InterestArea {
+  const s = r.suggestion as Partial<InterestAreaSuggestion> | null
+  const suggestion: InterestAreaSuggestion | null =
+    r.origin === 'model'
+      ? {
+          name: typeof s?.name === 'string' ? s.name : r.name,
+          basis: typeof s?.basis === 'string' ? s.basis : r.explanation,
+          examples: Array.isArray(s?.examples) ? s.examples.filter((x) => typeof x === 'string') : []
+        }
+      : null
+  return {
+    id: r.id,
+    name: r.name,
+    description: r.description,
+    examples: Array.isArray(r.examples) ? r.examples : [],
+    origin: r.origin === 'model' ? 'generated' : 'custom',
+    suggestion,
+    active: r.active,
+    createdAt: r.createdAt,
+    updatedAt: r.updatedAt,
+    editedAt: r.editedAt
+  }
 }
 
 /** Trimmed note; empty = no note. */

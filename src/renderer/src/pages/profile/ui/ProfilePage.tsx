@@ -4,6 +4,7 @@ import { ResumeCard } from '@/features/edit-resume'
 import { PreferencesForm } from '@/features/edit-preferences'
 import { SearchRulesForm } from '@/features/edit-search-rules'
 import { useI18n } from '@/shared/i18n'
+import { InterestAreasCard } from '@/widgets/interest-areas'
 
 export function ProfilePage() {
   const { t } = useI18n()
@@ -19,6 +20,7 @@ export function ProfilePage() {
       {/* Keyed by the saved values: a clear (here or from another window) resets the form to them. */}
       <PreferencesForm key={JSON.stringify(profile.preferences)} saved={profile.preferences} />
       <SearchRulesForm key={JSON.stringify(profile.criteria)} saved={profile.criteria} />
+      <InterestAreasCard />
 
       {/* Stage 3.9: each part is cleared on its own, after a confirmation. */}
       <div className="card">

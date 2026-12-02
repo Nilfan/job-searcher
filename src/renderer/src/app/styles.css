@@ -70,6 +70,17 @@ body {
 .content > .fill {
   height: 100%;
 }
+/* Room for the floating request badge (.running-badge: up to two lines, 20px from the bottom). Scrolling pages
+   get extra space at the end; full-height pages (tables, chat) end above it, so it never covers their controls. */
+.layout {
+  --badge-space: 84px;
+}
+.layout.ai-running .content > :not(.fill) {
+  padding-bottom: var(--badge-space);
+}
+.layout.ai-running .content > .fill {
+  height: calc(100% - var(--badge-space));
+}
 .section {
   padding: 20px 28px;
   max-width: 960px;
@@ -2000,4 +2011,67 @@ button.small-button {
 /* A dialog opened from a table cell must not inherit the cell's nowrap. */
 dialog.confirm-dialog {
   white-space: normal;
+}
+
+/* Stage 4: interest areas on About me. */
+.interest-areas {
+  list-style: none;
+  padding: 0;
+  margin: 8px 0;
+  display: grid;
+  gap: 6px;
+}
+.interest-area {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 6px 10px;
+}
+.interest-area.off > .preference-body {
+  opacity: 0.45;
+  transition: opacity 0.15s;
+}
+.interest-area.off > .preference-body:hover,
+.interest-area.off > .preference-body:focus-within {
+  opacity: 0.75;
+}
+.interest-area-name {
+  overflow-wrap: anywhere;
+}
+.interest-area-examples {
+  margin: 2px 0 0;
+  overflow-wrap: anywhere;
+}
+.interest-area-basis {
+  margin-top: 4px;
+}
+.interest-area-basis summary {
+  cursor: pointer;
+}
+.interest-area-basis p {
+  margin: 4px 0;
+}
+.origin-tag.generated {
+  border-color: var(--line);
+}
+.origin-tag.edited {
+  border-style: dashed;
+}
+.interest-area-form {
+  display: grid;
+  gap: 4px;
+}
+.interest-area-form input,
+.interest-area-form textarea {
+  width: 100%;
+  box-sizing: border-box;
+}
+.interest-area-form .toolbar {
+  margin: 6px 0 0;
+}
+.empty-note {
+  opacity: 0.7;
+  margin: 8px 0;
 }

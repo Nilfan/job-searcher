@@ -86,6 +86,13 @@ const api: AppApi = {
     setCustomEnabled: (id, enabled) => ipcRenderer.invoke('preferences:setCustomEnabled', id, enabled),
     deleteCustom: (id) => ipcRenderer.invoke('preferences:deleteCustom', id)
   },
+  interestAreas: {
+    list: () => ipcRenderer.invoke('interestAreas:list'),
+    add: (input) => ipcRenderer.invoke('interestAreas:add', input),
+    update: (id, input) => ipcRenderer.invoke('interestAreas:update', id, input),
+    setActive: (id, active) => ipcRenderer.invoke('interestAreas:setActive', id, active),
+    remove: (id) => ipcRenderer.invoke('interestAreas:remove', id)
+  },
   companies: {
     delete: (id) => ipcRenderer.invoke('companies:delete', id),
     list: () => ipcRenderer.invoke('companies:list'),

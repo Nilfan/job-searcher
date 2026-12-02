@@ -2,7 +2,7 @@ import { MAX_PREFERENCES, PROFILE_FORMAT } from '@contract/search/preference-con
 import type { CompanyInput, JobInput, PreferenceCards, PreferenceItem } from '@contract/search/preferences'
 import type { PreferenceState } from '@contract/types'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
-import { ChevronDownIcon } from '@/shared/ui'
+import { ChevronDownIcon, InlineDeleteButton } from '@/shared/ui'
 import { useState } from 'react'
 import {
   deleteCustomPreference,
@@ -120,27 +120,11 @@ function OriginTag({ origin }: { origin: PreferenceItem['origin'] }) {
 /** Delete with a second click to confirm; deleting frees a place, switching off does not. */
 function DeleteButton(props: { title: string; hint: string; onDelete: () => Promise<void> }) {
   const { t } = useI18n()
-  const [confirming, setConfirming] = useState(false)
-  if (!confirming)
-    return (
-      <button className="link small" title={props.hint} onClick={() => setConfirming(true)}>
-        {t('prefs.delete')}
-      </button>
-    )
   return (
-    <span className="preference-confirm small">
-      <button
-        className="link small danger-text"
-        onClick={() => void props.onDelete()}
-        aria-label={`${t('prefs.deleteConfirm')}: ${props.title}`}
-        autoFocus
-      >
-        {t('prefs.deleteConfirm')}
-      </button>
-      <button className="link small" onClick={() => setConfirming(false)}>
-        {t('prefs.cancel')}
-      </button>
-    </span>
+    <InlineDeleteButton
+      {...props}
+      labels={{ delete: t('prefs.delete'), confirm: t('prefs.deleteConfirm'), cancel: t('prefs.cancel') }}
+    />
   )
 }
 

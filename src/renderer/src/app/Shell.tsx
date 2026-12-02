@@ -8,6 +8,7 @@ import { JobsPage } from '@/pages/jobs'
 import { ProfilePage } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
 import { SearchPage } from '@/pages/search'
+import { useAiActivity } from '@/entities/ai-activity'
 import { RunningBadge } from '@/widgets/running-badge'
 import { SettingsDialog } from '@/widgets/settings-dialog'
 import { useDataSummary } from '@/features/clear-data'
@@ -21,6 +22,7 @@ import { SECTIONS, type SectionId } from './navigation'
 export function Shell(props: { onLanguage(language: Language): void }) {
   const { t } = useI18n()
   const { demoMode } = useAppInfo()
+  const aiRunning = useAiActivity() !== null
   const [section, setSection] = useState<SectionId>('search')
   const [settingsOpen, setSettingsOpen] = useState(false)
   /** Why the app left a section that became empty. */
@@ -46,7 +48,8 @@ export function Shell(props: { onLanguage(language: Language): void }) {
   }
 
   return (
-    <div className="layout">
+    // While the floating badge is shown, pages keep a strip free at the bottom so it covers nothing.
+    <div className={aiRunning ? 'layout ai-running' : 'layout'}>
       <nav className="sidebar">
         <div className="brand-row">
           <span className="brand">Job Searcher</span>

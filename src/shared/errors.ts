@@ -45,7 +45,10 @@ export const ERROR_CODES = [
   'verifyBusy',
   'aiBusy',
   'dataBusy',
-  'notManualExclusion'
+  'notManualExclusion',
+  'interestAreaEmpty',
+  'interestAreaTooLong',
+  'interestAreaExists'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]
