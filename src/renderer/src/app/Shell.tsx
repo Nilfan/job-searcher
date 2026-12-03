@@ -1,21 +1,19 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import type { Language } from '@contract/types'
 import { ChatPage } from '@/pages/chat'
-import { CompaniesPage } from '@/pages/companies'
-import { DroppedPage } from '@/pages/dropped'
-import { PreferencesPage } from '@/pages/preferences'
-import { JobsPage } from '@/pages/jobs'
+import { CompaniesPage, type CompaniesTab } from '@/pages/companies'
+import { JobsPage, type JobsTab } from '@/pages/jobs'
 import { ProfilePage } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
 import { SearchPage } from '@/pages/search'
 import { useAiActivity } from '@/entities/ai-activity'
-import { RunningBadge } from '@/widgets/running-badge'
+import { RunningBadge, type BadgeTarget } from '@/widgets/running-badge'
 import { SettingsDialog } from '@/widgets/settings-dialog'
-import { useDataSummary } from '@/features/clear-data'
 import { SidebarAccount } from '@/widgets/sidebar-account'
 import { useAppInfo } from '@/shared/config'
 import { useI18n } from '@/shared/i18n'
-import { GearIcon } from '@/shared/ui'
+import { discardUnsavedChanges, hasUnsavedChanges } from '@/shared/lib'
+import { ConfirmDialog, GearIcon } from '@/shared/ui'
 import { SECTIONS, type SectionId } from './navigation'
 
 /** Left menu with the account block at the bottom, the current page, the running-search badge and settings. */
@@ -25,26 +23,38 @@ export function Shell(props: { onLanguage(language: Language): void }) {
   const aiRunning = useAiActivity() !== null
   const [section, setSection] = useState<SectionId>('search')
   const [settingsOpen, setSettingsOpen] = useState(false)
-  /** Why the app left a section that became empty. */
-  const [notice, setNotice] = useState<string | null>(null)
+  // Plan 7.4: Companies has a list tab and Preferences; Jobs has Found jobs, Dropped jobs and Preferences. The first
+  // tab opens by default; the chosen tab is kept while you visit other sections.
+  const [companiesTab, setCompaniesTab] = useState<CompaniesTab>('list')
+  const [jobsTab, setJobsTab] = useState<JobsTab>('found')
 
-  // Stage 3.9: "Found jobs" and "Dropped jobs" are available only when the database has such records (not the
-  // table filters). Counts come from the main process and follow searches, clears, deletes and restores.
-  const summary = useDataSummary()
-  const empty: Partial<Record<SectionId, boolean>> = summary
-    ? { jobs: summary.jobs.total === 0, dropped: summary.dropped.total === 0 }
-    : {}
-  useEffect(() => {
-    if (empty[section]) {
-      setNotice(t(section === 'jobs' ? 'nav.jobsEmptyMoved' : 'nav.droppedEmptyMoved'))
-      setSection('search')
-    }
-  }, [empty.jobs, empty.dropped, section, t])
+  /** A navigation waiting for the answer to "leave without saving?" (plan 7.6). */
+  const [pendingLeave, setPendingLeave] = useState<(() => void) | null>(null)
 
+  /**
+   * Every way out of a section (menu, request badge, links between pages) comes here. Leaving a page with unsaved
+   * changes asks first; the navigation runs only after "Leave without saving", which drops the draft.
+   */
+  function leaveTo(target: SectionId, go: () => void) {
+    if (target !== section && hasUnsavedChanges(section)) setPendingLeave(() => go)
+    else go()
+  }
+
+  // Every section is always available. The Stage 3.9 rule that switched off empty "Found jobs" and "Dropped jobs"
+  // no longer applies after they became tabs of Jobs (plan 7.4 addendum): empty tabs say so themselves, and job
+  // preferences, own ones included, can be added with no jobs at all.
   function open(id: SectionId) {
-    if (empty[id]) return
-    setNotice(null)
-    setSection(id)
+    leaveTo(id, () => setSection(id))
+  }
+
+  /** Opens a section at a given tab: the request badge and links between pages. */
+  function openTarget(target: BadgeTarget) {
+    leaveTo(target.section, () => {
+      if (target.section === 'companies' && (target.tab === 'list' || target.tab === 'preferences'))
+        setCompaniesTab(target.tab)
+      if (target.section === 'jobs' && target.tab && target.tab !== 'list') setJobsTab(target.tab)
+      setSection(target.section)
+    })
   }
 
   return (
@@ -64,22 +74,13 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
         {demoMode && <div className="badge demo block">{t('app.demoBadge')}</div>}
         <ul>
-          {SECTIONS.map((s) => {
-            const off = empty[s.id] === true
-            return (
-              <li key={s.id}>
-                {/* aria-disabled keeps it focusable, so the hint can be read; a click does nothing. */}
-                <button
-                  className={`${section === s.id ? 'active' : ''}${off ? ' nav-off' : ''}`}
-                  aria-disabled={off || undefined}
-                  title={off ? t(s.id === 'jobs' ? 'nav.jobsEmpty' : 'nav.droppedEmpty') : undefined}
-                  onClick={() => open(s.id)}
-                >
-                  {t(s.label)}
-                </button>
-              </li>
-            )
-          })}
+          {SECTIONS.map((s) => (
+            <li key={s.id}>
+              <button className={section === s.id ? 'active' : ''} onClick={() => open(s.id)}>
+                {t(s.label)}
+              </button>
+            </li>
+          ))}
         </ul>
         <div className="sidebar-bottom">
           <SidebarAccount />
@@ -87,29 +88,15 @@ export function Shell(props: { onLanguage(language: Language): void }) {
       </nav>
 
       <main className="content">
-        {notice && (
-          <div className="info-box nav-notice" role="status">
-            <span>{notice}</span>
-            <button className="link small" onClick={() => setNotice(null)}>
-              {t('nav.noticeClose')}
-            </button>
-          </div>
-        )}
         {/* Pages stay mounted so a running search or chat keeps its state when you switch. */}
         <div hidden={section !== 'search'}>
-          <SearchPage />
+          <SearchPage onOpenJobs={(tab) => openTarget({ section: 'jobs', tab })} />
         </div>
         <div hidden={section !== 'jobs'} className="fill">
-          <JobsPage />
+          <JobsPage tab={jobsTab} onTab={setJobsTab} />
         </div>
         <div hidden={section !== 'companies'} className="fill">
-          <CompaniesPage />
-        </div>
-        <div hidden={section !== 'preferences'}>
-          <PreferencesPage />
-        </div>
-        <div hidden={section !== 'dropped'}>
-          <DroppedPage />
+          <CompaniesPage tab={companiesTab} onTab={setCompaniesTab} />
         </div>
         <div hidden={section !== 'schedule'}>
           <SchedulePage />
@@ -122,7 +109,22 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
       </main>
 
-      <RunningBadge onOpen={open} />
+      <RunningBadge onOpen={openTarget} />
+      {/* Plan 7.6 via the shared confirmation (7.7): Stay is the cancel action and has the focus. */}
+      <ConfirmDialog
+        open={pendingLeave !== null}
+        title={t('leave.title')}
+        description={<p className="small">{t('leave.text')}</p>}
+        cancelLabel={t('leave.stay')}
+        confirmLabel={t('leave.leave')}
+        onClose={() => setPendingLeave(null)}
+        onConfirm={() => {
+          const go = pendingLeave
+          setPendingLeave(null)
+          discardUnsavedChanges(section)
+          go?.()
+        }}
+      />
       <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} onLanguage={props.onLanguage} />
     </div>
   )

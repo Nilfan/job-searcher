@@ -34,7 +34,7 @@ describe('normalizeUrl', () => {
 
 describe('AppDb', () => {
   it('seeds the profile only; companies are never seeded, and a removed list entry stays removed', () => {
-    expect(db.getProfile().preferences).toMatchObject({ countries: ['Germany', 'Armenia'], currency: 'EUR' })
+    expect(db.getProfile().preferences).toMatchObject({ countries: ['DE', 'AM'], currency: 'EUR' })
     expect(db.listCompanies()).toEqual([])
     db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
     expect(db.companyStatus('Langfuse GmbH')).toBe('rejected')
@@ -46,19 +46,27 @@ describe('AppDb', () => {
   })
 
   it('saves preferences and validates the currency', () => {
+    // Plan 7.5: the job geography is stored as country codes; names in either language become the same code.
     db.savePreferences({
-      countries: [' Germany ', 'Germany', 'Netherlands'],
+      countries: [' Germany ', 'Германия', 'NL'],
       minSalary: 95000,
       currency: 'USD',
       wishes: 'x'
     })
     expect(db.getProfile().preferences).toEqual({
-      countries: ['Germany', 'Netherlands'],
+      countries: ['DE', 'NL'],
       minSalary: 95000,
       currency: 'USD',
       wishes: 'x'
     })
     expect(() => db.savePreferences({ countries: [], minSalary: null, currency: 'XYZ' as never, wishes: '' })).toThrow()
+  })
+
+  it('reads geography saved before the country picker: clear names become codes, unclear ones are kept', () => {
+    db.client
+      .prepare('UPDATE profile SET countries_json = ? WHERE id = 1')
+      .run(JSON.stringify(['Germany', 'Армения', 'Korea', 'Remote Europe', 'germany']))
+    expect(db.getProfile().preferences.countries).toEqual(['DE', 'AM', 'Korea', 'Remote Europe'])
   })
 
   it('stores the resume text, lets the user edit it, and a new upload replaces the edits', () => {

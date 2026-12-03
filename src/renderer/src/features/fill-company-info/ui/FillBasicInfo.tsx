@@ -5,7 +5,7 @@ import { findModel, useChatSettings, useModels } from '@/entities/codex-model'
 import { planCompanyFill, startCompanyFill, useCompanyFill } from '@/entities/company'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
-import { useModalDialog } from '@/shared/ui'
+import { ownClose, useModalDialog } from '@/shared/ui'
 import { useAiBusy } from '@/entities/ai-activity'
 
 const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
@@ -98,7 +98,7 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
         {t('fill.button')}
       </button>
       {error && <span className="error small">{error}</span>}
-      <dialog ref={ref} className="settings confirm-dialog fill-dialog" onClose={() => setPlan(null)}>
+      <dialog ref={ref} className="settings confirm-dialog fill-dialog" onClose={ownClose(() => setPlan(null))}>
         <h3>{t('fill.title')}</h3>
         {plan && (
           <>

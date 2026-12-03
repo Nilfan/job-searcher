@@ -8,7 +8,8 @@ import { CompanyListStatusSelect } from '@/features/set-company-list-status'
 import { translateError, useI18n } from '@/shared/i18n'
 import { useIncrementalList } from '@/shared/lib'
 import { CompanyCard, CompanyCardSkeleton } from '@/widgets/company-card'
-import { PageTitle } from '@/shared/ui'
+import { PreferenceCard } from '@/widgets/preference-card'
+import { PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
 
 type Filter = 'all' | 'rated' | 'unrated' | 'listed'
 
@@ -21,8 +22,14 @@ const PAGE = 50
 const matches = (c: CompanyRecord, f: Filter) =>
   f === 'all' || (f === 'rated' ? c.rating !== null : f === 'unrated' ? c.rating === null : c.status !== null)
 
-/** Company cards: add by name, rate 1–4, notes, status list, linked jobs. */
-export function CompaniesPage() {
+/** The page's two tabs (plan 7.4): the company list, and the company preference profile built from it. */
+export type CompaniesTab = 'list' | 'preferences'
+
+/**
+ * Company cards: add by name, rate 1–4, notes, status list, linked jobs; on the second tab, company preferences.
+ * Both tabs stay mounted, so switching keeps filters, ticked rows, the open card and running work.
+ */
+export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTab): void }) {
   const { t } = useI18n()
   const { companies, error: loadError } = useCompanies()
   const [filter, setFilter] = useState<Filter>('all')
@@ -57,132 +64,160 @@ export function CompaniesPage() {
   return (
     <div className="section wide list-page companies-page">
       <PageTitle title={t('companies.title')} info={t('companies.intro')} infoLabel={t('page.about')} />
+      <Tabs
+        label={t('tabs.label.companies')}
+        idPrefix="companies"
+        tabs={[
+          { id: 'list', label: t('nav.companies') },
+          { id: 'preferences', label: t('tabs.preferences') }
+        ]}
+        value={props.tab}
+        onChange={props.onTab}
+      />
 
-      {/* Add a company on the left; group actions for the ticked rows on the right. */}
-      <div className="companies-head">
-        <AddCompanyForm
-          onAdded={(company) => {
-            setQuery('')
-            setFilter('all')
-            setSelected(company.id)
-          }}
-        />
-        {/* Always shown, so the group action is easy to find; disabled until a row is ticked. */}
-        <div className="selection-actions">
-          <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
-            {t('companies.selected', { n: checkedIds.length })}
-          </span>
-          <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
-            {t('companies.clearSelection')}
-          </button>
-          <FillBasicInfo ids={checkedIds} />
-        </div>
-      </div>
-
-      <div className="toolbar">
-        <div className="tabs">
-          {(['all', 'rated', 'unrated', 'listed'] as Filter[]).map((f) => (
-            <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-              {t(`companies.filter.${f}`, { n: companies.filter((c) => matches(c, f)).length })}
+      <div
+        className="tab-panel"
+        role="tabpanel"
+        id={tabPanelId('companies', 'list')}
+        aria-labelledby={tabId('companies', 'list')}
+        hidden={props.tab !== 'list'}
+      >
+        {/* Add a company on the left; group actions for the ticked rows on the right. */}
+        <div className="companies-head">
+          <AddCompanyForm
+            onAdded={(company) => {
+              setQuery('')
+              setFilter('all')
+              setSelected(company.id)
+            }}
+          />
+          {/* Always shown, so the group action is easy to find; disabled until a row is ticked. */}
+          <div className="selection-actions">
+            <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
+              {t('companies.selected', { n: checkedIds.length })}
+            </span>
+            <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
+              {t('companies.clearSelection')}
             </button>
-          ))}
+            <FillBasicInfo ids={checkedIds} />
+          </div>
         </div>
-        <input
-          className="search-input"
-          type="search"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder={t('companies.searchPlaceholder')}
-          aria-label={t('companies.searchPlaceholder')}
-        />
-      </div>
 
-      <FillProgress />
+        <div className="toolbar">
+          <div className="tabs">
+            {(['all', 'rated', 'unrated', 'listed'] as Filter[]).map((f) => (
+              <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
+                {t(`companies.filter.${f}`, { n: companies.filter((c) => matches(c, f)).length })}
+              </button>
+            ))}
+          </div>
+          <input
+            className="search-input"
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={t('companies.searchPlaceholder')}
+            aria-label={t('companies.searchPlaceholder')}
+          />
+        </div>
 
-      {error ? <div className="error-box">{translateError(t, error)}</div> : null}
-      {companies.length === 0 && <p className="muted">{t('companies.empty')}</p>}
+        <FillProgress onOpenPreferences={() => props.onTab('preferences')} />
 
-      <div className="companies-layout">
-        <div className="table-scroll list-scroll" ref={list.rootRef}>
-          <table className="jobs-table companies-table">
-            <thead>
-              <tr>
-                <th className="check-col">
-                  <input
-                    type="checkbox"
-                    checked={allVisibleChecked}
-                    disabled={visible.length === 0}
-                    onChange={(e) => toggleVisible(e.target.checked)}
-                    aria-label={t('companies.selectAll')}
-                    title={t('companies.selectAll')}
-                  />
-                </th>
-                <th>{t('companies.colName')}</th>
-                <th>{t('companyRating.title')}</th>
-                <th>{t('companies.colList')}</th>
-                <th>{t('companies.colCompleteness')}</th>
-                <th>{t('companies.colJobs')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {list.shown.map((c) => (
-                <tr
-                  key={c.id}
-                  className={c.id === selected ? 'row selected' : 'row'}
-                  onClick={(e) => {
-                    // The row opens the company, except clicks on its own controls (checkbox, stars, status).
-                    if (!(e.target as HTMLElement).closest(ROW_CONTROLS)) setSelected(c.id)
-                  }}
-                >
-                  <td className="check-col">
+        {error ? <div className="error-box">{translateError(t, error)}</div> : null}
+        {companies.length === 0 && <p className="muted">{t('companies.empty')}</p>}
+
+        <div className="companies-layout">
+          <div className="table-scroll list-scroll" ref={list.rootRef}>
+            <table className="jobs-table companies-table">
+              <thead>
+                <tr>
+                  <th className="check-col">
                     <input
                       type="checkbox"
-                      checked={checked.has(c.id)}
-                      onChange={(e) => toggle(c.id, e.target.checked)}
-                      aria-label={t('companies.selectOne', { name: c.name })}
+                      checked={allVisibleChecked}
+                      disabled={visible.length === 0}
+                      onChange={(e) => toggleVisible(e.target.checked)}
+                      aria-label={t('companies.selectAll')}
+                      title={t('companies.selectAll')}
                     />
-                  </td>
-                  <td>
-                    <button
-                      className="link company-name"
-                      title={c.name}
-                      aria-pressed={c.id === selected}
-                      onClick={() => setSelected(c.id)}
-                    >
-                      {c.name}
-                    </button>
-                    {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
-                  </td>
-                  <td>
-                    <CompanyRatingStars company={c} onResult={setActionError} />
-                  </td>
-                  <td>
-                    <CompanyListStatusSelect company={c} onResult={setActionError} />
-                  </td>
-                  <td>
-                    <CompletenessBadge company={c} />
-                  </td>
-                  <td>{c.jobCount}</td>
+                  </th>
+                  <th className="name-col">{t('companies.colName')}</th>
+                  <th>{t('companyRating.title')}</th>
+                  <th>{t('companies.colList')}</th>
+                  <th className="completeness-col">{t('companies.colCompleteness')}</th>
+                  <th>{t('companies.colJobs')}</th>
                 </tr>
-              ))}
-              {list.hasMore && (
-                <tr ref={list.sentinelRef} className="list-sentinel">
-                  <td colSpan={6} className="muted small">
-                    {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody>
+                {list.shown.map((c) => (
+                  <tr
+                    key={c.id}
+                    className={c.id === selected ? 'row selected' : 'row'}
+                    onClick={(e) => {
+                      // The row opens the company, except clicks on its own controls (checkbox, stars, status).
+                      if (!(e.target as HTMLElement).closest(ROW_CONTROLS)) setSelected(c.id)
+                    }}
+                  >
+                    <td className="check-col">
+                      <input
+                        type="checkbox"
+                        checked={checked.has(c.id)}
+                        onChange={(e) => toggle(c.id, e.target.checked)}
+                        aria-label={t('companies.selectOne', { name: c.name })}
+                      />
+                    </td>
+                    <td>
+                      <button
+                        className="link company-name"
+                        title={c.name}
+                        aria-pressed={c.id === selected}
+                        onClick={() => setSelected(c.id)}
+                      >
+                        {c.name}
+                      </button>
+                      {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
+                    </td>
+                    <td>
+                      <CompanyRatingStars company={c} onResult={setActionError} />
+                    </td>
+                    <td>
+                      <CompanyListStatusSelect company={c} onResult={setActionError} />
+                    </td>
+                    <td className="completeness-col">
+                      <CompletenessBadge company={c} />
+                    </td>
+                    <td>{c.jobCount}</td>
+                  </tr>
+                ))}
+                {list.hasMore && (
+                  <tr ref={list.sentinelRef} className="list-sentinel">
+                    <td colSpan={6} className="muted small">
+                      {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          </div>
 
-        <div className="company-detail">
-          {current ? (
-            <CompanyCard company={current} onResult={setActionError} />
-          ) : (
-            companies.length > 0 && <CompanyCardSkeleton />
-          )}
+          <div className={current ? 'company-detail' : 'company-detail empty'}>
+            {current ? (
+              <CompanyCard company={current} onResult={setActionError} />
+            ) : (
+              companies.length > 0 && <CompanyCardSkeleton />
+            )}
+          </div>
         </div>
+      </div>
+
+      <div
+        className="tab-panel tab-scroll"
+        role="tabpanel"
+        id={tabPanelId('companies', 'preferences')}
+        aria-labelledby={tabId('companies', 'preferences')}
+        hidden={props.tab !== 'preferences'}
+      >
+        <PreferenceCard kind="company" />
       </div>
     </div>
   )

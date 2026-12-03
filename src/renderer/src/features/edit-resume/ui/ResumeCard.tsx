@@ -1,40 +1,47 @@
 import { useEffect, useState } from 'react'
-import type { ProfileData, ResumeInfo } from '@contract/types'
+import { RESUME_MAX_CHARS, type ResumeInfo } from '@contract/types'
 import { setProfile } from '@/entities/profile'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 
 /**
- * Resume: upload a file (its text is extracted), then read and rewrite that text freely.
- * The saved text is exactly what the search prompt uses.
+ * Resume: upload a file (its text is extracted), then read and rewrite that text freely. The text is part of the
+ * About me draft and is saved by the page's one Save button (plan 7.6); uploading a file is a separate action that
+ * replaces the saved text at once. The saved text is exactly what the search prompt uses.
  */
-export function ResumeCard(props: { resume: ResumeInfo | null }) {
+export function ResumeCard(props: {
+  resume: ResumeInfo | null
+  /** The text being edited (the page draft). */
+  draft: string
+  onDraft(text: string): void
+  /** Validation or save error of the text, shown under it. */
+  error?: string | null
+  /** The page is saving: no upload meanwhile. */
+  saving?: boolean
+}) {
   const { t, locale } = useI18n()
-  const { resume } = props
-  const [draft, setDraft] = useState(resume?.text ?? '')
+  const { resume, draft } = props
   /** Editor open without any resume yet ("write it yourself"). */
   const [writing, setWriting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
-  // A new upload or a save from elsewhere replaces the draft.
+  // Cleared (Stage 3.9): an earlier "uploaded" message no longer describes anything.
   useEffect(() => {
-    setDraft(resume?.text ?? '')
-    // Cleared (Stage 3.9): an earlier "saved" message no longer describes anything.
     if (!resume) setMessage(null)
-  }, [resume?.text])
+  }, [resume])
 
   const dirty = draft !== (resume?.text ?? '')
 
-  async function act(action: () => Promise<ProfileData | null>, ok: string) {
+  async function pick() {
     setMessage(null)
     setBusy(true)
     try {
-      const next = await action()
+      const next = await window.api.profile.pickResume()
       if (next) {
         setProfile(next)
         setWriting(false)
-        setMessage({ ok: true, text: ok })
+        setMessage({ ok: true, text: t('profile.resumeLoaded') })
       }
     } catch (e) {
       setMessage({ ok: false, text: translateError(t, e, locale) })
@@ -46,7 +53,7 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
   function upload() {
     // Uploading replaces the text, including hand edits: ask first.
     if ((resume?.editedAt || dirty) && !window.confirm(t('profile.replaceEditedConfirm'))) return
-    void act(() => window.api.profile.pickResume(), t('profile.resumeLoaded'))
+    void pick()
   }
 
   const source = resume
@@ -71,7 +78,7 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
         <>
           <p className="muted">{t('profile.resumeHint')}</p>
           <div className="toolbar">
-            <button className="primary" onClick={upload} disabled={busy}>
+            <button className="primary" onClick={upload} disabled={busy || props.saving}>
               {busy ? t('profile.reading') : t('profile.upload')}
             </button>
             <button onClick={() => setWriting(true)} disabled={busy}>
@@ -84,29 +91,29 @@ export function ResumeCard(props: { resume: ResumeInfo | null }) {
           {resume && <div className="muted small">{source}</div>}
           <p className="muted small">{t('profile.editHint')}</p>
           <textarea
+            id="profile-resume"
             className="resume-editor"
             rows={18}
             value={draft}
-            onChange={(e) => setDraft(e.target.value)}
+            onChange={(e) => props.onDraft(e.target.value)}
             placeholder={t('profile.resumePlaceholder')}
             spellCheck={false}
+            aria-label={t('profile.resume')}
+            aria-invalid={props.error ? true : undefined}
+            aria-describedby={props.error ? 'profile-resume-error' : undefined}
           />
+          {props.error && (
+            <small className="field-error" id="profile-resume-error">
+              {props.error}
+            </small>
+          )}
           <div className="toolbar">
-            <button
-              className="primary"
-              disabled={busy || !dirty || !draft.trim()}
-              onClick={() => void act(() => window.api.profile.saveResumeText(draft), t('profile.resumeSaved'))}
-            >
-              {t('profile.saveText')}
-            </button>
-            {dirty && (
-              <button className="link" onClick={() => (resume ? setDraft(resume.text) : setWriting(false))}>
-                {t('profile.revert')}
-              </button>
-            )}
-            <span className="muted small">{t('profile.chars', { n: draft.length.toLocaleString(locale) })}</span>
+            <span className="muted small">
+              {t('profile.chars', { n: draft.length.toLocaleString(locale) })}
+              {draft.length > RESUME_MAX_CHARS && ` / ${RESUME_MAX_CHARS.toLocaleString(locale)}`}
+            </span>
             <span className="spacer" />
-            <button onClick={upload} disabled={busy}>
+            <button onClick={upload} disabled={busy || props.saving}>
               {resume?.fileName ? t('profile.replace') : t('profile.upload')}
             </button>
           </div>

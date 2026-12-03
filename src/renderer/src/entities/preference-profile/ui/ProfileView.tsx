@@ -2,8 +2,8 @@ import { MAX_PREFERENCES, PROFILE_FORMAT } from '@contract/search/preference-con
 import type { CompanyInput, JobInput, PreferenceCards, PreferenceItem } from '@contract/search/preferences'
 import type { PreferenceState } from '@contract/types'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
-import { ChevronDownIcon, InlineDeleteButton } from '@/shared/ui'
-import { useState } from 'react'
+import { ChevronDownIcon, CloseIcon, ConfirmDialog } from '@/shared/ui'
+import { useRef, useState } from 'react'
 import {
   deleteCustomPreference,
   dismissPreference,
@@ -48,7 +48,7 @@ export function ProfileView({ state }: { state: PreferenceState }) {
       {cards && <p>{cards.summary}</p>}
       {cards && cards.preferences.length === 0 && <div className="warn-box">{t('prefs.noCards')}</div>}
 
-      <h4 className="preference-count">
+      <h4 className="preference-count" tabIndex={-1}>
         {t('prefs.entries')}{' '}
         <span className={`badge${items.length >= MAX_PREFERENCES ? ' warn' : ''}`}>
           {items.length}/{MAX_PREFERENCES}
@@ -117,14 +117,72 @@ function OriginTag({ origin }: { origin: PreferenceItem['origin'] }) {
   )
 }
 
-/** Delete with a second click to confirm; deleting frees a place, switching off does not. */
+/**
+ * Delete (plan 7.7): a small cross that opens the shared confirmation with the entry's text. Nothing is deleted
+ * before "Delete"; Cancel, Escape and the backdrop keep it. On success the list reloads and focus moves to the next
+ * entry's cross (or the previous one, or the entries heading); on failure the dialog stays with the reason.
+ * Deleting frees a place, switching off does not; the checkbox only switches the entry on or off.
+ */
 function DeleteButton(props: { title: string; hint: string; onDelete: () => Promise<void> }) {
   const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+
+  async function confirm() {
+    if (busy) return
+    // Where focus goes once this entry is gone.
+    const item = button.current?.closest('li')
+    const sibling = (item?.nextElementSibling ?? item?.previousElementSibling)?.querySelector<HTMLElement>(
+      '.preference-delete'
+    )
+    const heading = item?.closest('.profile-view')?.querySelector<HTMLElement>('.preference-count')
+    setBusy(true)
+    setError(null)
+    try {
+      await props.onDelete()
+      setOpen(false)
+      requestAnimationFrame(() => (sibling?.isConnected ? sibling : heading)?.focus())
+    } catch (e) {
+      setError(translateError(t, e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
   return (
-    <InlineDeleteButton
-      {...props}
-      labels={{ delete: t('prefs.delete'), confirm: t('prefs.deleteConfirm'), cancel: t('prefs.cancel') }}
-    />
+    <>
+      <button
+        ref={button}
+        className="icon preference-delete"
+        aria-label={t('prefs.deleteAria', { title: props.title })}
+        title={`${t('prefs.deleteLabel')}. ${props.hint}`}
+        onClick={() => {
+          setError(null)
+          setOpen(true)
+        }}
+      >
+        <CloseIcon />
+      </button>
+      <ConfirmDialog
+        open={open}
+        title={t('prefs.deleteTitle')}
+        description={
+          <>
+            <p className="confirm-subject">{props.title}</p>
+            <p className="muted small">{props.hint}</p>
+          </>
+        }
+        confirmLabel={t('prefs.delete')}
+        busyLabel={t('prefs.deleting')}
+        cancelLabel={t('prefs.cancel')}
+        error={error}
+        busy={busy}
+        onConfirm={() => void confirm()}
+        onClose={() => setOpen(false)}
+      />
+    </>
   )
 }
 
@@ -165,7 +223,7 @@ function CustomItem({ item, run }: { item: Extract<PreferenceItem, { origin: 'cu
                 <DeleteButton
                   title={p.text}
                   hint={t('prefs.deleteHint')}
-                  onDelete={() => run(() => deleteCustomPreference(p.id))}
+                  onDelete={() => deleteCustomPreference(p.id)}
                 />
               </span>
             </div>
@@ -230,7 +288,7 @@ function GeneratedItem(props: {
         <DeleteButton
           title={p.title}
           hint={t('prefs.dismissHint')}
-          onDelete={() => run(() => dismissPreference(item.profileId, item.index))}
+          onDelete={() => dismissPreference(item.profileId, item.index)}
         />
       </span>
     </li>

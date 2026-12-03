@@ -14,9 +14,10 @@ const BADGE: Partial<Record<FillItemState, string>> = {
 
 /**
  * Progress and result of the current or last fill, per company: filled, partial, skipped, needs clarification,
- * not found, error, cancelled. Shown while it runs and after it, until closed.
+ * not found, error, cancelled. Shown while it runs and after it, until closed. After new facts, it points to the
+ * Preferences tab of the page (`onOpenPreferences`), where the company profile is rebuilt.
  */
-export function FillProgress() {
+export function FillProgress(props: { onOpenPreferences?(): void }) {
   const { t } = useI18n()
   const run = useCompanyFill()
   const [closedAt, setClosedAt] = useState<string | null>(null)
@@ -70,7 +71,16 @@ export function FillProgress() {
           </li>
         ))}
       </ul>
-      {!run.running && anyFilled && <p className="small">{t('fill.nextStep')}</p>}
+      {!run.running && anyFilled && (
+        <p className="small">
+          {t('fill.nextStep')}{' '}
+          {props.onOpenPreferences && (
+            <button className="link small" onClick={props.onOpenPreferences}>
+              {t('fill.openPreferences')}
+            </button>
+          )}
+        </p>
+      )}
     </div>
   )
 }

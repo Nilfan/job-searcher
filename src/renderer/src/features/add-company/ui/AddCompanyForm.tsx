@@ -29,7 +29,12 @@ export function AddCompanyForm(props: { onAdded?(company: CompanyRecord): void }
     <form className="add-company" onSubmit={(e) => void submit(e)}>
       <label className="field inline">
         <span>{t('companies.addLabel')}</span>
-        <input value={name} onChange={(e) => setName(e.target.value)} placeholder={t('companies.addPlaceholder')} />
+        <input
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder={t('companies.addPlaceholder')}
+          title={t('companies.addHint')}
+        />
       </label>
       <button type="submit" className="primary" disabled={busy || !name.trim()}>
         {t('companies.add')}

@@ -17,6 +17,7 @@ import {
   type JobStatus,
   type LimitsState,
   type Language,
+  type ProfileChanges,
   type ScheduleInput,
   type ModelInfo
 } from '../shared/types'
@@ -49,6 +50,35 @@ let mainWindow: BrowserWindow | null = null
 let tray: AppTray | null = null
 /** True once the user really quits (menu bar "Quit" or Cmd+Q); until then closing the window only hides it. */
 let quitting = false
+/** A page of the window holds unsaved changes (plan 7.6): a real quit asks first; hiding to the tray does not. */
+let unsavedChanges = false
+/** The user chose to quit without saving; the next before-quit goes through. */
+let quitConfirmed = false
+
+/**
+ * Asks whether to quit with unsaved changes. The window is shown first so the question has a parent and the user
+ * sees what would be lost. Returns true to quit.
+ */
+function confirmQuitWithUnsaved(language: Language): boolean {
+  const ru = language === 'ru'
+  if (mainWindow && !mainWindow.isDestroyed()) showWindow()
+  const options = {
+    type: 'warning' as const,
+    message: ru
+      ? 'Есть несохранённые изменения. Выйти без сохранения?'
+      : 'You have unsaved changes. Quit without saving?',
+    detail: ru
+      ? 'Изменения на странице «Обо мне и резюме» будут потеряны.'
+      : 'The changes on the About me page will be lost.',
+    buttons: ru ? ['Остаться', 'Выйти без сохранения'] : ['Stay', 'Quit without saving'],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true
+  }
+  const win = mainWindow && !mainWindow.isDestroyed() ? mainWindow : null
+  const answer = win ? dialog.showMessageBoxSync(win, options) : dialog.showMessageBoxSync(options)
+  return answer === 1
+}
 
 /** Search and schedule events go to every window: a scheduled run has no "sender". */
 function broadcast(event: AppEvent): void {
@@ -87,6 +117,9 @@ function createWindow(): BrowserWindow {
   const win = new BrowserWindow({
     width: 1180,
     height: 820,
+    // Smallest window the layout is checked at (plan 7.2): compact sidebar, stacked companies page.
+    minWidth: 880,
+    minHeight: 600,
     title: DEMO_MODE ? 'Job Searcher — DEMO' : 'Job Searcher',
     webPreferences: {
       preload: join(here, '../preload/index.cjs'),
@@ -100,7 +133,15 @@ function createWindow(): BrowserWindow {
     if (/^https?:\/\//.test(url)) void shell.openExternal(url)
     return { action: 'deny' }
   })
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
+  // The window never navigates away; reloading the same page is allowed (Vite reloads it in `npm run dev` after a
+  // preload change, and a reload is not a way out of the app).
+  win.webContents.on('will-navigate', (event, url) => {
+    if (url !== win.webContents.getURL()) event.preventDefault()
+  })
+  // A reloaded or crashed page has lost its draft: nothing left to warn about.
+  win.webContents.on('did-start-loading', () => (unsavedChanges = false))
+  win.webContents.on('render-process-gone', () => (unsavedChanges = false))
+  win.webContents.on('destroyed', () => (unsavedChanges = false))
   // Closing the window keeps the app (and scheduled searches) running in the menu bar.
   win.on('close', (event) => {
     if (quitting) return
@@ -332,6 +373,16 @@ app.whenReady().then(() => {
     db.saveCriteria(criteria)
     return db.getProfile()
   })
+  // Plan 7.6: About me has one Save; the changed parts are written together or not at all.
+  ipcMain.handle('profile:save', (_event, changes: unknown) => {
+    const c = (changes && typeof changes === 'object' ? changes : {}) as ProfileChanges
+    db.saveProfile({
+      resumeText: typeof c.resumeText === 'string' ? c.resumeText : undefined,
+      preferences: c.preferences && typeof c.preferences === 'object' ? c.preferences : undefined,
+      criteria: c.criteria && typeof c.criteria === 'object' ? c.criteria : undefined
+    })
+    return db.getProfile()
+  })
 
   ipcMain.handle('search:preview', () => search.preview())
   // A manual search always sends a prompt the user has seen and confirmed.
@@ -561,7 +612,7 @@ app.whenReady().then(() => {
   ipcMain.handle('chat:reset', () => chat.reset())
 
   mainWindow = createWindow()
-  tray = new AppTray(join(app.getAppPath(), 'resources', 'trayTemplate.png'), {
+  tray = new AppTray(join(app.getAppPath(), 'resources'), {
     state: () => ({
       running: search.running,
       nextRunAt:
@@ -578,7 +629,18 @@ app.whenReady().then(() => {
   // Started after the window exists, so a catch-up run right after launch is visible.
   scheduler.start()
   app.on('activate', showWindow)
-  app.on('before-quit', () => {
+  ipcMain.on('app:unsavedChanges', (_event, unsaved: unknown) => {
+    unsavedChanges = unsaved === true
+  })
+  app.on('before-quit', (event) => {
+    // Plan 7.6: a real quit (menu bar, Cmd+Q, Dock) with unsaved changes asks first; "Stay" keeps the app as it was.
+    if (unsavedChanges && !quitConfirmed) {
+      if (!confirmQuitWithUnsaved(settings.getLanguage())) {
+        event.preventDefault()
+        return
+      }
+      quitConfirmed = true
+    }
     quitting = true
     clearInterval(limitsTimer)
     tray?.destroy()

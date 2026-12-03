@@ -1,1 +1,1 @@
-export { CompaniesPage } from './ui/CompaniesPage'
+export { CompaniesPage, type CompaniesTab } from './ui/CompaniesPage'

@@ -1,4 +1,4 @@
-import { countryName } from '../../shared/search/countries'
+import { countryName, geographyName } from '../../shared/search/countries'
 import type { SearchRequest } from '../../shared/search/request'
 
 function resumeSource(r: NonNullable<SearchRequest['resume']>): string {
@@ -34,11 +34,6 @@ function countryList(codes: string[]): string {
 function softLines(soft: SearchRequest['criteria']['soft']): string[] {
   const lines: string[] = []
   if (soft.preferredRoles.length) lines.push(`- Preferred roles: ${list(soft.preferredRoles)}.`)
-  lines.push(
-    soft.allowNonSeniorTitles
-      ? '- Titles without "Senior" are fine when the scope matches.'
-      : '- Prefer titles that say "Senior".'
-  )
   if (soft.interestingDomains.length) lines.push(`- Interesting product domains: ${list(soft.interestingDomains)}.`)
   return lines
 }
@@ -62,7 +57,7 @@ ${request.resume ? `${resumeSource(request.resume)}\n<<<RESUME\n${request.resume
 Use only facts from the resume; never claim a skill that is not in it.${criteria.hard.mustNotClaim.length ? ` In particular, never claim: ${list(criteria.hard.mustNotClaim)}.` : ''}
 
 # Candidate wishes
-- Countries (judge each separately): ${preferences.countries.join(', ') || 'not specified'}
+- Countries (judge each separately): ${preferences.countries.map(geographyName).join(', ') || 'not specified'}
 - Desired minimum salary: ${salary}
 <<<WISHES
 ${preferences.wishes || '(none)'}

@@ -1,3 +1,4 @@
+import { geographyName } from '../../shared/search/countries'
 import { appError, errorMessage } from '../../shared/errors'
 import { jobVerifyJsonSchema } from '../../shared/search/verify'
 import type { Language } from '../../shared/types'
@@ -55,7 +56,8 @@ export class JobVerifyService {
     if (!job) throw appError('notFound')
     if (!job.url) throw appError('noUrl')
     const profile = db.getProfile()
-    const countries = profile.preferences.countries
+    // The names the prompt lists (codes → English names): the answer has one country fit per name, in order.
+    const countries = profile.preferences.countries.map(geographyName)
     if (countries.length === 0) throw appError('needCountry')
 
     const release = this.deps.gate?.claim('job_verify') ?? (() => {})

@@ -9,7 +9,8 @@ ipcRenderer.on('app:event', (_: IpcRendererEvent, event: AppEvent) => {
 
 const api: AppApi = {
   app: {
-    info: () => ipcRenderer.invoke('app:info')
+    info: () => ipcRenderer.invoke('app:info'),
+    setUnsavedChanges: (unsaved) => ipcRenderer.send('app:unsavedChanges', unsaved === true)
   },
   auth: {
     status: () => ipcRenderer.invoke('auth:status'),
@@ -37,7 +38,8 @@ const api: AppApi = {
     removeResume: () => ipcRenderer.invoke('profile:removeResume'),
     saveResumeText: (text) => ipcRenderer.invoke('profile:saveResumeText', text),
     savePreferences: (preferences) => ipcRenderer.invoke('profile:savePreferences', preferences),
-    saveCriteria: (criteria) => ipcRenderer.invoke('profile:saveCriteria', criteria)
+    saveCriteria: (criteria) => ipcRenderer.invoke('profile:saveCriteria', criteria),
+    save: (changes) => ipcRenderer.invoke('profile:save', changes)
   },
   search: {
     preview: () => ipcRenderer.invoke('search:preview'),

@@ -85,7 +85,7 @@ describe('the setting', () => {
     db.savePreferences({ countries: ['Armenia'], minSalary: null, currency: 'EUR', wishes: '' })
     setCountries(['PL', 'DE'])
     expect(db.getCriteria().hard.excludedCompanyCountries).toEqual(['PL', 'DE'])
-    expect(db.getProfile().preferences.countries).toEqual(['Armenia'])
+    expect(db.getProfile().preferences.countries).toEqual(['AM'])
   })
 })
 

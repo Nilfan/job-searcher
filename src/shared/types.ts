@@ -92,6 +92,18 @@ export interface ResumeInfo {
   text: string
 }
 
+/** Longest resume text kept (also the limit for extracted text). */
+export const RESUME_MAX_CHARS = 60_000
+/** Longest free-form wishes text kept. */
+export const WISHES_MAX_CHARS = 20_000
+
+/** The changed parts of About me, saved together by one Save (plan 7.6); a missing part stays as it is. */
+export interface ProfileChanges {
+  resumeText?: string
+  preferences?: Preferences
+  criteria?: SearchCriteria
+}
+
 export interface ProfileData {
   resume: ResumeInfo | null
   preferences: Preferences
@@ -369,6 +381,8 @@ export interface AppInfo {
 export interface AppApi {
   app: {
     info(): Promise<AppInfo>
+    /** Tells the main process whether a page holds unsaved changes, so a real quit asks first (plan 7.6). */
+    setUnsavedChanges(unsaved: boolean): void
   }
   auth: {
     status(): Promise<AuthStatus>
@@ -404,6 +418,8 @@ export interface AppApi {
     savePreferences(preferences: Preferences): Promise<ProfileData>
     /** Saves the search rules; invalid entries are dropped, lists are trimmed and de-duplicated. */
     saveCriteria(criteria: SearchCriteria): Promise<ProfileData>
+    /** One Save of About me (plan 7.6): all changed parts or, if one is refused, none of them. */
+    save(changes: ProfileChanges): Promise<ProfileData>
   }
   search: {
     /** Builds the prompt for a manual search without sending it. Throws if the search cannot start. */

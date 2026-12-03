@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { JobRow } from '@contract/types'
 import { cancelJobVerify, useVerifyingJob, verifyJob } from '@/entities/job'
 import { translateError, useI18n } from '@/shared/i18n'
-import { StopIcon, useModalDialog } from '@/shared/ui'
+import { StopIcon, ownClose, useModalDialog } from '@/shared/ui'
 import { useAiBusy } from '@/entities/ai-activity'
 
 /**
@@ -47,7 +47,7 @@ export function VerifyJobButton(props: { job: JobRow; onResult(error: unknown): 
           {t('verify.button')}
         </button>
       )}
-      <dialog ref={ref} className="settings confirm-dialog" onClose={() => setConfirming(false)}>
+      <dialog ref={ref} className="settings confirm-dialog" onClose={ownClose(() => setConfirming(false))}>
         <h3>{t('verify.title')}</h3>
         <p>
           <b>{props.job.title}</b> — {props.job.company}

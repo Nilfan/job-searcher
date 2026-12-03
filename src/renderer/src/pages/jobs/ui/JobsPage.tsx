@@ -3,8 +3,10 @@ import type { JobRow } from '@contract/types'
 import { DEAD_VALIDITY } from '@contract/search/feedback'
 import { useJobs } from '@/entities/job'
 import { translateError, useI18n } from '@/shared/i18n'
+import { DroppedJobsList } from '@/widgets/dropped-jobs'
 import { JobsTable } from '@/widgets/jobs-table'
-import { PageTitle } from '@/shared/ui'
+import { PreferenceCard } from '@/widgets/preference-card'
+import { PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
 import { useIncrementalList } from '@/shared/lib'
 
 type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
@@ -12,7 +14,17 @@ type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
 /** Rows added to the list per batch while scrolling. */
 const PAGE = 50
 
-export function JobsPage() {
+/**
+ * The tabs of Jobs (plan 7.4 and its addendum), in this order: found jobs, jobs searches dropped, and the job
+ * preference profile built from the ratings.
+ */
+export type JobsTab = 'found' | 'dropped' | 'preferences'
+
+/**
+ * Jobs: found jobs with statuses and dates, dropped jobs with the reason and "add to Found jobs", and job
+ * preferences. All tabs stay mounted, so switching keeps filters, opened rows and running work.
+ */
+export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const { t } = useI18n()
   const { jobs, error: loadError } = useJobs()
   const [filter, setFilter] = useState<Filter>('all')
@@ -41,47 +53,86 @@ export function JobsPage() {
   return (
     <div className="section wide list-page">
       <PageTitle title={t('jobs.title')} info={t('jobs.intro')} infoLabel={t('page.about')} />
+      <Tabs
+        label={t('tabs.label.jobs')}
+        idPrefix="jobs"
+        tabs={[
+          { id: 'found', label: t('jobs.tab.found') },
+          { id: 'dropped', label: t('dropped.title') },
+          { id: 'preferences', label: t('tabs.preferences') }
+        ]}
+        value={props.tab}
+        onChange={props.onTab}
+      />
 
-      <div className="toolbar">
-        <div className="tabs">
-          {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
-            <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-              {label(f)}
-            </button>
-          ))}
+      <div
+        className="tab-panel"
+        role="tabpanel"
+        id={tabPanelId('jobs', 'found')}
+        aria-labelledby={tabId('jobs', 'found')}
+        hidden={props.tab !== 'found'}
+      >
+        <div className="toolbar">
+          <div className="tabs">
+            {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
+              <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
+                {label(f)}
+              </button>
+            ))}
+          </div>
+          <label className="checkbox">
+            <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
+            {t('jobs.showUnsuitable', { n: unsuitable })}
+          </label>
+          <label className="checkbox">
+            <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
+            {t('jobs.showDead', { n: dead })}
+          </label>
         </div>
-        <label className="checkbox">
-          <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
-          {t('jobs.showUnsuitable', { n: unsuitable })}
-        </label>
-        <label className="checkbox">
-          <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
-          {t('jobs.showDead', { n: dead })}
-        </label>
+
+        {error ? <div className="error-box">{translateError(t, error)}</div> : null}
+        {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
+        {jobs.length > 0 && pool.length === 0 && <p className="muted">{t('jobs.allHidden')}</p>}
+
+        {visible.length > 0 && (
+          <div className="list-scroll jobs-scroll" ref={list.rootRef}>
+            <JobsTable
+              jobs={list.shown}
+              showDates
+              onResult={setActionError}
+              footer={
+                list.hasMore && (
+                  <tr ref={list.sentinelRef} className="list-sentinel">
+                    <td colSpan={5} className="muted small">
+                      {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
+                    </td>
+                  </tr>
+                )
+              }
+            />
+          </div>
+        )}
       </div>
 
-      {error ? <div className="error-box">{translateError(t, error)}</div> : null}
-      {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
-      {jobs.length > 0 && pool.length === 0 && <p className="muted">{t('jobs.allHidden')}</p>}
+      <div
+        className="tab-panel tab-scroll"
+        role="tabpanel"
+        id={tabPanelId('jobs', 'dropped')}
+        aria-labelledby={tabId('jobs', 'dropped')}
+        hidden={props.tab !== 'dropped'}
+      >
+        <DroppedJobsList onOpenFound={() => props.onTab('found')} />
+      </div>
 
-      {visible.length > 0 && (
-        <div className="list-scroll" ref={list.rootRef}>
-          <JobsTable
-            jobs={list.shown}
-            showDates
-            onResult={setActionError}
-            footer={
-              list.hasMore && (
-                <tr ref={list.sentinelRef} className="list-sentinel">
-                  <td colSpan={5} className="muted small">
-                    {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
-                  </td>
-                </tr>
-              )
-            }
-          />
-        </div>
-      )}
+      <div
+        className="tab-panel tab-scroll"
+        role="tabpanel"
+        id={tabPanelId('jobs', 'preferences')}
+        aria-labelledby={tabId('jobs', 'preferences')}
+        hidden={props.tab !== 'preferences'}
+      >
+        <PreferenceCard kind="job" />
+      </div>
     </div>
   )
 }

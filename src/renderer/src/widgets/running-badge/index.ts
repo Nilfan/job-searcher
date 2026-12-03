@@ -1,1 +1,1 @@
-export { RunningBadge } from './ui/RunningBadge'
+export { RunningBadge, type BadgeTarget } from './ui/RunningBadge'

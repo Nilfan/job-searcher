@@ -22,6 +22,8 @@ export function InterestAreasCard() {
         )}
       </h3>
       <p className="muted small">{t('areas.intro')}</p>
+      {/* Plan 7.6: not part of the About me draft, so the page's Save does not cover it. */}
+      <p className="muted small">{t('areas.savedAtOnce')}</p>
 
       {error !== null && <div className="error-box">{translateError(t, error)}</div>}
       {areas === null && error === null && <p className="muted small">{t('profile.loading')}</p>}

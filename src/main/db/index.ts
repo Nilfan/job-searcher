@@ -3,6 +3,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, or, sql } from 
 import { drizzle, type NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { appError } from '../../shared/errors'
 import type { DataSummary } from '../../shared/data'
+import { normalizeGeography } from '../../shared/search/countries'
 import {
   COMPANY_LIST_STATUSES,
   CURRENCIES,
@@ -73,7 +74,10 @@ import {
   type JobRow,
   type JobStatus,
   type PreferenceProfile,
+  type ProfileChanges,
   type ProfileData,
+  RESUME_MAX_CHARS,
+  WISHES_MAX_CHARS,
   type RunJob,
   type RunSummary,
   type RunStatus,
@@ -111,8 +115,7 @@ import {
 
 export { droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
 
-/** Longest resume text kept (also the limit for extracted text). */
-export const RESUME_MAX_CHARS = 60_000
+export { RESUME_MAX_CHARS, WISHES_MAX_CHARS }
 /** Longest company name accepted when added by hand. */
 export const COMPANY_NAME_MAX = 200
 
@@ -203,7 +206,8 @@ export class AppDb {
         ? { fileName: r.resumeFileName, uploadedAt: r.resumeUploadedAt, editedAt: r.resumeEditedAt, text: r.resumeText }
         : null,
       preferences: {
-        countries: Array.isArray(r.countries) ? r.countries : [],
+        // Codes; names saved before the country picker are converted when clear, kept otherwise (plan 7.5).
+        countries: normalizeGeography(r.countries),
         minSalary: r.minSalary,
         currency: CURRENCIES.find((c) => c === r.currency) ?? 'EUR',
         wishes: r.wishes
@@ -218,7 +222,7 @@ export class AppDb {
   }
 
   saveCriteria(input: unknown): void {
-    this.updateProfile({ criteria: normalizeCriteria(input) })
+    this.saveProfile({ criteria: input as SearchCriteria })
   }
 
   getResume(): Resume | null {
@@ -238,12 +242,7 @@ export class AppDb {
 
   /** The user's own version of the text; keeps the file name it came from, if any. */
   saveResumeText(text: string, now = new Date()): void {
-    const clean = String(text ?? '')
-      .replace(/\r\n?/g, '\n')
-      .trim()
-    if (!clean) throw appError('resumeEmpty')
-    if (clean.length > RESUME_MAX_CHARS) throw appError('resumeTooLong', String(RESUME_MAX_CHARS))
-    this.updateProfile({ resumeText: clean, resumeEditedAt: now.toISOString() })
+    this.saveProfile({ resumeText: text }, now)
   }
 
   clearResume(): void {
@@ -251,11 +250,38 @@ export class AppDb {
   }
 
   savePreferences(p: Preferences): void {
-    const countries = [...new Set(p.countries.map((c) => c.trim()).filter(Boolean))]
-    const minSalary =
-      typeof p.minSalary === 'number' && Number.isFinite(p.minSalary) && p.minSalary > 0 ? p.minSalary : null
-    if (!CURRENCIES.includes(p.currency)) throw appError('unknownCurrency')
-    this.updateProfile({ countries, minSalary, currency: p.currency, wishes: String(p.wishes ?? '').slice(0, 20_000) })
+    this.saveProfile({ preferences: p })
+  }
+
+  /**
+   * Saves the changed parts of About me together (plan 7.6): every part is checked first, then all of them are
+   * written in one update, so a refused part leaves the others unsaved too. Parts left out stay as they are; the
+   * resume text counts as edited only when it is passed.
+   */
+  saveProfile(changes: ProfileChanges, now = new Date()): void {
+    const values: Partial<typeof profile.$inferInsert> = {}
+    if (changes.resumeText !== undefined) {
+      const clean = String(changes.resumeText ?? '')
+        .replace(/\r\n?/g, '\n')
+        .trim()
+      if (!clean) throw appError('resumeEmpty')
+      if (clean.length > RESUME_MAX_CHARS) throw appError('resumeTooLong', String(RESUME_MAX_CHARS))
+      Object.assign(values, { resumeText: clean, resumeEditedAt: now.toISOString() })
+    }
+    if (changes.preferences !== undefined) {
+      const p = changes.preferences
+      if (!CURRENCIES.includes(p?.currency)) throw appError('unknownCurrency')
+      const minSalary =
+        typeof p.minSalary === 'number' && Number.isFinite(p.minSalary) && p.minSalary > 0 ? p.minSalary : null
+      Object.assign(values, {
+        countries: normalizeGeography(p.countries),
+        minSalary,
+        currency: p.currency,
+        wishes: String(p.wishes ?? '').slice(0, WISHES_MAX_CHARS)
+      })
+    }
+    if (changes.criteria !== undefined) values.criteria = normalizeCriteria(changes.criteria)
+    if (Object.keys(values).length > 0) this.updateProfile(values)
   }
 
   // ---- feedback revisions ----

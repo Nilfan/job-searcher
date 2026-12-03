@@ -3,7 +3,7 @@ import type { Preferences, SearchCriteria } from '../../shared/search/request'
 /** Initial values from the user's brief. Preferences and companies are stored in SQLite and edited in the UI. */
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  countries: ['Germany', 'Armenia'],
+  countries: ['DE', 'AM'],
   minSalary: 100_000,
   currency: 'EUR',
   wishes: [
@@ -48,7 +48,6 @@ export const DEFAULT_CRITERIA: SearchCriteria = {
       'Senior Software Engineer with a large frontend scope',
       'Product Engineer or Fullstack Engineer with a substantial frontend share'
     ],
-    allowNonSeniorTitles: true,
     interestingDomains: [
       'observability, tracing, error tracking',
       'LLM evaluation and experimentation',

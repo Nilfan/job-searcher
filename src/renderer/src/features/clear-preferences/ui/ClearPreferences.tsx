@@ -2,7 +2,7 @@ import { useState } from 'react'
 import type { PreferenceState } from '@contract/types'
 import { clearPreferences } from '@/entities/preference-profile'
 import { translateError, useI18n } from '@/shared/i18n'
-import { useModalDialog } from '@/shared/ui'
+import { ownClose, useModalDialog } from '@/shared/ui'
 
 /**
  * "Clear company preferences" / "Clear job preferences": deletes every saved version of one profile after a
@@ -14,7 +14,7 @@ export function ClearPreferences(props: { state: PreferenceState; anyBuilding: b
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const ref = useModalDialog(open, () => setError(null))
+  const ref = useModalDialog(open, { onOpen: () => setError(null), busy })
 
   if (versionCount === 0) return null
 
@@ -40,7 +40,7 @@ export function ClearPreferences(props: { state: PreferenceState; anyBuilding: b
       >
         {t(`prefs.clear.${kind}`)}
       </button>
-      <dialog ref={ref} className="settings confirm-dialog" onClose={() => setOpen(false)}>
+      <dialog ref={ref} className="settings confirm-dialog" onClose={ownClose(() => setOpen(false))}>
         <h3>{t(`prefs.clear.${kind}`)}?</h3>
         <p>{t('prefs.clearWhat')}</p>
         <p className="muted small">{t(`prefs.clearKeeps.${kind}`)}</p>

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useI18n, type Translate } from '@/shared/i18n'
-import { useModalDialog } from '@/shared/ui'
+import { ownClose, useModalDialog } from '@/shared/ui'
 
 /** "12,345 characters · schema 3,210 characters · model gpt-5" under a prompt. */
 export function promptMeta(t: Translate, locale: string, prompt: string, model: string | null, schemaChars?: number) {
@@ -35,7 +35,7 @@ export function PromptDialog(props: {
   }
 
   return (
-    <dialog ref={ref} className="prompt-dialog" onClose={props.onClose} onCancel={props.onClose}>
+    <dialog ref={ref} className="prompt-dialog" onClose={ownClose(props.onClose)}>
       <div className="prompt-head">
         <h3>{props.title}</h3>
         <span className="muted small">{props.meta}</span>

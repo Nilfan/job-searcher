@@ -41,13 +41,7 @@ export function normalizeCriteria(input: unknown): SearchCriteria {
           ? ['UA']
           : []
     },
-    soft: {
-      ...EMPTY_CRITERIA.soft,
-      allowNonSeniorTitles:
-        typeof soft.allowNonSeniorTitles === 'boolean'
-          ? soft.allowNonSeniorTitles
-          : EMPTY_CRITERIA.soft.allowNonSeniorTitles
-    }
+    soft: { ...EMPTY_CRITERIA.soft }
   }
   for (const key of HARD_RULE_LISTS) result.hard[key] = cleanList(hard[key])
   for (const key of SOFT_CRITERIA_LISTS) result.soft[key] = cleanList(soft[key])

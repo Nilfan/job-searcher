@@ -42,8 +42,8 @@ export function JobsTable(props: {
         <tr>
           <th>{t('col.job')}</th>
           <th>{t('col.status')}</th>
-          {showDates && <th>{t('col.applied')}</th>}
-          {showDates && <th>{t('col.rejected')}</th>}
+          {showDates && <th className="date-col">{t('col.applied')}</th>}
+          {showDates && <th className="date-col">{t('col.rejected')}</th>}
           <th aria-label={t('job.details')} />
         </tr>
       </thead>
@@ -101,14 +101,27 @@ export function JobsTable(props: {
                 </td>
                 <td>
                   <JobStatusSelect job={job} onResult={props.onResult} />
+                  {/* Narrow list (plan 7.2): the dates go under the status instead of their own columns. */}
+                  {showDates && (
+                    <div className="dates-inline">
+                      <label>
+                        <span className="muted small">{t('col.applied')}</span>
+                        <JobDateCell job={job} field="appliedAt" onResult={props.onResult} />
+                      </label>
+                      <label>
+                        <span className="muted small">{t('col.rejected')}</span>
+                        <JobDateCell job={job} field="rejectedAt" onResult={props.onResult} />
+                      </label>
+                    </div>
+                  )}
                 </td>
                 {showDates && (
-                  <td>
+                  <td className="date-col">
                     <JobDateCell job={job} field="appliedAt" onResult={props.onResult} />
                   </td>
                 )}
                 {showDates && (
-                  <td>
+                  <td className="date-col">
                     <JobDateCell job={job} field="rejectedAt" onResult={props.onResult} />
                   </td>
                 )}
@@ -128,23 +141,27 @@ export function JobsTable(props: {
               {isOpen && (
                 <tr className="details-row" id={`job-details-${job.id}`}>
                   <td colSpan={columns}>
-                    {job.techStack.length > 0 && (
-                      <div className="job-stack">
-                        <span className="muted small">{t('col.stack')}:</span>
-                        <div className="chips">
-                          {job.techStack.map((s) => (
-                            <span key={s} className="chip">
-                              {s}
-                            </span>
-                          ))}
-                        </div>
-                      </div>
-                    )}
-                    <div className="job-feedback">
-                      <JobValiditySelect job={job} onResult={props.onResult} />
-                      <JobNoteEditor key={job.id} job={job} onResult={props.onResult} />
-                    </div>
                     <JobDetails f={f} />
+                    {/* Plan 7.8: what the user keeps about the job sits last, right above deleting it, in this order:
+                        stack → validity with its status → note → delete. */}
+                    <div className="job-own">
+                      {job.techStack.length > 0 && (
+                        <div className="job-stack">
+                          <span className="muted small">{t('col.stack')}:</span>
+                          <div className="chips">
+                            {job.techStack.map((s) => (
+                              <span key={s} className="chip">
+                                {s}
+                              </span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      <div className="job-feedback">
+                        <JobValiditySelect job={job} onResult={props.onResult} />
+                        <JobNoteEditor key={job.id} job={job} onResult={props.onResult} />
+                      </div>
+                    </div>
                     <div className="danger-zone">
                       <DeleteJobButton job={job} />
                     </div>

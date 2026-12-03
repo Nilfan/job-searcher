@@ -17,7 +17,7 @@ function withCurrentState(run: RunSummary, jobs: JobRow[]): RunSummary {
   return { ...run, jobs: run.jobs.map((j) => ({ ...j, ...byId.get(j.id), change: j.change })) }
 }
 
-export function SearchPage() {
+export function SearchPage(props: { onOpenJobs(tab: 'found' | 'dropped'): void }) {
   const { t, locale } = useI18n()
   const { signedIn } = useSession()
   const { demoMode } = useAppInfo()
@@ -87,16 +87,26 @@ export function SearchPage() {
 
           {run.status === 'completed' && run.jobs.length === 0 && <p className="muted">{t('run.empty')}</p>}
           {run.jobs.length > 0 && (
-            <JobsTable
-              jobs={run.jobs}
-              badge={(job) => (run.jobs.find((j) => j.id === job.id)?.change === 'new' ? 'badge.new' : 'badge.seen')}
-              onResult={setError}
-            />
+            <div className="table-x">
+              <JobsTable
+                jobs={run.jobs}
+                badge={(job) => (run.jobs.find((j) => j.id === job.id)?.change === 'new' ? 'badge.new' : 'badge.seen')}
+                onResult={setError}
+              />
+            </div>
+          )}
+          {run.jobs.length > 0 && (
+            <button className="link small" onClick={() => props.onOpenJobs('found')}>
+              {t('run.openFound')}
+            </button>
           )}
 
           {run.rejected.length > 0 && (
             <details className="rejected">
               <summary>{t('run.dropped', { count: run.rejected.length })}</summary>
+              <button className="link small" onClick={() => props.onOpenJobs('dropped')}>
+                {t('run.openDropped')}
+              </button>
               {run.rejected.map((r, i) => (
                 <div key={i}>
                   <b>{r.company}</b>

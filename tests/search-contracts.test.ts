@@ -30,12 +30,13 @@ describe('normalizeCriteria', () => {
   it('trims, de-duplicates and drops empty or unknown entries', () => {
     const c = normalizeCriteria({
       hard: { excludedDomains: [' adult ', 'Adult', '', 42, 'gambling'], excludedCompanyCountries: 'UA' },
-      soft: { preferredRoles: ['Frontend'], allowNonSeniorTitles: false },
+      soft: { preferredRoles: ['Frontend'], preferredRoleType: 'manager', allowNonSeniorTitles: false },
       sql: 'DROP TABLE jobs'
     })
     expect(c.hard.excludedDomains).toEqual(['adult', 'gambling'])
     expect(c.hard.excludedCompanyCountries).toEqual([]) // only a list of codes counts
-    expect(c.soft).toEqual({ preferredRoles: ['Frontend'], allowNonSeniorTitles: false, interestingDomains: [] })
+    // The removed "preferred role type" choice and the older "titles without Senior" flag are no longer read.
+    expect(c.soft).toEqual({ preferredRoles: ['Frontend'], interestingDomains: [] })
     expect(c).not.toHaveProperty('sql')
   })
 
@@ -101,6 +102,7 @@ describe('search rules in the profile', () => {
     expect(soft).toBeGreaterThan(hard)
     expect(prompt.slice(hard, soft)).toContain('Excluded seniority levels: Staff')
     expect(prompt.slice(soft)).toContain('Preferred roles: Senior Frontend Engineer')
+    expect(prompt).not.toMatch(/individual-contributor|engineering-manager/)
     expect(prompt).toContain('an unknown salary is not a reason to reject')
   })
 })
@@ -179,5 +181,32 @@ describe('web access of research sessions', () => {
     const adapter = new FakeResearchAdapter(() => JSON.stringify(makeResult()))
     await service(adapter).run(() => {})
     expect(adapter.sessions).toEqual([{ web: 'live' }])
+  })
+})
+
+describe('migration: preferred role type removed', () => {
+  it('drops the stored role type and the old flag, keeps the other soft rules; running it twice changes nothing', async () => {
+    const { DRIZZLE_MIGRATIONS } = await import('../src/main/db/migrate')
+    const sql = Object.entries(DRIZZLE_MIGRATIONS).find(([name]) => name.endsWith('_drop_preferred_role_type'))![1]
+    db.client.prepare('UPDATE profile SET criteria_json = ?').run(
+      JSON.stringify({
+        hard: { excludedDomains: ['casino'] },
+        soft: {
+          preferredRoles: ['Frontend'],
+          allowNonSeniorTitles: true,
+          preferredRoleType: 'manager',
+          interestingDomains: ['devtools']
+        }
+      })
+    )
+    db.client.exec(sql)
+    db.client.exec(sql)
+    const stored = JSON.parse(
+      String((db.client.prepare('SELECT criteria_json AS c FROM profile').get() as { c: string }).c)
+    )
+    expect(stored).toEqual({
+      hard: { excludedDomains: ['casino'] },
+      soft: { preferredRoles: ['Frontend'], interestingDomains: ['devtools'] }
+    })
   })
 })

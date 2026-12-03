@@ -1,16 +1,15 @@
 import type { AiKind } from '@contract/ai-activity'
 import { useAiActivity } from '@/entities/ai-activity'
 import { useCompanyFill } from '@/entities/company'
+import { usePreferences } from '@/entities/preference-profile'
 import { useSearchRun } from '@/entities/search-run'
 import { useI18n } from '@/shared/i18n'
 
-/** Where each kind of request was started, so a click on the chip opens that page. */
-export const AI_SECTION: Record<AiKind, 'search' | 'preferences' | 'companies' | 'jobs' | 'chat'> = {
-  search: 'search',
-  preferences: 'preferences',
-  company_info: 'companies',
-  job_verify: 'jobs',
-  chat: 'chat'
+/** A place in the app: a section and, for Companies / Found jobs, their tab (plan 7.4). */
+export interface BadgeTarget {
+  section: 'search' | 'companies' | 'jobs' | 'chat'
+  /** Companies: 'list' | 'preferences'; Jobs: 'found' | 'dropped' | 'preferences'. */
+  tab?: 'list' | 'found' | 'dropped' | 'preferences'
 }
 
 /**
@@ -18,11 +17,12 @@ export const AI_SECTION: Record<AiKind, 'search' | 'preferences' | 'companies' |
  * a preference build, a company fill, a job check or a chat reply. Only one runs at a time; a click opens the
  * page it belongs to.
  */
-export function RunningBadge(props: { onOpen(section: (typeof AI_SECTION)[AiKind]): void }) {
+export function RunningBadge(props: { onOpen(target: BadgeTarget): void }) {
   const { t } = useI18n()
   const activity = useAiActivity()
   const { progress } = useSearchRun()
   const fill = useCompanyFill()
+  const { states } = usePreferences()
   if (!activity) return null
 
   const title =
@@ -43,7 +43,18 @@ export function RunningBadge(props: { onOpen(section: (typeof AI_SECTION)[AiKind
   return (
     <button
       className="running-badge"
-      onClick={() => props.onOpen(AI_SECTION[activity.kind])}
+      onClick={() => {
+        // Where the request was started: a preference build opens the Preferences tab of its own section.
+        const building = states.find((s) => s.building)?.kind
+        const targets: Record<AiKind, BadgeTarget> = {
+          search: { section: 'search' },
+          preferences: { section: building === 'job' ? 'jobs' : 'companies', tab: 'preferences' },
+          company_info: { section: 'companies', tab: 'list' },
+          job_verify: { section: 'jobs', tab: 'found' },
+          chat: { section: 'chat' }
+        }
+        props.onOpen(targets[activity.kind])
+      }}
       role="status"
       aria-live="polite"
       title={t('ai.chipHint')}

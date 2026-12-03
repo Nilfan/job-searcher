@@ -1,127 +1,97 @@
-import { useState, type KeyboardEvent } from 'react'
 import { CURRENCIES, type Currency, type Preferences } from '@contract/search/request'
-import { setProfile } from '@/entities/profile'
-import { translateError, useI18n } from '@/shared/i18n'
+import { WISHES_MAX_CHARS } from '@contract/types'
+import type { DraftErrors } from '@/entities/profile'
+import { useI18n } from '@/shared/i18n'
+import { CountryMultiSelect, FieldInfo } from '@/shared/ui'
 
-/** Countries, minimum salary, currency and free-form wishes used in the search prompt. */
-export function PreferencesForm(props: { saved: Preferences }) {
+/**
+ * Countries, minimum salary, currency and free-form wishes used in the search prompt. Part of the About me draft:
+ * saved by the page's one Save button (plan 7.6).
+ */
+export function PreferencesForm(props: { value: Preferences; onChange(next: Preferences): void; errors: DraftErrors }) {
   const { t } = useI18n()
-  const [form, setForm] = useState<Preferences>(props.saved)
-  const [countryInput, setCountryInput] = useState('')
-  const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
-
-  const dirty = JSON.stringify(form) !== JSON.stringify(props.saved)
-
-  function addCountry() {
-    const parts = countryInput
-      .split(',')
-      .map((c) => c.trim())
-      .filter(Boolean)
-    if (parts.length) setForm({ ...form, countries: [...new Set([...form.countries, ...parts])] })
-    setCountryInput('')
-  }
-
-  function onCountryKey(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Enter' || e.key === ',') {
-      e.preventDefault()
-      addCountry()
-    }
-  }
-
-  async function save() {
-    setMessage(null)
-    try {
-      const next = await window.api.profile.savePreferences(form)
-      setProfile(next)
-      setForm(next.preferences)
-      setMessage({ ok: true, text: t('profile.saved') })
-    } catch (e) {
-      setMessage({ ok: false, text: translateError(t, e) })
-    }
+  const form = props.value
+  const setForm = props.onChange
+  const fieldError = (field: 'minSalary' | 'currency', id: string) => {
+    const error = props.errors[field]
+    return error ? (
+      <small className="field-error" id={id}>
+        {t(error.key, error.params)}
+      </small>
+    ) : null
   }
 
   return (
-    <>
-      <div className="card">
-        <h3>{t('profile.preferences')}</h3>
+    <div className="card">
+      <h3>{t('profile.preferences')}</h3>
 
-        <label className="field">
-          <span>{t('profile.countries')}</span>
-          <div className="tags">
-            {form.countries.map((c) => (
-              <span key={c} className="chip">
-                {c}
-                <button
-                  className="x"
-                  aria-label={t('profile.removeCountry', { country: c })}
-                  onClick={() => setForm({ ...form, countries: form.countries.filter((x) => x !== c) })}
-                >
-                  ×
-                </button>
-              </span>
-            ))}
-            <input
-              value={countryInput}
-              onChange={(e) => setCountryInput(e.target.value)}
-              onKeyDown={onCountryKey}
-              onBlur={addCountry}
-              placeholder={t('profile.addCountry')}
-            />
+      <CountryMultiSelect
+        label={t('profile.countries')}
+        info={t('info.countries')}
+        value={form.countries}
+        onChange={(countries) => setForm({ ...form, countries })}
+        describedBy="profile-countries-hint"
+      />
+      <small className="muted" id="profile-countries-hint">
+        {t('profile.countriesHint')}
+      </small>
+
+      <div className="row-fields">
+        <div className="field">
+          <div className="field-label">
+            <label htmlFor="profile-salary">{t('profile.salary')}</label>
+            <FieldInfo field={t('profile.salary')} text={t('info.salary')} />
           </div>
-          <small className="muted">{t('profile.countriesHint')}</small>
-        </label>
-
-        <div className="row-fields">
-          <label className="field">
-            <span>{t('profile.salary')}</span>
-            <input
-              type="number"
-              min={0}
-              step={1000}
-              value={form.minSalary ?? ''}
-              onChange={(e) => setForm({ ...form, minSalary: e.target.value === '' ? null : Number(e.target.value) })}
-              placeholder={t('profile.salaryPlaceholder')}
-            />
-          </label>
-          <label className="field">
-            <span>{t('profile.currency')}</span>
-            <select
-              required
-              value={form.currency}
-              onChange={(e) => setForm({ ...form, currency: e.target.value as Currency })}
-            >
-              {CURRENCIES.map((c) => (
-                <option key={c} value={c}>
-                  {c}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <label className="field">
-          <span>{t('profile.wishes')}</span>
-          <textarea
-            rows={8}
-            value={form.wishes}
-            onChange={(e) => setForm({ ...form, wishes: e.target.value })}
-            placeholder={t('profile.wishesPlaceholder')}
+          <input
+            id="profile-salary"
+            type="number"
+            min={0}
+            step={1000}
+            value={form.minSalary ?? ''}
+            onChange={(e) => setForm({ ...form, minSalary: e.target.value === '' ? null : Number(e.target.value) })}
+            placeholder={t('profile.salaryPlaceholder')}
+            aria-invalid={props.errors.minSalary ? true : undefined}
+            aria-describedby={props.errors.minSalary ? 'profile-salary-error' : undefined}
           />
-        </label>
-
-        <div className="toolbar">
-          <button className="primary" disabled={!dirty} onClick={() => void save()}>
-            {t('profile.save')}
-          </button>
-          {dirty && (
-            <button onClick={() => setForm(props.saved)} className="link">
-              {t('profile.revert')}
-            </button>
-          )}
+          {fieldError('minSalary', 'profile-salary-error')}
+        </div>
+        <div className="field">
+          <div className="field-label">
+            <label htmlFor="profile-currency">{t('profile.currency')}</label>
+            <FieldInfo field={t('profile.currency')} text={t('info.currency')} />
+          </div>
+          <select
+            id="profile-currency"
+            required
+            value={form.currency}
+            onChange={(e) => setForm({ ...form, currency: e.target.value as Currency })}
+            aria-invalid={props.errors.currency ? true : undefined}
+            aria-describedby={props.errors.currency ? 'profile-currency-error' : undefined}
+          >
+            {CURRENCIES.map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </select>
+          {fieldError('currency', 'profile-currency-error')}
         </div>
       </div>
 
-      {message && <div className={message.ok ? 'ok-box' : 'error-box'}>{message.text}</div>}
-    </>
+      <div className="field">
+        <div className="field-label">
+          <label htmlFor="profile-wishes">{t('profile.wishes')}</label>
+          <FieldInfo field={t('profile.wishes')} text={t('info.wishes')} />
+        </div>
+        <textarea
+          id="profile-wishes"
+          rows={8}
+          maxLength={WISHES_MAX_CHARS}
+          value={form.wishes}
+          onChange={(e) => setForm({ ...form, wishes: e.target.value })}
+          placeholder={t('profile.wishesPlaceholder')}
+        />
+      </div>
+    </div>
   )
 }

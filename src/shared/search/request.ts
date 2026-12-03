@@ -46,11 +46,12 @@ export interface HardRules {
   mustNotClaim: string[]
 }
 
-/** Soft wishes: they guide ranking and never exclude a role on their own. */
+/**
+ * Soft wishes: they guide ranking and never exclude a role on their own. The "preferred role type" choice
+ * (plan 7.5) and the earlier "titles without Senior are fine" flag were removed; stored values are not read.
+ */
 export interface SoftCriteria {
   preferredRoles: string[]
-  /** Titles without "Senior" are fine when the scope matches. */
-  allowNonSeniorTitles: boolean
   interestingDomains: string[]
 }
 
@@ -82,7 +83,7 @@ export const EMPTY_CRITERIA: SearchCriteria = {
     excludedCompanyCountries: [],
     mustNotClaim: []
   },
-  soft: { preferredRoles: [], allowNonSeniorTitles: true, interestingDomains: [] }
+  soft: { preferredRoles: [], interestingDomains: [] }
 }
 
 export const COMPANY_LIST_STATUSES = [
