@@ -280,7 +280,7 @@ describe('preference cards (Stage 3.5)', () => {
       note: 'Great trace UI'
     })
     // A negative preference changes nothing about the blacklist.
-    expect(db.getCompany(food)?.status).toBeNull()
+    expect(db.getCompany(food)?.status).toBe('known')
   })
 
   it('when every rated company has only a name, explains it and does not call the model', async () => {

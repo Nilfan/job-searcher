@@ -145,7 +145,9 @@ export const RejectedCandidate = z.strictObject({
     'domain',
     'company_country',
     'closed',
-    'other'
+    'other',
+    // Plan 5.1: the run already had its limit of new matching jobs; set by the app, kept in Dropped jobs.
+    'over_limit'
   ]),
   details: z.string()
 })

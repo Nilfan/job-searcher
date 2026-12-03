@@ -42,7 +42,11 @@ const api: AppApi = {
     save: (changes) => ipcRenderer.invoke('profile:save', changes)
   },
   search: {
-    preview: () => ipcRenderer.invoke('search:preview'),
+    launchState: () => ipcRenderer.invoke('search:launchState'),
+    preview: (draft, fingerprint) => ipcRenderer.invoke('search:preview', draft, fingerprint),
+    suggestDirections: (draft) => ipcRenderer.invoke('search:suggestDirections', draft),
+    cancelDirections: () => ipcRenderer.invoke('search:cancelDirections'),
+    saveBlock: (block, draft) => ipcRenderer.invoke('search:saveBlock', block, draft),
     start: (previewId) => ipcRenderer.invoke('search:start', previewId),
     cancel: () => ipcRenderer.invoke('search:cancel'),
     isRunning: () => ipcRenderer.invoke('search:isRunning'),
@@ -93,7 +97,12 @@ const api: AppApi = {
     add: (input) => ipcRenderer.invoke('interestAreas:add', input),
     update: (id, input) => ipcRenderer.invoke('interestAreas:update', id, input),
     setActive: (id, active) => ipcRenderer.invoke('interestAreas:setActive', id, active),
-    remove: (id) => ipcRenderer.invoke('interestAreas:remove', id)
+    remove: (id) => ipcRenderer.invoke('interestAreas:remove', id),
+    suggestState: () => ipcRenderer.invoke('interestAreas:suggestState'),
+    suggest: () => ipcRenderer.invoke('interestAreas:suggest'),
+    cancelSuggest: () => ipcRenderer.invoke('interestAreas:cancelSuggest'),
+    pickSuggestions: (at, indexes) => ipcRenderer.invoke('interestAreas:pickSuggestions', at, indexes),
+    dismissSuggestions: () => ipcRenderer.invoke('interestAreas:dismissSuggestions')
   },
   companies: {
     delete: (id) => ipcRenderer.invoke('companies:delete', id),
@@ -101,7 +110,8 @@ const api: AppApi = {
     add: (name) => ipcRenderer.invoke('companies:add', name),
     setRating: (id, rating) => ipcRenderer.invoke('companies:setRating', id, rating),
     setNote: (id, note) => ipcRenderer.invoke('companies:setNote', id, note),
-    setListStatus: (id, status, reason) => ipcRenderer.invoke('companies:setListStatus', id, status, reason),
+    setListStatus: (id, status) => ipcRenderer.invoke('companies:setListStatus', id, status),
+    setNameAmbiguous: (id, ambiguous) => ipcRenderer.invoke('companies:setNameAmbiguous', id, ambiguous),
     setBasicInfo: (id, values) => ipcRenderer.invoke('companies:setBasicInfo', id, values)
   },
   ai: {

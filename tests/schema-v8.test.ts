@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AppDb, normalizeCompany, normalizeUrl } from '../src/main/db'
 import { FakeResearchAdapter } from '../src/main/search/adapters'
 import { SearchService } from '../src/main/search/service'
-import { LEGACY_COMPANIES, makeJob, makeResult, NOW } from './fixtures'
+import { LEGACY_COMPANIES, LIST_COMPANIES, makeJob, makeResult, NOW } from './fixtures'
 
 let dir: string
 let file: string
@@ -78,15 +78,14 @@ describe('migration v7 → v8 on existing data', () => {
     const db = new AppDb(file)
     expect(db.schemaVersion).toBe(8)
 
-    expect(db.listCompanies()).toEqual(
-      [...LEGACY_COMPANIES]
-        .sort((a, b) => a.name.localeCompare(b.name))
-        .map(({ name, status, reason }) => ({
-          name,
-          status,
-          reason
-        }))
-    )
+    // Plan 3.10: reasons stay as history only; "needs_clarification" became the ambiguous-name mark.
+    expect(db.listCompanies()).toEqual(expect.arrayContaining(LIST_COMPANIES))
+    expect(db.getCompany(13)).toMatchObject({
+      name: 'Peak AI',
+      status: 'known',
+      nameAmbiguous: true,
+      legacyReason: 'Name variant; do not merge with Peec AI'
+    })
     expect(db.getCompany(10)).toMatchObject({ name: 'Langfuse', status: 'rejected', origin: 'legacy_list' })
 
     const jobs = new Map(db.listJobs().map((j) => [j.id, j]))
@@ -106,10 +105,11 @@ describe('migration v7 → v8 on existing data', () => {
     const jobs = new Map(db.listJobs().map((j) => [j.id, j]))
     expect(jobs.get(21)?.companyId).toBe(12) // "Peec AI GmbH" → the "Peec AI" list entry, not "Peak AI"
     const nova = db.getCompany(jobs.get(22)!.companyId!)
-    expect(nova).toMatchObject({ name: 'Nova', status: null, origin: 'search', rating: null })
+    expect(nova).toMatchObject({ name: 'Nova', status: 'known', statusSource: null, origin: 'search', rating: null })
     expect(db.getCompany(jobs.get(24)!.companyId!)?.isDemo).toBe(true)
-    // New companies are cards, not list entries: the prompt's status list is unchanged.
-    expect(db.listCompanies()).toHaveLength(LEGACY_COMPANIES.length)
+    // New companies start as Known, like every company; the listed statuses keep their meaning.
+    expect(db.listCompanies()).toContainEqual({ name: 'Nova', status: 'known' })
+    expect(db.companyStatus('Langfuse')).toBe('rejected')
     db.close()
   })
 
@@ -208,6 +208,7 @@ describe('ratings and feedback', () => {
   let db: AppDb
   beforeEach(() => {
     db = new AppDb(file)
+    db.setResume('cv.txt', 'Senior Frontend Engineer with React')
   })
   afterEach(() => db.close())
 
@@ -238,8 +239,8 @@ describe('ratings and feedback', () => {
   it('a low company rating does not blacklist it', () => {
     const id = db.companyIdFor('Acme', 'user')
     db.setCompanyRating(id, 1)
-    expect(db.companyStatus('Acme')).toBeNull()
-    expect(db.listCompanies()).toEqual([])
+    expect(db.companyStatus('Acme')).toBe('known')
+    expect(db.listCompanies()).toEqual([{ name: 'Acme', status: 'known' }])
   })
 
   it('company and job ratings are independent', () => {
@@ -337,7 +338,7 @@ describe('feedback revisions (profile staleness without calling the model)', () 
     expect(rev()).toBe(2)
     db.setCompanyNote(id, 'why')
     expect(rev()).toBe(3)
-    db.setCompanyListStatus('Acme', 'excluded', 'no') // list status is not a preference input
+    db.setCompanyListStatus('Acme', 'excluded') // list status is not a preference input
     expect(rev()).toBe(3)
     expect(db.feedbackRevision('job')).toBe(0)
   })

@@ -7,6 +7,8 @@ import { ProfilePage } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
 import { SearchPage } from '@/pages/search'
 import { useAiActivity } from '@/entities/ai-activity'
+import { useDroppedJobs } from '@/entities/dropped-job'
+import { useJobs } from '@/entities/job'
 import { RunningBadge, type BadgeTarget } from '@/widgets/running-badge'
 import { SettingsDialog } from '@/widgets/settings-dialog'
 import { SidebarAccount } from '@/widgets/sidebar-account'
@@ -40,20 +42,24 @@ export function Shell(props: { onLanguage(language: Language): void }) {
     else go()
   }
 
-  // Every section is always available. The Stage 3.9 rule that switched off empty "Found jobs" and "Dropped jobs"
-  // no longer applies after they became tabs of Jobs (plan 7.4 addendum): empty tabs say so themselves, and job
-  // preferences, own ones included, can be added with no jobs at all.
+  // Plan 4.7 (replaces "Jobs is always available" of 3.9/7.4): the Jobs menu item is disabled while the database
+  // holds neither found nor dropped jobs; table filters do not count. Links to Jobs → Preferences (openTarget)
+  // still work without jobs, and an open Jobs page is not closed when the last job goes.
+  const { jobs } = useJobs()
+  const dropped = useDroppedJobs()
+  const hasJobs = jobs.length > 0 || dropped.length > 0
   function open(id: SectionId) {
     leaveTo(id, () => setSection(id))
   }
 
   /** Opens a section at a given tab: the request badge and links between pages. */
-  function openTarget(target: BadgeTarget) {
+  function openTarget(target: BadgeTarget, then?: () => void) {
     leaveTo(target.section, () => {
       if (target.section === 'companies' && (target.tab === 'list' || target.tab === 'preferences'))
         setCompaniesTab(target.tab)
       if (target.section === 'jobs' && target.tab && target.tab !== 'list') setJobsTab(target.tab)
       setSection(target.section)
+      then?.()
     })
   }
 
@@ -76,7 +82,12 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         <ul>
           {SECTIONS.map((s) => (
             <li key={s.id}>
-              <button className={section === s.id ? 'active' : ''} onClick={() => open(s.id)}>
+              <button
+                className={section === s.id ? 'active' : ''}
+                disabled={s.id === 'jobs' && !hasJobs}
+                title={s.id === 'jobs' && !hasJobs ? t('nav.noJobs') : undefined}
+                onClick={() => open(s.id)}
+              >
                 {t(s.label)}
               </button>
             </li>
@@ -90,7 +101,24 @@ export function Shell(props: { onLanguage(language: Language): void }) {
       <main className="content">
         {/* Pages stay mounted so a running search or chat keeps its state when you switch. */}
         <div hidden={section !== 'search'}>
-          <SearchPage onOpenJobs={(tab) => openTarget({ section: 'jobs', tab })} />
+          <SearchPage
+            onOpenJobs={(tab) => openTarget({ section: 'jobs', tab })}
+            onOpenPreferences={(kind) =>
+              openTarget({ section: kind === 'company' ? 'companies' : 'jobs', tab: 'preferences' })
+            }
+            onOpenProfile={(part) =>
+              openTarget({ section: 'profile' }, () => {
+                // To the resume block when asked (plan 4.7), once About me is shown.
+                if (part === 'resume')
+                  requestAnimationFrame(() => {
+                    // The text field when it is shown, otherwise the card's first action (upload or write).
+                    const card = document.getElementById('profile-resume-card')
+                    card?.scrollIntoView({ block: 'start' })
+                    ;(document.getElementById('profile-resume') ?? card?.querySelector('button'))?.focus()
+                  })
+              })
+            }
+          />
         </div>
         <div hidden={section !== 'jobs'} className="fill">
           <JobsPage tab={jobsTab} onTab={setJobsTab} />

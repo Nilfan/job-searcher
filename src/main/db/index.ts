@@ -79,6 +79,7 @@ import {
   RESUME_MAX_CHARS,
   WISHES_MAX_CHARS,
   type RunJob,
+  type RunLaunch,
   type RunSummary,
   type RunStatus,
   type RunTrigger,
@@ -92,6 +93,15 @@ import { normalizeCriteria } from '../search/criteria'
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../search/defaults'
 import { readRejected } from './legacy'
 import { checkForeignKeys, runDrizzleMigrations, runLegacyMigrations } from './migrate'
+import {
+  directionText,
+  runBlacklist,
+  usedAreas,
+  usedPreferences,
+  type LaunchChange,
+  type LaunchHistoryItem,
+  type LaunchParams
+} from '../../shared/search/launch'
 import { companyKey, droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
 import {
   companies,
@@ -113,7 +123,7 @@ import {
   searchRuns
 } from './schema'
 
-export { droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
+export { companyKey, droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
 
 export { RESUME_MAX_CHARS, WISHES_MAX_CHARS }
 /** Longest company name accepted when added by hand. */
@@ -720,27 +730,22 @@ export class AppDb {
 
   // ---- companies ----
 
-  /** The status list (blacklist, known, needs clarification) that goes into the search prompt. */
+  /**
+   * Company statuses (and ambiguous-name marks) that go into the search prompt. Every saved company is at least
+   * "known". Old status reasons are history only and are never sent (plan 3.10).
+   */
   listCompanies(): CompanyListEntry[] {
     return this.orm
-      .select({
-        name: companies.name,
-        status: companies.status,
-        reason: companies.reason,
-        source: companies.statusSource
-      })
+      .select({ name: companies.name, status: companies.status, ambiguous: companies.nameAmbiguous })
       .from(companies)
-      .where(isNotNull(companies.status))
       .orderBy(asc(companies.name))
       .all()
-      .map((r) => ({
-        name: r.name,
-        status: r.status!,
-        reason: r.reason || (r.source === 'jobs' ? "Set from the user's application statuses for its jobs" : '')
-      }))
+      .map((r) =>
+        r.ambiguous ? { name: r.name, status: r.status, ambiguousName: true } : { name: r.name, status: r.status }
+      )
   }
 
-  /** List status of a company by normalized name; null if it has none. Similar names are never merged. */
+  /** Status of a company by normalized name; null if there is no such company. Similar names are never merged. */
   companyStatus(name: string): CompanyListStatus | null {
     return (
       this.orm
@@ -773,26 +778,25 @@ export class AppDb {
     )
   }
 
-  /** Puts a company on the status list (or takes it off with null). Rating and note are not touched. */
-  setCompanyListStatus(name: string, status: CompanyListStatus | null, reason = ''): number {
+  /** Sets a company's status by hand, creating the company if missing. Rating and note are not touched. */
+  setCompanyListStatus(name: string, status: CompanyListStatus): number {
     const id = this.companyIdFor(name, 'user')
-    this.setCompanyListStatusById(id, status, reason)
+    this.setCompanyListStatusById(id, status)
     return id
   }
 
-  /** Status-list entry of a company by id, set by hand (null = off the list, reason cleared). */
-  setCompanyListStatusById(id: number, status: CompanyListStatus | null, reason: string, now = new Date()): void {
-    if (status !== null && !COMPANY_LIST_STATUSES.includes(status)) throw appError('unknownStatus')
-    this.updateCompany(id, {
-      status,
-      statusSource: status ? 'manual' : null,
-      reason: status
-        ? String(reason ?? '')
-            .trim()
-            .slice(0, 500)
-        : '',
-      updatedAt: now.toISOString()
-    })
+  /**
+   * Status of a company by id, set by hand. No reason is asked (plan 3.10); an old reason stays as history.
+   * A manual status stays until the user or a newer job status changes it; "excluded" is never lifted by jobs.
+   */
+  setCompanyListStatusById(id: number, status: CompanyListStatus, now = new Date()): void {
+    if (!COMPANY_LIST_STATUSES.includes(status)) throw appError('unknownStatus')
+    this.updateCompany(id, { status, statusSource: 'manual', updatedAt: now.toISOString() })
+  }
+
+  /** Marks the company name as ambiguous (never merged with similar names) or clears the mark. */
+  setCompanyNameAmbiguous(id: number, ambiguous: boolean, now = new Date()): void {
+    this.updateCompany(id, { nameAmbiguous: ambiguous === true, updatedAt: now.toISOString() })
   }
 
   private companySelection() {
@@ -1117,6 +1121,66 @@ export class AppDb {
       .run()
   }
 
+  /**
+   * Stage 5: the direction and the confirmed parameters of a run (one row in search_directions). The prompt is
+   * stored with the run; here go the choices and how they differed from the saved settings. Large read-only
+   * lists (resume text, stored roles) are kept as counts: the prompt holds what was actually sent.
+   */
+  recordDirection(runId: number, params: LaunchParams, changes: LaunchChange[], now = new Date()): void {
+    const profileId = (block: LaunchParams['companyPreferences']) => {
+      const g = block.items.find((p) => p.origin === 'generated')
+      const id = g ? Number(g.key.split(':')[1]) : NaN
+      return block.use && Number.isInteger(id) ? id : null
+    }
+    const exists = (id: number | null) =>
+      id !== null &&
+      this.orm.select({ id: preferenceProfiles.id }).from(preferenceProfiles).where(eq(preferenceProfiles.id, id)).get()
+        ? id
+        : null
+    const brief: RunLaunch = {
+      maxJobs: params.maxJobs,
+      mode: params.direction.mode,
+      direction: directionText(params.direction),
+      changes,
+      model: params.model,
+      effort: params.effort,
+      language: params.language,
+      resume: params.resume ? (params.resume.include ? 'included' : 'excluded') : 'none',
+      companyPreferences: usedPreferences(params.companyPreferences).length,
+      jobPreferences: usedPreferences(params.jobPreferences).length,
+      areas: usedAreas(params).map((a) => a.name),
+      blacklist: runBlacklist(params).map((c) => c.name),
+      seenJobs: params.seenJobs.include ? params.seenJobs.items.length : 0
+    }
+    this.orm
+      .insert(searchDirections)
+      .values({
+        runId,
+        mode: params.direction.mode,
+        useCompanyProfile: params.companyPreferences.use,
+        companyProfileId: exists(profileId(params.companyPreferences)),
+        useJobProfile: params.jobPreferences.use,
+        jobProfileId: exists(profileId(params.jobPreferences)),
+        useIndustries: params.areas.use,
+        industries: usedAreas(params).map((a) => a.name),
+        customText: directionText(params.direction),
+        brief,
+        createdAt: now.toISOString()
+      })
+      .run()
+  }
+
+  /** The latest directions, newest first (Stage 5 history). */
+  recentDirections(limit: number): LaunchHistoryItem[] {
+    return this.orm
+      .select({ at: searchDirections.createdAt, mode: searchDirections.mode, text: searchDirections.customText })
+      .from(searchDirections)
+      .orderBy(desc(searchDirections.id))
+      .limit(limit)
+      .all()
+      .map((r) => ({ at: r.at, mode: r.mode, text: r.text }))
+  }
+
   /** Runs left "running" by a crash or a closed app. */
   markInterruptedRuns(): number {
     return Number(
@@ -1138,8 +1202,17 @@ export class AppDb {
       .where(eq(runJobs.runId, id))
       .orderBy(asc(jobs.id))
       .all()
+    const direction = this.orm
+      .select({ brief: searchDirections.brief })
+      .from(searchDirections)
+      .where(eq(searchDirections.runId, id))
+      .orderBy(desc(searchDirections.id))
+      .limit(1)
+      .get()
+    const launch = direction?.brief && typeof direction.brief === 'object' ? (direction.brief as RunLaunch) : null
     return {
       id: r.id,
+      launch,
       status: r.status,
       trigger: r.trigger === 'schedule' ? 'schedule' : 'manual',
       adapter: r.adapter === 'fake' ? 'fake' : 'codex',
@@ -1605,6 +1678,22 @@ export class AppDb {
    * Stores a validated finding. Same ATS ID or same normalized URL = the same job: model-side fields are
    * refreshed, user fields (rating, note, status, dates, company link) are kept. One transaction.
    */
+  /** Whether this finding is a job already stored (same ATS id or same normalized URL): it would be "seen". */
+  isStoredJob(finding: JobFinding): boolean {
+    const sameUrl = eq(jobs.normalizedUrl, normalizeUrl(finding.url))
+    return Boolean(
+      this.orm
+        .select({ id: jobs.id })
+        .from(jobs)
+        .where(
+          finding.atsJobId
+            ? or(and(eq(jobs.atsProvider, finding.atsProvider), eq(jobs.atsJobId, finding.atsJobId)), sameUrl)
+            : sameUrl
+        )
+        .get()
+    )
+  }
+
   upsertJob(
     runId: number | null,
     finding: JobFinding,
@@ -1894,10 +1983,11 @@ export class AppDb {
   }
 
   /**
-   * The company's list status follows its jobs' application statuses: any "interview" → interview, otherwise
-   * any "applied" → applied, otherwise all jobs "rejected" → rejected (which is the blacklist). The newest action
-   * wins over a status set by hand, except "excluded": that is the user's explicit ban and is never lifted here.
-   * When the rule no longer applies, a status it set earlier is removed; a status set by hand stays.
+   * The company's status follows its jobs' application statuses: any "interview" → interview, otherwise
+   * any "applied" → applied, otherwise all jobs "rejected" → rejected (which is the blacklist). So a rejection for
+   * one role never hides an active interview or application for another. The newest action wins over a status
+   * set by hand, except "excluded": that is the user's explicit ban and is never lifted here.
+   * When the rule no longer applies, a status it set returns to the initial "known"; a status set by hand stays.
    * Returns whether the company changed.
    */
   private deriveCompanyStatus(tx: Executor, companyId: number): boolean {
@@ -1913,7 +2003,7 @@ export class AppDb {
       .where(eq(jobs.companyId, companyId))
       .all()
       .map((r) => r.status)
-    const derived: CompanyListStatus | null = statuses.includes('interview')
+    const derived: Exclude<CompanyListStatus, 'known' | 'excluded'> | null = statuses.includes('interview')
       ? 'interview'
       : statuses.includes('applied')
         ? 'applied'
@@ -1922,8 +2012,10 @@ export class AppDb {
           : null
     if (derived === company.status) return false
     if (derived === null && company.source !== 'jobs') return false
+    const next = derived ?? 'known'
+    const source = derived ? 'jobs' : null
     tx.update(companies)
-      .set({ status: derived, reason: '', statusSource: derived ? 'jobs' : null, updatedAt: new Date().toISOString() })
+      .set({ status: next, statusSource: source, updatedAt: new Date().toISOString() })
       .where(eq(companies.id, companyId))
       .run()
     return true
@@ -1979,9 +2071,10 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
   return {
     id: r.id,
     name: r.name,
-    status: r.status,
-    statusSource: r.status ? (r.statusSource ?? 'manual') : null,
-    reason: r.reason,
+    status: COMPANY_LIST_STATUSES.find((s) => s === r.status) ?? 'known',
+    statusSource: r.statusSource ?? null,
+    nameAmbiguous: r.nameAmbiguous,
+    legacyReason: r.reason.trim() || null,
     website: r.website,
     product: r.product,
     industry: r.industry,
@@ -2150,7 +2243,8 @@ function toInterestArea(r: typeof industries.$inferSelect): InterestArea {
       ? {
           name: typeof s?.name === 'string' ? s.name : r.name,
           basis: typeof s?.basis === 'string' ? s.basis : r.explanation,
-          examples: Array.isArray(s?.examples) ? s.examples.filter((x) => typeof x === 'string') : []
+          examples: Array.isArray(s?.examples) ? s.examples.filter((x) => typeof x === 'string') : [],
+          ...(typeof s?.quote === 'string' && s.quote ? { quote: s.quote } : {})
         }
       : null
   return {

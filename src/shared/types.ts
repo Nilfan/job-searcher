@@ -15,7 +15,21 @@ import type {
   Source
 } from './search/records'
 import type { LastFill } from './search/records'
-import type { InterestArea, InterestAreaInput } from './search/interest-areas'
+import type {
+  DirectionOption,
+  LaunchChange,
+  LaunchDirectionMode,
+  LaunchParams,
+  LaunchPreview,
+  LaunchState,
+  SavableBlock
+} from './search/launch'
+import type {
+  InterestArea,
+  InterestAreaInput,
+  InterestAreaSuggestResult,
+  InterestAreaSuggestState
+} from './search/interest-areas'
 import type { DataPart, DataSummary } from './data'
 import type { AiActivity } from './ai-activity'
 import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
@@ -148,14 +162,17 @@ export interface JobRow {
   brief: JobBrief | null
 }
 
-/** A company card. `status` is the optional list status (blacklist etc.), separate from the rating. */
+/** A company card. `status` is the interaction status (Known … Excluded, plan 3.10), separate from the rating. */
 export interface CompanyRecord {
   id: number
   name: string
-  status: CompanyListStatus | null
-  /** "jobs": set automatically from the jobs' application statuses; null when there is no status. */
+  status: CompanyListStatus
+  /** "jobs": set automatically from the jobs' application statuses; "manual": by the user; null = initial Known. */
   statusSource: CompanyStatusSource | null
-  reason: string
+  /** The name is ambiguous: searches never merge it with similar names. Separate from the status. */
+  nameAmbiguous: boolean
+  /** Reason typed for a status before plan 3.10; kept for history only, never used by searches. */
+  legacyReason: string | null
   website: string | null
   product: string | null
   industry: string | null
@@ -270,7 +287,7 @@ export interface DroppedJob {
    * The company's card now (by exact normalized name), so the page can tell whether the exclusion that dropped
    * the job still holds and who set it. Null when there is no card.
    */
-  companyNow: { id: number; status: CompanyListStatus | null; statusSource: CompanyStatusSource | null } | null
+  companyNow: { id: number; status: CompanyListStatus; statusSource: CompanyStatusSource | null } | null
 }
 
 export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
@@ -308,8 +325,29 @@ export interface Schedule extends ScheduleInput {
   nextRunAt: string | null
 }
 
+/** Stage 5: what a run was confirmed with (kept in search_directions.brief_json). */
+export interface RunLaunch {
+  maxJobs: number
+  mode: LaunchDirectionMode
+  /** The direction text sent; '' = automatic. */
+  direction: string
+  /** How the run differed from the saved settings. */
+  changes: LaunchChange[]
+  model: string | null
+  effort: string | null
+  language: 'en' | 'ru'
+  resume: 'included' | 'excluded' | 'none'
+  companyPreferences: number
+  jobPreferences: number
+  areas: string[]
+  blacklist: string[]
+  seenJobs: number
+}
+
 export interface RunSummary {
   id: number
+  /** Stage 5: the confirmed parameters; null for older runs. */
+  launch: RunLaunch | null
   status: RunStatus
   trigger: RunTrigger
   adapter: 'codex' | 'fake'
@@ -352,7 +390,7 @@ export type AppEvent =
   | { type: 'limits_changed'; limits: LimitsState }
   /** Jobs changed outside a search (e.g. a dropped job was added). */
   | { type: 'jobs_changed' }
-  /** Company cards changed (added, rated, list status), from any window. */
+  /** Company cards changed (added, rated, status), from any window. */
   | { type: 'companies_changed' }
   /** A preference profile started or finished building, or a new version was saved. */
   | { type: 'preferences_changed' }
@@ -422,8 +460,18 @@ export interface AppApi {
     save(changes: ProfileChanges): Promise<ProfileData>
   }
   search: {
-    /** Builds the prompt for a manual search without sending it. Throws if the search cannot start. */
-    preview(): Promise<PromptPreview>
+    /** Stage 5: the saved parameters the "Search parameters" dialog opens with. */
+    launchState(): Promise<LaunchState>
+    /**
+     * Validates the dialog's draft into the run's snapshot and builds the prompt from it, without sending it.
+     * `fingerprint` (from launchState) reports parallel changes to the saved settings.
+     */
+    preview(draft: LaunchParams, fingerprint: string): Promise<LaunchPreview>
+    /** "Choose directions": one offline model call from the draft; nothing is saved. */
+    suggestDirections(draft: LaunchParams): Promise<{ options: DirectionOption[]; optionsFor: string }>
+    cancelDirections(): Promise<void>
+    /** Writes one block of the draft to the permanent settings; returns the new saved state. */
+    saveBlock(block: SavableBlock, draft: LaunchParams): Promise<{ state: LaunchState; notSaved: string[] }>
     /** Sends exactly the previewed prompt; resolves when the run ends (completed, failed or cancelled). */
     start(previewId: string): Promise<RunSummary>
     cancel(): Promise<void>
@@ -499,6 +547,17 @@ export interface AppApi {
     /** Switched-off areas stay saved and are not passed to the search. */
     setActive(id: number, active: boolean): Promise<InterestArea[]>
     remove(id: number): Promise<InterestArea[]>
+    /** Suggestions waiting for the user's choice, and whether a suggestion request is running (4.2–4.3). */
+    suggestState(): Promise<InterestAreaSuggestState>
+    /** "Suggest areas from my experience": web access off, up to five suggestions, nothing saved by itself. */
+    suggest(): Promise<InterestAreaSuggestResult>
+    cancelSuggest(): Promise<void>
+    /**
+     * Saves the ticked suggestions (indexes into the list made at `at`) as Generated areas, switched on.
+     * A list that is no longer shown is refused (E:areaSuggestionGone); names already saved are skipped.
+     */
+    pickSuggestions(at: string, indexes: number[]): Promise<{ added: number; skipped: number }>
+    dismissSuggestions(): Promise<void>
   }
   companies: {
     list(): Promise<CompanyRecord[]>
@@ -509,8 +568,10 @@ export interface AppApi {
     /** User interest 1–4; null clears it. Never changes the list status. */
     setRating(id: number, rating: number | null): Promise<CompanyRecord[]>
     setNote(id: number, note: string | null): Promise<CompanyRecord[]>
-    /** Status list entry (blacklist etc.); null takes the company off the list. */
-    setListStatus(id: number, status: CompanyListStatus | null, reason: string): Promise<CompanyRecord[]>
+    /** Interaction status set by hand ("known" returns the company to the initial state). No reason is asked. */
+    setListStatus(id: number, status: CompanyListStatus): Promise<CompanyRecord[]>
+    /** Marks the name as ambiguous (never merged with similar names) or clears the mark. */
+    setNameAmbiguous(id: number, ambiguous: boolean): Promise<CompanyRecord[]>
     /** Basic information typed in by the user; an empty value clears the field. */
     setBasicInfo(id: number, values: Partial<BasicValues>): Promise<CompanyRecord[]>
   }

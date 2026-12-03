@@ -1,21 +1,21 @@
 import { useState } from 'react'
 import { COMPANY_LIST_STATUSES, isBlacklisted, type CompanyListStatus } from '@contract/search/request'
 import type { CompanyRecord } from '@contract/types'
-import { setCompanyListStatus } from '@/entities/company'
+import { setCompanyListStatus, setCompanyNameAmbiguous } from '@/entities/company'
 import { useI18n } from '@/shared/i18n'
 
 /**
- * The company's entry on the status list. Only "rejected" and "excluded" are a blacklist;
- * this is separate from my interest rating.
+ * The company's status (Known → Applied → Interview → Rejected me → Excluded, plan 3.10), what it means for repeat
+ * searches, and the separate "ambiguous name" mark. No reason is asked; a reason saved before 3.10 is shown as
+ * history only. Separate from my interest rating and note.
  */
 export function CompanyListStatusEditor(props: { company: CompanyRecord; onResult(error: unknown): void }) {
   const { t } = useI18n()
-  const [status, setStatus] = useState<CompanyListStatus | null>(props.company.status)
-  const [reason, setReason] = useState(props.company.reason)
-  const dirty = status !== props.company.status || (status !== null && reason.trim() !== props.company.reason)
+  const c = props.company
+  const [status, setStatus] = useState<CompanyListStatus>(c.status)
 
   function save() {
-    setCompanyListStatus(props.company.id, status, reason).then(() => props.onResult(null), props.onResult)
+    setCompanyListStatus(c.id, status).then(() => props.onResult(null), props.onResult)
   }
 
   return (
@@ -23,11 +23,7 @@ export function CompanyListStatusEditor(props: { company: CompanyRecord; onResul
       <div className="row-fields">
         <label className="field">
           <span>{t('companies.listStatus')}</span>
-          <select
-            value={status ?? ''}
-            onChange={(e) => setStatus((e.target.value || null) as CompanyListStatus | null)}
-          >
-            <option value="">{t('companyStatus.none')}</option>
+          <select value={status} onChange={(e) => setStatus(e.target.value as CompanyListStatus)}>
             {COMPANY_LIST_STATUSES.map((s) => (
               <option key={s} value={s}>
                 {t(`companyStatus.${s}`)}
@@ -35,23 +31,40 @@ export function CompanyListStatusEditor(props: { company: CompanyRecord; onResul
             ))}
           </select>
         </label>
-        {status !== null && (
-          <label className="field">
-            <span>{t('companies.listReason')}</span>
-            <input value={reason} onChange={(e) => setReason(e.target.value)} />
-          </label>
-        )}
       </div>
       <small className="muted">
-        {status === null ? t('companyStatus.noneHint') : t(`companyStatus.${status}Hint`)}
-        {isBlacklisted(status) && ` ${t('companyStatus.blacklistHint')}`}
-        {status === props.company.status && props.company.statusSource === 'jobs' && ` ${t('companyStatus.autoHint')}`}
+        {t(`companyStatus.${status}Hint`)}{' '}
+        {t(isBlacklisted(status) ? 'companyStatus.blacklistHint' : 'companyStatus.notBanHint')}
+        {status === c.status && c.statusSource === 'jobs' && ` ${t('companyStatus.autoHint')}`}
       </small>
       <div className="toolbar">
-        <button disabled={!dirty} onClick={save}>
+        <button disabled={status === c.status} onClick={save}>
           {t('companies.saveListStatus')}
         </button>
       </div>
+      <details className="small">
+        <summary>{t('companyStatus.searchEffectTitle')}</summary>
+        <ul className="muted">
+          {COMPANY_LIST_STATUSES.map((s) => (
+            <li key={s}>
+              <strong>{t(`companyStatus.${s}`)}</strong> — {t(`companyStatus.${s}Hint`)}{' '}
+              {t(isBlacklisted(s) ? 'companyStatus.blacklistHint' : 'companyStatus.notBanHint')}
+            </li>
+          ))}
+        </ul>
+        <p className="muted">{t('companyStatus.orderHint')}</p>
+      </details>
+      <label className="checkbox small">
+        <input
+          type="checkbox"
+          checked={c.nameAmbiguous}
+          onChange={(e) =>
+            setCompanyNameAmbiguous(c.id, e.target.checked).then(() => props.onResult(null), props.onResult)
+          }
+        />
+        {t('companies.nameAmbiguous')}
+      </label>
+      {c.legacyReason && <p className="small muted">{t('companies.legacyReason', { reason: c.legacyReason })}</p>}
     </div>
   )
 }

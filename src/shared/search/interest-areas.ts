@@ -28,7 +28,38 @@ export interface InterestAreaSuggestion {
   /** Why it fits: the stored experience or wish it rests on. */
   basis: string
   examples: string[]
+  /** A short verbatim fragment of the resume, wishes or rules the basis rests on (checked by the app). */
+  quote?: string
 }
+
+/** 4.2: at most this many suggestions per model answer. Not a limit on the saved list. */
+export const MAX_AREA_SUGGESTIONS = 5
+/** 4.2: examples of products and tasks per suggestion. */
+export const MAX_SUGGESTION_EXAMPLES = 5
+export const MAX_AREA_BASIS_LENGTH = 500
+export const MAX_AREA_QUOTE_LENGTH = 200
+
+/**
+ * Suggestions waiting for the user's choice (4.3). Kept in the main process until picked or dismissed, so every
+ * window shows the same list; never saved on their own and never switched on without an explicit pick.
+ */
+export interface InterestAreaSuggestState {
+  running: boolean
+  suggestions: InterestAreaSuggestion[]
+  /** What the model said is missing in the profile for (better) suggestions. */
+  missing: string[]
+  /** When the shown suggestions were made; null = none. */
+  at: string | null
+}
+
+/** Outcome of one "Suggest areas from my experience" click. */
+export type InterestAreaSuggestResult =
+  /** No resume, wishes, preferred roles or interesting domains: the model is not asked. */
+  | { status: 'no_input' }
+  /** The model found nothing it could ground in the profile; `missing` says what to add. */
+  | { status: 'insufficient'; missing: string[] }
+  /** `repeats`: suggestions dropped by the app because they repeat a saved area. */
+  | { status: 'suggested'; count: number; repeats: number }
 
 export interface InterestArea {
   id: number

@@ -4,7 +4,7 @@ import { SearchResult, searchResultJsonSchema } from '../src/shared/search/resul
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../src/main/search/defaults'
 import { buildSearchPrompt } from '../src/main/search/prompt'
 import { parseSearchOutput } from '../src/main/search/service'
-import { LEGACY_COMPANIES, makeJob, makeResult, NOW } from './fixtures'
+import { LIST_COMPANIES, makeJob, makeResult, NOW } from './fixtures'
 
 /** Collects every object node in a JSON Schema. */
 function objects(node: unknown, out: Record<string, unknown>[] = []): Record<string, unknown>[] {
@@ -69,7 +69,7 @@ describe('buildSearchPrompt', () => {
     },
     preferences: { ...DEFAULT_PREFERENCES, countries: ['Germany', 'Armenia'], minSalary: 100000, currency: 'EUR' },
     criteria: DEFAULT_CRITERIA,
-    companies: LEGACY_COMPANIES,
+    companies: LIST_COMPANIES,
     seenJobs: [
       { company: 'Wolt', title: 'Senior Frontend Engineer', url: 'https://careers.wolt.com/x', atsJobId: null }
     ],

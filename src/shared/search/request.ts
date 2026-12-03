@@ -86,24 +86,30 @@ export const EMPTY_CRITERIA: SearchCriteria = {
   soft: { preferredRoles: [], interestingDomains: [] }
 }
 
+/**
+ * Company statuses in the order of the interaction with the employer (plan 3.10). The order is for display only:
+ * a company is never moved down the list on its own, and "excluded" is not a step after "rejected".
+ */
 export const COMPANY_LIST_STATUSES = [
-  'rejected', // the user was rejected: never suggest again (blacklist)
-  'excluded', // excluded by the user or by a rule: never suggest again (blacklist)
-  'known', // already in the user's list: suggest only a NEW matching role, marked as known
-  'needs_clarification', // ambiguous name: do not merge with similar names
-  'applied', // the user applied to a job there (also set from job statuses)
-  'interview' // the user is interviewing there (also set from job statuses)
+  'known', // saved, no application yet: the initial state of every company; not a ban
+  'applied', // the user applied to a job there (also set from job statuses); not a ban
+  'interview', // the user is interviewing there (also set from job statuses); not a ban
+  'rejected', // the employer rejected the user ("Rejected me"): blacklist
+  'excluded' // the user explicitly excluded the company: blacklist, never lifted by job statuses
 ] as const
 
 export type CompanyListStatus = (typeof COMPANY_LIST_STATUSES)[number]
 
-/** Who set a company's list status: the user by hand, or the rule over its jobs' application statuses. */
+/** The state every new company starts in (replaces the former "not on the list" and empty status). */
+export const DEFAULT_COMPANY_STATUS: CompanyListStatus = 'known'
+
+/** Who set a company's status: the user by hand, or the rule over its jobs' application statuses; null = default. */
 export type CompanyStatusSource = 'manual' | 'jobs'
 
 /**
  * Statuses that are an explicit blacklist: such a company is never stored as a job, whatever the model says.
- * "known" is NOT a ban (only "not a new company"); "needs_clarification" only forbids merging similar names.
- * A low company rating (later) never adds a company here.
+ * "Rejected me" (the employer's decision) and "Excluded" (the user's decision) both block repeat searches.
+ * "known", "applied" and "interview" are not a ban. A low company rating never adds a company here.
  */
 export const BLACKLIST_STATUSES = ['rejected', 'excluded'] as const satisfies readonly CompanyListStatus[]
 
@@ -114,7 +120,8 @@ export function isBlacklisted(status: CompanyListStatus | null): boolean {
 export interface CompanyListEntry {
   name: string
   status: CompanyListStatus
-  reason: string
+  /** The name is ambiguous: never merge it with similar names (separate from the status, plan 3.10). */
+  ambiguousName?: true
 }
 
 /** Roles already stored, so the model does not report them as new. */
@@ -137,11 +144,27 @@ export interface SearchParams {
   language: 'en' | 'ru'
 }
 
+/** A preference as the search gets it (Stage 5): the user's own wish or an unchanged model conclusion. */
+export interface PromptSignal {
+  origin: 'user' | 'model'
+  text: string
+  direction: 'more' | 'less'
+  tentative: boolean
+}
+
 export interface SearchRequest {
   resume: Resume | null
   preferences: Preferences
   criteria: SearchCriteria
   companies: CompanyListEntry[]
   seenJobs: SeenJob[]
+  /** Stage 5: switched-on preferences of both profiles (empty = none used). */
+  signals?: { company: PromptSignal[]; job: PromptSignal[] }
+  /** Stage 5: switched-on interest areas. */
+  areas?: { name: string; description: string; examples: string[] }[]
+  /** Stage 5: "auto" (text empty: the model chooses), "choose" (picked options) or "custom" (the user's text). */
+  direction?: { mode: 'auto' | 'choose' | 'custom'; text: string }
+  /** Stage 5: recent directions, to try something different. */
+  history?: { at: string; mode: string; text: string }[]
   params: SearchParams
 }

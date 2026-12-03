@@ -71,7 +71,7 @@ export function ResumeCard(props: {
     : ''
 
   return (
-    <div className="card">
+    <div className="card" id="profile-resume-card">
       <h3>{t('profile.resume')}</h3>
 
       {!resume && !writing ? (

@@ -88,11 +88,14 @@ export const companies = sqliteTable(
     id: integer('id').primaryKey(),
     name: text('name').notNull(),
     normalizedName: text('normalized_name').notNull().unique(),
-    /** Status-list entry; null = not on the list. */
-    status: text('status').$type<(typeof COMPANY_LIST_STATUSES)[number]>(),
+    /** Interaction status (plan 3.10); every company starts as "known". */
+    status: text('status').$type<(typeof COMPANY_LIST_STATUSES)[number]>().notNull().default('known'),
+    /** Reason typed for a status before plan 3.10: history only, not shown as a field and not sent to searches. */
     reason: text('reason').notNull().default(''),
-    /** Who set `status`: the user ("manual") or the rule over job statuses ("jobs"); null when no status. */
+    /** Who set `status`: the user ("manual") or the rule over job statuses ("jobs"); null = initial "known". */
     statusSource: text('status_source').$type<CompanyStatusSource>(),
+    /** Ambiguous name (formerly the "needs_clarification" status): never merged with similar names. */
+    nameAmbiguous: integer('name_ambiguous', { mode: 'boolean' }).notNull().default(false),
     website: text('website'),
     product: text('product'),
     industry: text('industry'),
@@ -116,8 +119,8 @@ export const companies = sqliteTable(
   (t) => [
     index('companies_status')
       .on(t.status)
-      .where(sql`${t.status} IS NOT NULL`),
-    check('companies_status_check', oneOf('status', COMPANY_LIST_STATUSES, true)),
+      .where(sql`${t.status} <> 'known'`),
+    check('companies_status_check', oneOf('status', COMPANY_LIST_STATUSES)),
     check('companies_status_source_check', oneOf('status_source', ['manual', 'jobs'], true)),
     check('companies_rating_check', oneOf('rating', COMPANY_RATINGS, true)),
     check('companies_origin_check', oneOf('origin', COMPANY_ORIGINS))

@@ -46,12 +46,12 @@ export async function setCompanyNote(id: number, note: string | null): Promise<v
   apply(await window.api.companies.setNote(id, note))
 }
 
-export async function setCompanyListStatus(
-  id: number,
-  status: CompanyListStatus | null,
-  reason: string
-): Promise<void> {
-  apply(await window.api.companies.setListStatus(id, status, reason))
+export async function setCompanyListStatus(id: number, status: CompanyListStatus): Promise<void> {
+  apply(await window.api.companies.setListStatus(id, status))
+}
+
+export async function setCompanyNameAmbiguous(id: number, ambiguous: boolean): Promise<void> {
+  apply(await window.api.companies.setNameAmbiguous(id, ambiguous))
 }
 
 /** Basic information typed in by the user; an empty value clears the field. */

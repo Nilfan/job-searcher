@@ -6,14 +6,23 @@ import {
 } from '../../shared/search/result'
 import { appError, errorMessage } from '../../shared/errors'
 import { isBlacklisted } from '../../shared/search/request'
+import {
+  initialDraft,
+  launchChanges,
+  type LaunchChange,
+  type LaunchParams,
+  type LaunchPreview,
+  type LaunchState
+} from '../../shared/search/launch'
 import { randomUUID } from 'node:crypto'
-import type { Language, PromptPreview, RunSummary, RunTrigger } from '../../shared/types'
+import type { Language, RunSummary, RunTrigger } from '../../shared/types'
 import { classifyError } from '../codex-chat'
-import { droppedKey, type AppDb } from '../db'
+import { companyKey, droppedKey, type AppDb } from '../db'
 import { confirmedCountryTie, countryTieReason } from './country-rule'
 import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
 import { buildRepairPrompt, buildSearchPrompt } from './prompt'
+import { launchFingerprint, launchRequest, normalizeLaunchParams, runBlacklistKeys, savedLaunchParams } from './launch'
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000
 /** A previewed prompt must be confirmed within this time. */
@@ -62,6 +71,8 @@ export interface SearchServiceDeps {
   adapter: ResearchAdapter
   /** Model chosen in settings, for the run record. */
   model: () => string | null
+  /** Reasoning effort chosen in settings; null = the model's default. */
+  effort?: () => string | null
   /** Sign-in check; the fake adapter does not need it. */
   canUse: () => Promise<boolean>
   /** UI language; the model writes free-text fields in it. */
@@ -77,17 +88,21 @@ export interface SearchServiceDeps {
   gate?: AiGate
 }
 
-/** One search at a time: prompt from the database → Codex → validation (+1 repair) → company rules → SQLite. */
+interface PreparedRun {
+  prompt: string
+  params: LaunchParams
+  changes: LaunchChange[]
+}
+
+/**
+ * One search at a time. Stage 5: a manual run starts from the "Search parameters" dialog. The draft is validated
+ * into one snapshot; the prompt, the brief, the local checks and the run record all come from it. A scheduled
+ * run uses the saved settings (plan 5.5). Codex → validation (+1 repair) → company rules → SQLite.
+ */
 export class SearchService {
   private controller: AbortController | null = null
-  /** The latest previewed prompt; only this one can be confirmed. */
-  private preview_: {
-    id: string
-    prompt: string
-    createdAt: Date
-    lastRunId: number | null
-    preferenceSet: string
-  } | null = null
+  /** The latest previewed snapshot; only this one can be confirmed. */
+  private preview_: (PreparedRun & { id: string; createdAt: Date; lastRunId: number | null }) | null = null
 
   constructor(private readonly deps: SearchServiceDeps) {}
 
@@ -103,79 +118,98 @@ export class SearchService {
     return this.deps.now?.() ?? new Date()
   }
 
-  /** Throws a user-facing error if a search cannot start now. */
-  private async checkReady(options: { ignoreBusy?: boolean } = {}): Promise<void> {
-    const { db, adapter } = this.deps
-    if (this.controller && !options.ignoreBusy) throw appError('searchBusy')
-    if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
-    const profile = db.getProfile()
-    if (!db.getResume() && !profile.preferences.wishes.trim()) throw appError('needResumeOrWishes')
-    if (profile.preferences.countries.length === 0) throw appError('needCountry')
-  }
-
-  /** The prompt as it would be sent now, built from the database. */
-  buildPrompt(): string {
-    const { db } = this.deps
-    return buildSearchPrompt({
-      resume: db.getResume(),
-      preferences: db.getProfile().preferences,
-      criteria: db.getCriteria(),
-      companies: db.listCompanies(),
-      seenJobs: db.seenJobs(),
-      params: {
-        now: this.now().toISOString(),
-        timezone: this.deps.timezone ?? 'Asia/Yerevan',
-        maxJobs: 5,
-        maxRejected: 15,
-        language: this.deps.language?.() ?? 'en'
-      }
+  /** The saved parameters (what the dialog opens with, and what a scheduled run uses). */
+  savedParams(): LaunchParams {
+    return savedLaunchParams(this.deps.db, {
+      model: this.deps.model(),
+      effort: this.deps.effort?.() ?? null,
+      language: this.deps.language?.() ?? 'en'
     })
   }
 
-  /** Builds the prompt for a manual search and keeps it until it is confirmed with run(…, previewId). */
-  async preview(): Promise<PromptPreview> {
+  launchState(): LaunchState {
+    const saved = this.savedParams()
+    return { saved, initial: initialDraft(saved), fingerprint: launchFingerprint(saved) }
+  }
+
+  /**
+   * Throws a user-facing error if a search cannot start now. Plan 4.7: a saved, non-empty resume is required
+   * (wishes alone are not enough). Checked here too, not only by the disabled button, so neither a direct IPC call
+   * nor an outdated window can skip it. Leaving the resume out of one run in the dialog is still allowed.
+   */
+  private async checkReady(options: { ignoreBusy?: boolean } = {}): Promise<void> {
+    const { adapter, db } = this.deps
+    if (this.controller && !options.ignoreBusy) throw appError('searchBusy')
+    if (!db.getResume()?.text.trim()) throw appError('needResume')
+    if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+  }
+
+  /** The parameters themselves must allow a search: a resume or wishes, and at least one country. */
+  private static checkParams(params: LaunchParams): void {
+    if (!(params.resume?.include && params.resume.text.trim()) && !params.wishes.trim())
+      throw appError('needResumeOrWishes')
+    if (params.countries.length === 0) throw appError('needCountry')
+  }
+
+  private promptFor(params: LaunchParams): string {
+    return buildSearchPrompt(launchRequest(params, this.now().toISOString(), this.deps.timezone ?? 'Asia/Yerevan'))
+  }
+
+  /** The prompt a search would send with the saved settings (scheduled runs, the preview script). */
+  buildPrompt(): string {
+    return this.promptFor(this.savedParams())
+  }
+
+  /**
+   * Validates the dialog's draft into the run's snapshot and builds the prompt from it. Nothing is sent and
+   * nothing is saved. `fingerprint` (from launchState) tells whether the saved settings changed meanwhile:
+   * that is reported, and the draft is not replaced by them.
+   */
+  async preview(draft?: unknown, fingerprint?: string): Promise<LaunchPreview> {
     await this.checkReady()
-    const prompt = this.buildPrompt()
+    const saved = this.savedParams()
+    // No draft: the saved settings as they are.
+    const params = normalizeLaunchParams(draft ?? saved, saved)
+    SearchService.checkParams(params)
+    const prompt = this.promptFor(params)
     const createdAt = this.now()
     const id = randomUUID()
-    this.preview_ = { id, prompt, createdAt, lastRunId: this.deps.db.lastRunId(), preferenceSet: this.preferenceSet() }
-    return {
+    this.preview_ = {
       id,
       prompt,
+      params,
+      changes: launchChanges(saved, params),
+      createdAt,
+      lastRunId: this.deps.db.lastRunId()
+    }
+    return {
+      id,
+      params,
+      prompt,
       schemaChars: JSON.stringify(searchResultJsonSchema()).length,
-      model: this.deps.model(),
-      createdAt: createdAt.toISOString()
+      model: params.model,
+      createdAt: createdAt.toISOString(),
+      savedChanged: fingerprint !== undefined && fingerprint !== launchFingerprint(saved)
     }
   }
 
   /**
-   * Revisions of both effective preference sets (Stage 3.7) and the search rules (Stage 3.8): any change to them
-   * outdates a prepared prompt.
+   * The confirmed snapshot; refuses an unknown or old one, or one made before another run (the stored roles it
+   * lists are no longer complete). Changes to the saved settings do not outdate it: the user confirmed this draft.
    */
-  private preferenceSet(): string {
-    // The hard rules too (Stage 3.8: changing the exclusion countries needs a new preview).
-    return `${this.deps.db.preferenceSetRevision('company')}:${this.deps.db.preferenceSetRevision('job')}:${JSON.stringify(this.deps.db.getCriteria())}`
-  }
-
-  /**
-   * The confirmed preview's prompt; refuses an unknown, old, or outdated one (another run happened since, or the
-   * preferences the search would use changed).
-   */
-  private takePreview(previewId: string): string {
+  private takePreview(previewId: string): PreparedRun {
     const p = this.preview_
     if (!p || p.id !== previewId) throw appError('promptExpired')
     this.preview_ = null
     const stale =
-      this.now().getTime() - p.createdAt.getTime() > PREVIEW_TTL_MS ||
-      this.deps.db.lastRunId() !== p.lastRunId ||
-      this.preferenceSet() !== p.preferenceSet
+      this.now().getTime() - p.createdAt.getTime() > PREVIEW_TTL_MS || this.deps.db.lastRunId() !== p.lastRunId
     if (stale) throw appError('promptExpired')
-    return p.prompt
+    return p
   }
 
   /**
-   * Runs a search. A manual run sends exactly the prompt the user confirmed (previewId);
-   * a scheduled run builds the prompt itself.
+   * Runs a search. A manual run sends exactly the confirmed snapshot and prompt (previewId); a scheduled run
+   * uses the saved settings.
    */
   async run(onProgress: ProgressFn, trigger: RunTrigger = 'manual', previewId?: string): Promise<RunSummary> {
     const { db, adapter } = this.deps
@@ -184,25 +218,34 @@ export class SearchService {
     const release = this.deps.gate?.claim('search', trigger === 'schedule' ? 'schedule' : 'manual') ?? (() => {})
     const controller = new AbortController()
     this.controller = controller
-    let prompt: string
+    let prepared: PreparedRun
     try {
       await this.checkReady({ ignoreBusy: true })
-      prompt = previewId ? this.takePreview(previewId) : this.buildPrompt()
+      if (previewId) prepared = this.takePreview(previewId)
+      else {
+        const params = this.savedParams()
+        SearchService.checkParams(params)
+        prepared = { params, prompt: this.promptFor(params), changes: [] }
+      }
     } catch (e) {
       this.controller = null
       release()
       throw e
     }
+    const { prompt, params } = prepared
 
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    const runId = db.startRun(adapter.name, this.deps.model(), trigger, this.now(), prompt)
+    const runId = db.startRun(adapter.name, params.model ?? this.deps.model(), trigger, this.now(), prompt)
+    db.recordDirection(runId, params, prepared.changes, this.now())
     this.deps.onStarted?.(runId, trigger)
     let rawOutput: string | null = null
 
     try {
       const schema = searchResultJsonSchema()
       // The search itself researches the web; offline tasks (e.g. building preferences) use web: 'off'.
-      const session = adapter.startSession({ web: 'live' })
+      const session = adapter.startSession(
+        params.model || params.effort ? { web: 'live', model: params.model, effort: params.effort } : { web: 'live' }
+      )
 
       onProgress('sent')
       rawOutput = await session.ask(prompt, schema, controller.signal, onProgress)
@@ -227,14 +270,18 @@ export class SearchService {
         return failed
       }
 
-      // App rule: a blacklisted company ("rejected"/"excluded") is never stored as a job, whatever the model said.
+      // App rule: a company on this run's blacklist ("rejected"/"excluded" not lifted for the run, or excluded for
+      // the run) is never stored as a job, whatever the model said. The snapshot decides, not the saved list.
       const rejected: RejectedCandidate[] = [...outcome.result.rejected]
       const droppedFindings = new Map<string, JobFinding>()
-      const countries = db.getCriteria().hard.excludedCompanyCountries
+      const countries = params.criteria.hard.excludedCompanyCountries
+      const blacklist = runBlacklistKeys(params)
       let stored = 0
+      let newJobs = 0
       for (const job of outcome.result.jobs) {
-        const status = db.companyStatus(job.company)
-        if (isBlacklisted(status)) {
+        const listed = blacklist.get(companyKey(job.company))
+        if (listed) {
+          const status = isBlacklisted(listed.status) ? listed.status : 'excluded for this run'
           const candidate: RejectedCandidate = {
             company: job.company,
             title: job.title,
@@ -267,7 +314,25 @@ export class SearchService {
           droppedFindings.set(droppedKey(candidate), job)
           continue
         }
-        db.upsertJob(runId, job, adapter.name === 'fake')
+        // Plan 5.1: the job limit counts matching, verified, NEW jobs that passed the app's own rules. Once it is
+        // reached the run is complete: further new jobs are not stored as found but kept in Dropped jobs (they can
+        // be added from there). A job found again (already stored) does not count and is still updated.
+        if (newJobs >= params.maxJobs && !db.isStoredJob(job)) {
+          const candidate: RejectedCandidate = {
+            company: job.company,
+            title: job.title,
+            url: job.url,
+            summary: job.summary,
+            locations: job.locations.map((l) => l.text),
+            techStack: job.techStack,
+            reason: 'over_limit',
+            details: `Dropped by the app: the job limit of this run (${params.maxJobs}) was already reached`
+          }
+          rejected.push(candidate)
+          droppedFindings.set(droppedKey(candidate), job)
+          continue
+        }
+        if (db.upsertJob(runId, job, adapter.name === 'fake').change === 'new') newJobs++
         stored++
       }
       db.recordDropped(runId, rejected, this.now(), droppedFindings)

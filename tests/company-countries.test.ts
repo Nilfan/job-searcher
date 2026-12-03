@@ -97,7 +97,7 @@ describe('migration of stored data', () => {
 
   it('turns the old checkbox into a country list and old Ukraine evidence into the Ukraine entry', () => {
     const company = db.addCompany('Acme')
-    db.setCompanyListStatusById(company, 'excluded', 'Ukraine office')
+    db.setCompanyListStatusById(company, 'excluded')
     const { jobId } = db.upsertJob(null, makeJob(), false)
     const oldTies = { result: 'confirmed', summary: 'Kyiv R&D', evidence }
     const { countryTies: _, ...rest } = makeJob() as JobFinding & { countryTies: unknown }
@@ -130,8 +130,8 @@ describe('migration of stored data', () => {
     expect(raw.countryTies).toEqual([{ country: 'UA', result: 'confirmed', links: [], summary: 'Kyiv R&D', evidence }])
     expect(db.getJob(jobId)!.finding.countryTies[0]).toMatchObject({ country: 'UA', evidence })
     expect(db.listDropped()[0].reason).toBe('company_country')
-    // The blacklist entry and its reason are not touched.
-    expect(db.getCompany(company)).toMatchObject({ status: 'excluded', reason: 'Ukraine office' })
+    // The blacklist entry is not touched.
+    expect(db.getCompany(company)).toMatchObject({ status: 'excluded', statusSource: 'manual' })
   })
 
   it('a switched-off checkbox becomes an empty list; running it twice changes nothing', () => {
@@ -229,7 +229,7 @@ describe('the rule in the search', () => {
       const dropped = db.listDropped().find((d) => d.company === 'Confirmed Co')!
       expect(dropped.reason).toBe('company_country')
       expect(dropped.details).toContain('confirmed office in Poland (PL)')
-      expect(db.getCompany(id)).toMatchObject({ rating: 4, note: 'Great product', status: null })
+      expect(db.getCompany(id)).toMatchObject({ rating: 4, note: 'Great product', status: 'known' })
     }
   })
 
@@ -240,10 +240,16 @@ describe('the rule in the search', () => {
     expect(confirmedCountryTie(makeJob({ countryTies: [tie()] }), [])).toBeNull()
   })
 
-  it('changing the countries outdates a prepared search preview', async () => {
+  it('a confirmed preview keeps its countries when the saved ones change meanwhile (plan 5.5)', async () => {
     const { s } = search([])
-    const before = await s.preview()
+    const { fingerprint } = s.launchState()
+    const before = await s.preview(undefined, fingerprint)
+    expect(before.savedChanged).toBe(false)
     setCountries(['PL'])
-    await expect(s.run(() => {}, 'manual', before.id)).rejects.toThrow(/E:promptExpired/)
+    // The change is reported on the next preview, and the confirmed snapshot is not replaced by it.
+    expect((await s.preview(before.params, fingerprint)).savedChanged).toBe(true)
+    const again = await s.preview(before.params, fingerprint)
+    const run = await s.run(() => {}, 'manual', again.id)
+    expect(run.prompt).not.toContain('Poland (PL)')
   })
 })

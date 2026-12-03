@@ -1,3 +1,4 @@
+import { isBlacklisted } from '@contract/search/request'
 import type { CompanyRecord } from '@contract/types'
 import { CompletenessBadge } from '@/entities/company'
 import { useJobs } from '@/entities/job'
@@ -10,7 +11,7 @@ import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 
 /**
- * One company: my rating and note, what is known (with sources) and what is not, its status-list entry,
+ * One company: my rating and note, what is known (with sources) and what is not, its status,
  * and the jobs linked to it. Company and job ratings are shown side by side but stay independent.
  */
 export function CompanyCard(props: { company: CompanyRecord; onResult(error: unknown): void }) {
@@ -41,10 +42,13 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
         {c.name}
         <span className="badge">{t(`companyOrigin.${c.origin}`)}</span>
         {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
-        {c.status && (
-          <span className={`badge ${c.status === 'rejected' || c.status === 'excluded' ? 'bad' : ''}`}>
-            {t(`companyStatus.${c.status}`)}
-            {c.statusSource === 'jobs' && ` · ${t('companyStatus.auto')}`}
+        <span className={`badge ${isBlacklisted(c.status) ? 'bad' : ''}`} title={t(`companyStatus.${c.status}Hint`)}>
+          {t(`companyStatus.${c.status}`)}
+          {c.statusSource === 'jobs' && ` · ${t('companyStatus.auto')}`}
+        </span>
+        {c.nameAmbiguous && (
+          <span className="badge" title={t('companies.nameAmbiguous')}>
+            {t('companies.nameAmbiguousBadge')}
           </span>
         )}
       </h3>
@@ -171,7 +175,7 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
 
       <section>
         <h4>{t('companies.listTitle')}</h4>
-        <CompanyListStatusEditor key={`${c.id}:${c.status}:${c.reason}`} company={c} onResult={props.onResult} />
+        <CompanyListStatusEditor key={`${c.id}:${c.status}`} company={c} onResult={props.onResult} />
       </section>
 
       <section>

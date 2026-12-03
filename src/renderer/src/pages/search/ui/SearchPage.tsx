@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { JobRow, RunSummary } from '@contract/types'
+import type { JobRow, RunLaunch, RunSummary } from '@contract/types'
 import { useJobs } from '@/entities/job'
 import { nextScheduledRun, useSchedules } from '@/entities/schedule'
 import { PromptDialog, promptMeta, useSearchRun } from '@/entities/search-run'
+import { useProfile } from '@/entities/profile'
 import { useSession } from '@/entities/session'
-import { StartSearchButton } from '@/features/start-search'
 import { useAppInfo } from '@/shared/config'
 import { translateError, useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 import { JobsTable } from '@/widgets/jobs-table'
+import { LaunchSearchButton } from '@/widgets/launch-search'
 import { PageTitle } from '@/shared/ui'
 
 /** The run's jobs with their current status and dates; `change` (new / seen) stays as the run recorded it. */
@@ -17,11 +18,18 @@ function withCurrentState(run: RunSummary, jobs: JobRow[]): RunSummary {
   return { ...run, jobs: run.jobs.map((j) => ({ ...j, ...byId.get(j.id), change: j.change })) }
 }
 
-export function SearchPage(props: { onOpenJobs(tab: 'found' | 'dropped'): void }) {
+export function SearchPage(props: {
+  onOpenJobs(tab: 'found' | 'dropped'): void
+  onOpenPreferences(kind: 'company' | 'job'): void
+  onOpenProfile(part?: 'resume'): void
+}) {
   const { t, locale } = useI18n()
   const { signedIn } = useSession()
   const { demoMode } = useAppInfo()
   const canSearch = signedIn || demoMode
+  // Plan 4.7: no search without a saved resume (wishes alone are not enough); the service checks it too.
+  const profile = useProfile()
+  const hasResume = Boolean(profile?.resume?.text.trim())
   const { running, progress, lastRun } = useSearchRun()
   const { jobs } = useJobs()
   const nextScheduled = nextScheduledRun(useSchedules())
@@ -40,7 +48,17 @@ export function SearchPage(props: { onOpenJobs(tab: 'found' | 'dropped'): void }
       <PageTitle title={t('search.title')} info={t('search.intro')} infoLabel={t('page.about')} />
 
       <div className="toolbar">
-        <StartSearchButton canSearch={canSearch} onResult={setError} />
+        <LaunchSearchButton
+          canSearch={canSearch && hasResume}
+          onResult={setError}
+          onOpenPreferences={props.onOpenPreferences}
+          onOpenProfile={props.onOpenProfile}
+        />
+        {profile && !hasResume && (
+          <button className="link need-resume" onClick={() => props.onOpenProfile('resume')}>
+            {t('search.needResume')}
+          </button>
+        )}
         {!canSearch && <span className="muted">{t('search.needSignIn')}</span>}
         {demoMode && <span className="badge demo">{t('search.demo')}</span>}
       </div>
@@ -77,6 +95,7 @@ export function SearchPage(props: { onOpenJobs(tab: 'found' | 'dropped'): void }
               dropped: run.rejected.length
             })}
             {run.error && <div className="error">{translateError(t, run.error, locale)}</div>}
+            {run.launch && <RunLaunchLine launch={run.launch} />}
             {run.notes && <div className="muted">{t('run.notes', { notes: run.notes })}</div>}
             {run.prompt && (
               <button className="link small" onClick={() => setShowRunPrompt(true)}>
@@ -125,6 +144,27 @@ export function SearchPage(props: { onOpenJobs(tab: 'found' | 'dropped'): void }
         meta={run?.prompt ? promptMeta(t, locale, run.prompt, run.model) : ''}
         onClose={() => setShowRunPrompt(false)}
       />
+    </div>
+  )
+}
+
+/** Stage 5: what the run was confirmed with, and how it differed from the saved settings. */
+function RunLaunchLine({ launch }: { launch: RunLaunch }) {
+  const { t } = useI18n()
+  return (
+    <div className="small">
+      {t('run.launch', { n: launch.maxJobs, mode: t(`launch.mode.${launch.mode}`) })}
+      {launch.direction && <span className="muted"> — {launch.direction.split('\n').join('; ')}</span>}
+      {launch.changes.length > 0 && (
+        <details>
+          <summary>{t('launch.changesTitle', { n: launch.changes.length })}</summary>
+          <ul>
+            {launch.changes.map((c, i) => (
+              <li key={i}>{t(`launch.change.${c.kind}`, { detail: c.detail })}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </div>
   )
 }

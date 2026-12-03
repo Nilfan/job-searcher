@@ -7,7 +7,7 @@ import { useI18n } from '@/shared/i18n'
 
 /** A place in the app: a section and, for Companies / Found jobs, their tab (plan 7.4). */
 export interface BadgeTarget {
-  section: 'search' | 'companies' | 'jobs' | 'chat'
+  section: 'search' | 'companies' | 'jobs' | 'chat' | 'profile'
   /** Companies: 'list' | 'preferences'; Jobs: 'found' | 'dropped' | 'preferences'. */
   tab?: 'list' | 'found' | 'dropped' | 'preferences'
 }
@@ -51,7 +51,9 @@ export function RunningBadge(props: { onOpen(target: BadgeTarget): void }) {
           preferences: { section: building === 'job' ? 'jobs' : 'companies', tab: 'preferences' },
           company_info: { section: 'companies', tab: 'list' },
           job_verify: { section: 'jobs', tab: 'found' },
-          chat: { section: 'chat' }
+          chat: { section: 'chat' },
+          interest_areas: { section: 'profile' },
+          directions: { section: 'search' }
         }
         props.onOpen(targets[activity.kind])
       }}

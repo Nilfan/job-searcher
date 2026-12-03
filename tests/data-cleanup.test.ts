@@ -58,7 +58,7 @@ function fill() {
   const acme = db.getJob(a.jobId)!.companyId!
   db.setCompanyRating(acme, 4)
   const blocked = db.addCompany('Blocked Co')
-  db.setCompanyListStatusById(blocked, 'excluded', 'Not for me')
+  db.setCompanyListStatusById(blocked, 'excluded')
   db.finishRun(runId, { status: 'completed', notes: '', queries: [], rejected: [], rawOutput: '' })
   db.recordDropped(runId, [dropped()])
   db.addCustomPreference('company', 'Developer tools', 'more')
@@ -105,8 +105,8 @@ describe('clearing one part', () => {
     expect(count('run_jobs')).toBe(0)
     expect(count('salary_facts')).toBe(0)
     expect(count('companies')).toBe(3)
-    expect(db.getCompany(f.beta)?.status).toBeNull()
-    expect(db.getCompany(f.blocked)).toMatchObject({ status: 'excluded', reason: 'Not for me' })
+    expect(db.getCompany(f.beta)?.status).toBe('known')
+    expect(db.getCompany(f.blocked)).toMatchObject({ status: 'excluded', statusSource: 'manual' })
     expect(db.getCompany(f.acme)?.rating).toBe(4)
     expect(db.feedbackRevision('job')).toBeGreaterThan(jobRevision)
     // The dropped job that had been added can be added again, without a copy.
@@ -246,7 +246,7 @@ describe('returning dropped jobs', () => {
   it('lifts only the manual exclusion and returns the chosen jobs, once', () => {
     const runId = db.startRun('fake', null)
     const blocked = db.addCompany('Blocked Co')
-    db.setCompanyListStatusById(blocked, 'excluded', 'Not for me')
+    db.setCompanyListStatusById(blocked, 'excluded')
     db.setCompanyRating(blocked, 2)
     db.recordDropped(runId, [
       dropped(),
@@ -263,7 +263,7 @@ describe('returning dropped jobs', () => {
     const other = list.find((d) => d.company === 'Other Co')!
 
     liftCompanyExclusion(db, blocked, [first.id, other.id])
-    expect(db.getCompany(blocked)).toMatchObject({ status: null, rating: 2 })
+    expect(db.getCompany(blocked)).toMatchObject({ status: 'known', rating: 2 })
     expect(db.listJobs().map((j) => j.url)).toEqual(['https://blocked.example/jobs/1']) // other company not touched
     expect(db.listDropped().find((d) => d.id === first.id)?.restoredJobId).not.toBeNull()
     // Repeating adds no copy; the company is no longer manually excluded.

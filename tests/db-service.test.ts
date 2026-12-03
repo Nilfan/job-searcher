@@ -14,6 +14,7 @@ let db: AppDb
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'js-db-'))
   db = new AppDb(join(dir, 'app.db'))
+  db.setResume('cv.txt', 'Senior Frontend Engineer with React') // plan 4.7: a search needs a saved resume
 })
 afterEach(() => {
   db.close()
@@ -33,16 +34,17 @@ describe('normalizeUrl', () => {
 })
 
 describe('AppDb', () => {
-  it('seeds the profile only; companies are never seeded, and a removed list entry stays removed', () => {
+  it('seeds the profile only; companies are never seeded, and a lifted status stays lifted', () => {
     expect(db.getProfile().preferences).toMatchObject({ countries: ['DE', 'AM'], currency: 'EUR' })
     expect(db.listCompanies()).toEqual([])
-    db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
+    expect(db.companyStatus('Langfuse')).toBeNull()
+    db.setCompanyListStatus('Langfuse', 'rejected')
     expect(db.companyStatus('Langfuse GmbH')).toBe('rejected')
-    db.setCompanyListStatus('Langfuse', null)
+    db.setCompanyListStatus('Langfuse', 'known')
     db.close()
     db = new AppDb(join(dir, 'app.db'))
-    expect(db.listCompanies()).toEqual([])
-    expect(db.companyStatus('Langfuse')).toBeNull()
+    expect(db.listCompanies()).toEqual([{ name: 'Langfuse', status: 'known' }])
+    expect(db.companyStatus('Langfuse')).toBe('known')
   })
 
   it('saves preferences and validates the currency', () => {
@@ -92,6 +94,7 @@ describe('AppDb', () => {
   })
 
   it('accepts a resume typed without a file', () => {
+    db.clearResume()
     db.saveResumeText('Typed resume text')
     expect(db.getResume()).toEqual({ fileName: null, edited: true, text: 'Typed resume text' })
   })
@@ -140,9 +143,11 @@ describe('AppDb', () => {
 })
 
 describe('SearchService (fake adapter, no Codex)', () => {
-  it('requires a resume or wishes, and at least one country', async () => {
-    db.savePreferences({ countries: ['Germany'], minSalary: null, currency: 'EUR', wishes: '' })
-    await expect(service(new FakeResearchAdapter()).run(() => {})).rejects.toThrow(/E:needResumeOrWishes/)
+  it('requires a saved resume (wishes alone are not enough) and at least one country', async () => {
+    db.clearResume()
+    db.savePreferences({ countries: ['Germany'], minSalary: null, currency: 'EUR', wishes: 'frontend' })
+    await expect(service(new FakeResearchAdapter()).run(() => {})).rejects.toThrow(/E:needResume$/)
+    db.setResume('cv.txt', 'Senior Frontend Engineer with React')
     db.savePreferences({ countries: [], minSalary: null, currency: 'EUR', wishes: 'frontend' })
     await expect(service(new FakeResearchAdapter()).run(() => {})).rejects.toThrow(/E:needCountry/)
   })
@@ -164,7 +169,7 @@ describe('SearchService (fake adapter, no Codex)', () => {
   })
 
   it('drops jobs from rejected/excluded companies even if the model returns them', async () => {
-    db.setCompanyListStatus('Langfuse', 'rejected', 'Rejected')
+    db.setCompanyListStatus('Langfuse', 'rejected')
     const result = makeResult([
       makeJob({ company: 'Langfuse', atsJobId: 'lf', url: 'https://jobs.ashbyhq.com/langfuse/1' }),
       makeJob()

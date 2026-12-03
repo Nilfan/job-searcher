@@ -50,12 +50,13 @@ describe('prompt preview before a manual search', () => {
     await expect(search.run(() => {}, 'manual', 'made-up')).rejects.toThrow(/E:promptExpired/)
   })
 
-  it('is out of date after the preferences the search would use change (Stage 3.7)', async () => {
-    const stale = await search.preview()
+  it('keeps the confirmed snapshot when saved preferences change meanwhile; the next preview sees them (Stage 5)', async () => {
+    const confirmed = await search.preview()
     db.addCustomPreference('company', 'Developer tools', 'more')
-    await expect(search.run(() => {}, 'manual', stale.id)).rejects.toThrow(/E:promptExpired/)
+    const run = await search.run(() => {}, 'manual', confirmed.id)
+    expect(run.prompt).not.toContain('Developer tools')
     const fresh = await search.preview()
-    await search.run(() => {}, 'manual', fresh.id)
+    expect(fresh.prompt).toContain('Developer tools')
   })
 
   it('is out of date after another run or after 30 minutes', async () => {
@@ -78,8 +79,16 @@ describe('prompt preview before a manual search', () => {
 
   it('is not built when the search cannot start', async () => {
     db.clearResume()
-    db.savePreferences({ countries: ['Germany'], minSalary: null, currency: 'EUR', wishes: '' })
-    await expect(search.preview()).rejects.toThrow(/E:needResumeOrWishes/)
+    db.savePreferences({ countries: ['Germany'], minSalary: null, currency: 'EUR', wishes: 'frontend' })
+    await expect(search.preview()).rejects.toThrow(/E:needResume$/)
+    // The resume typed in the app (no file) is enough; leaving it out of one run then needs wishes.
+    db.saveResumeText('Typed resume: React')
+    const d = structuredClone(search.launchState().saved)
+    d.resume!.include = false
+    d.wishes = ''
+    await expect(search.preview(d)).rejects.toThrow(/E:needResumeOrWishes/)
+    d.wishes = 'frontend'
+    await expect(search.preview(d)).resolves.toMatchObject({ params: { resume: { include: false } } })
   })
 
   it('scheduled searches run without confirmation and keep their prompt too', async () => {

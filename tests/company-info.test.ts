@@ -293,7 +293,7 @@ describe('update existing information (Stage 3.6 follow-up)', () => {
     })
     db.setCompanyRating(id, 4)
     db.setCompanyNote(id, 'Liked the team')
-    db.setCompanyListStatusById(id, 'known', 'met them')
+    db.setCompanyListStatusById(id, 'known')
     return id
   }
 

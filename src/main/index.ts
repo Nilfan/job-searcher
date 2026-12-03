@@ -37,6 +37,11 @@ import { JobVerifyService } from './job-verify/service'
 import { demoCompanyInfoAnswer } from './company-info/demo'
 import { demoPreferenceAnswer } from './preferences/demo'
 import { PreferenceService } from './preferences/service'
+import { DirectionService, demoDirectionAnswer } from './search/directions'
+import { normalizeLaunchParams, saveLaunchBlock } from './search/launch'
+import { SAVABLE_BLOCKS, type SavableBlock } from '../shared/search/launch'
+import { demoAreaSuggestAnswer } from './interest-areas/demo'
+import { InterestAreaService } from './interest-areas/service'
 import { DataService } from './data/service'
 import { DATA_PARTS, type DataPart } from '../shared/data'
 import { SearchService } from './search/service'
@@ -197,6 +202,7 @@ app.whenReady().then(() => {
       ? new FakeResearchAdapter(undefined, 1500)
       : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
     model: () => (DEMO_MODE ? null : settings.get().model),
+    effort: () => (DEMO_MODE ? null : settings.get().reasoningEffort),
     language: () => settings.getLanguage(),
     canUse: () => auth.canUse(),
     onStarted: (_runId, trigger) => broadcast({ type: 'search_started', trigger }),
@@ -204,6 +210,14 @@ app.whenReady().then(() => {
       broadcast({ type: 'search_finished', run })
       if (!DEMO_MODE) void refreshLimits() // a search spends plan usage
     }
+  })
+  // Stage 5: "Choose directions" in the search dialog, offline.
+  const directions = new DirectionService({
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter(() => demoDirectionAnswer(), 1000)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    canUse: () => auth.canUse()
   })
   // Clearing data on request (Stage 3.9): refused while a ChatGPT task that touches the part is running.
   const data = new DataService({ db, gate, resumeDir, broadcast: (type) => broadcast({ type }) })
@@ -218,6 +232,17 @@ app.whenReady().then(() => {
     language: () => settings.getLanguage(),
     canUse: () => auth.canUse(),
     onChanged: () => broadcast({ type: 'preferences_changed' })
+  })
+  // Interest-area suggestions (plan 4.2): offline sessions only, like preference profiles.
+  const areaSuggest = new InterestAreaService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoAreaSuggestAnswer(prompt), 1200)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onChanged: () => broadcast({ type: 'interest_areas_changed' })
   })
   // Verifying one job the user added by hand: a web check of its own link, with the app's model.
   const jobVerify = new JobVerifyService({
@@ -384,7 +409,25 @@ app.whenReady().then(() => {
     return db.getProfile()
   })
 
-  ipcMain.handle('search:preview', () => search.preview())
+  ipcMain.handle('search:launchState', () => search.launchState())
+  ipcMain.handle('search:preview', (_event, draft: unknown, fingerprint: unknown) =>
+    search.preview(draft, typeof fingerprint === 'string' ? fingerprint : undefined)
+  )
+  ipcMain.handle('search:suggestDirections', async (_event, draft: unknown) => {
+    const params = normalizeLaunchParams(draft, search.savedParams(), false)
+    const result = await directions.suggest(params)
+    if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
+    return result
+  })
+  ipcMain.handle('search:cancelDirections', () => directions.cancel())
+  ipcMain.handle('search:saveBlock', (_event, block: unknown, draft: unknown) => {
+    if (!SAVABLE_BLOCKS.includes(block as SavableBlock)) throw appError('badId')
+    const params = normalizeLaunchParams(draft, search.savedParams(), false)
+    const { notSaved } = saveLaunchBlock(db, block as SavableBlock, params)
+    for (const type of ['profile_changed', 'preferences_changed', 'interest_areas_changed'] as const)
+      broadcast({ type })
+    return { state: search.launchState(), notSaved }
+  })
   // A manual search always sends a prompt the user has seen and confirmed.
   ipcMain.handle('search:start', (_event, previewId: unknown) => {
     if (typeof previewId !== 'string') throw appError('promptExpired')
@@ -488,6 +531,8 @@ app.whenReady().then(() => {
   ipcMain.handle('data:clear', (_event, part: unknown) => {
     if (!DATA_PARTS.includes(part as DataPart)) throw appError('badId')
     data.clear(part as DataPart)
+    // Waiting area suggestions were made from the cleared data: they go too.
+    if (part === 'preferences' || part === 'all') areaSuggest.dismiss()
     return data.summary()
   })
   ipcMain.handle('companies:delete', (_event, companyId: unknown) => data.deleteCompany(id(companyId)))
@@ -556,6 +601,21 @@ app.whenReady().then(() => {
     db.deleteInterestArea(id(areaId))
     return interestAreasChanged()
   })
+  ipcMain.handle('interestAreas:suggestState', () => areaSuggest.state())
+  ipcMain.handle('interestAreas:suggest', async () => {
+    const result = await areaSuggest.suggest()
+    if (!DEMO_MODE && result.status !== 'no_input') void refreshLimits() // a request spends plan usage
+    return result
+  })
+  ipcMain.handle('interestAreas:cancelSuggest', () => areaSuggest.cancel())
+  ipcMain.handle('interestAreas:pickSuggestions', (_event, at: unknown, indexes: unknown) => {
+    if (typeof at !== 'string' || !Array.isArray(indexes)) throw appError('badId')
+    return areaSuggest.pick(
+      at,
+      indexes.filter((i): i is number => typeof i === 'number')
+    )
+  })
+  ipcMain.handle('interestAreas:dismissSuggestions', () => areaSuggest.dismiss())
 
   ipcMain.handle('companies:setBasicInfo', (_event, companyId: unknown, values: unknown) => {
     const v = (values ?? {}) as Record<string, unknown>
@@ -594,8 +654,12 @@ app.whenReady().then(() => {
     db.setCompanyNote(id(companyId), note(value))
     return companiesChanged()
   })
-  ipcMain.handle('companies:setListStatus', (_event, companyId: unknown, status: unknown, reason: unknown) => {
-    db.setCompanyListStatusById(id(companyId), (status ?? null) as CompanyListStatus | null, note(reason) ?? '')
+  ipcMain.handle('companies:setListStatus', (_event, companyId: unknown, status: unknown) => {
+    db.setCompanyListStatusById(id(companyId), status as CompanyListStatus)
+    return companiesChanged()
+  })
+  ipcMain.handle('companies:setNameAmbiguous', (_event, companyId: unknown, ambiguous: unknown) => {
+    db.setCompanyNameAmbiguous(id(companyId), ambiguous === true)
     return companiesChanged()
   })
 

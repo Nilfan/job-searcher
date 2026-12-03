@@ -41,6 +41,44 @@ function softLines(soft: SearchRequest['criteria']['soft']): string[] {
 const data = (value: unknown) => '```json\n' + JSON.stringify(value, null, 2) + '\n```'
 
 /**
+ * Stage 5: what the user chose for this run: preferences of both profiles, interest areas, the direction and
+ * recent directions. Only switched-on entries are here. None of them is a hard rule or a ban.
+ */
+function directionSections(request: SearchRequest): string {
+  const out: string[] = []
+  const signals = (title: string, items: NonNullable<SearchRequest['signals']>['company']) => {
+    if (!items.length) return
+    out.push(`# ${title} (ranking only, never a reason to reject on its own)
+- "user" = the candidate's own wish: weigh it above a "model" conclusion. "more" = look for and rank such roles higher; "less" = lower their priority. "tentative" = weak evidence.
+${data(items)}
+`)
+  }
+  signals('Company preferences', request.signals?.company ?? [])
+  signals('Job preferences', request.signals?.job ?? [])
+  if (request.areas?.length)
+    out.push(`# Interest areas (where to explore; not a ban on other areas)
+${data(request.areas)}
+`)
+  const d = request.direction
+  if (d && d.text)
+    out.push(`# Direction of this run (${d.mode === 'custom' ? "the candidate's own" : 'picked by the candidate'})
+<<<DIRECTION
+${d.text}
+DIRECTION>>>
+Search in this direction first. It never overrides a hard rule: a role that breaks one is still rejected.
+`)
+  else if (d)
+    out.push(`# Direction of this run: automatic
+Choose one to three concrete directions yourself (products, tasks, roles) from the candidate's resume, wishes, preferences and interest areas above. Name them at the start of "notes".
+`)
+  if (request.history?.length)
+    out.push(`# Recent directions (try something different unless the direction above says otherwise)
+${data(request.history.map((h) => ({ at: h.at, mode: h.mode, text: h.text || 'automatic' })))}
+`)
+  return out.join('\n')
+}
+
+/**
  * Prompt for one search run (one-shot: a new Codex thread per run, no memory of earlier runs).
  * All context comes from `request`, which the app builds from its database.
  * The answer must match `searchResultJsonSchema()`; the app validates it and applies its own rules after.
@@ -73,7 +111,6 @@ ${hardRuleLines(criteria.hard).join('\n')}
 # Soft preferences (use them to rank; never reject a role only because it misses one)
 ${softLines(criteria.soft).join('\n')}
 - Desired salary is a preference: an unknown salary is not a reason to reject.
-- Prefer roles with a real user-facing product scenario: what the user sees, what decision they make, which frontend problem is behind it. A label like "AI" or "DevTools" alone is not enough.
 
 `
 }
@@ -116,17 +153,17 @@ export function buildSearchPrompt(request: SearchRequest): string {
 
 ${candidateSections(request)}# Company list
 ${data(request.companies)}
-- "rejected" and "excluded" are the blacklist: never report as a job; put them in "rejected" with reason "company_on_list" only if you came across them.
-- "known", "applied", "interview": not a ban (the user knows the company, applied or is interviewing there); report only a NEW matching role, with companyAlreadyKnown = true.
-- "needs_clarification": treat names exactly; do not merge similar names (for example Peec AI and Peak AI).
+- "rejected" (the employer rejected the user) and "excluded" (the user excluded the company) are the blacklist: never report as a job; put them in "rejected" with reason "company_on_list" only if you came across them.
+- "known", "applied", "interview": not a ban (the user saved the company, applied or is interviewing there); report only a NEW matching role, with companyAlreadyKnown = true.
+- ambiguousName = true: treat the name exactly; do not merge it with similar names (for example Peec AI and Peak AI). Never merge different names in any case.
 
-# Roles already stored (not new)
+${directionSections(request)}# Roles already stored (not new)
 ${data(request.seenJobs)}
 Do not report these again, even under a different URL or ATS ID. A very similar re-post goes to "rejected" with reason "already_seen" and the new URL in details.
 
 # Verification, for every reported role
 ${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}# Output
-- Report at most ${params.maxJobs} roles. Zero to three strong roles are better than many weak ones; never pad the list.
+- Job limit: ${params.maxJobs}. Stop researching once you have found and verified ${params.maxJobs} matching, distinct new role(s); duplicates, rejected candidates and companies without a matching open role do not count. Report at most ${params.maxJobs} roles. Fewer (including zero) is fine: never relax a rule or pad the list to reach the limit.
 - List at most ${params.maxRejected} notable rejected candidates. For each: "summary" = one sentence about the role (what the team builds), its locations and tech stack if known, the official URL when you have it, and in "details" one short sentence naming the concrete reason (e.g. "Requires existing right to work in Germany").
 - experienceMatch.gaps must name concrete missing requirements.
 - searchedAt = ${params.now} (timezone ${params.timezone}).

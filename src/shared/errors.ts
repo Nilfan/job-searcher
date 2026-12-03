@@ -48,7 +48,12 @@ export const ERROR_CODES = [
   'notManualExclusion',
   'interestAreaEmpty',
   'interestAreaTooLong',
-  'interestAreaExists'
+  'interestAreaExists',
+  'areaSuggestionGone',
+  'badMaxJobs',
+  'directionEmpty',
+  'directionNotPicked',
+  'needResume'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

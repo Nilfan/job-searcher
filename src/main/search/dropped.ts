@@ -33,7 +33,7 @@ export function findingFromDropped(d: DroppedJob): JobFinding {
 }
 
 /**
- * Lifts the user's own exclusion of a company (a "rejected"/"excluded" list status set by hand) and returns the
+ * Lifts the user's own exclusion of a company (a "rejected"/"excluded" status set by hand; it returns to "known") and returns the
  * chosen dropped jobs of that company to the jobs list (Stage 3.9). Nothing else is lifted: a status that follows
  * the user's application statuses, other hard rules and invalid-job reasons stay, and returned jobs are not
  * marked as verified. Repeating it adds no copies. Returns the ids of the returned jobs.
@@ -50,7 +50,7 @@ export function liftCompanyExclusion(
   const manual = company.statusSource === 'manual' && (company.status === 'rejected' || company.status === 'excluded')
   if (!manual) throw appError('notManualExclusion')
   const mine = db.listDropped().filter((d) => d.companyNow?.id === companyId && droppedIds.includes(d.id))
-  db.setCompanyListStatusById(companyId, null, '', now)
+  db.setCompanyListStatusById(companyId, 'known', now)
   return mine.map((d) => restoreDropped(db, d.id, isDemo, now))
 }
 

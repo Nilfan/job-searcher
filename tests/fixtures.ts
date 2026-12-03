@@ -54,10 +54,18 @@ export function makeResult(jobs: JobFinding[] = [makeJob()]): SearchResult {
   return { searchedAt: NOW, queries: ['senior frontend react berlin'], jobs, rejected: [], notes: '' }
 }
 
-/** A status list like the one earlier versions seeded (test data; the app no longer seeds companies). */
-export const LEGACY_COMPANIES: CompanyListEntry[] = [
+/** A status list like the one earlier versions seeded, as stored before plan 3.10 (status + reason rows). */
+export const LEGACY_COMPANIES: { name: string; status: string; reason: string }[] = [
   { name: 'Langfuse', status: 'rejected', reason: 'Rejected' },
   { name: 'Grafana', status: 'excluded', reason: 'Excluded until changed manually' },
   { name: 'Peec AI', status: 'known', reason: 'Already on the list; not a new company' },
   { name: 'Peak AI', status: 'needs_clarification', reason: 'Name variant; do not merge with Peec AI' }
+]
+
+/** The same list as the search prompt gets it after plan 3.10: no reasons, ambiguity as a separate mark. */
+export const LIST_COMPANIES: CompanyListEntry[] = [
+  { name: 'Langfuse', status: 'rejected' },
+  { name: 'Grafana', status: 'excluded' },
+  { name: 'Peec AI', status: 'known' },
+  { name: 'Peak AI', status: 'known', ambiguousName: true }
 ]

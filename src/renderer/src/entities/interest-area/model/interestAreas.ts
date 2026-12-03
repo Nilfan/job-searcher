@@ -1,4 +1,9 @@
-import type { InterestArea, InterestAreaInput } from '@contract/search/interest-areas'
+import type {
+  InterestArea,
+  InterestAreaInput,
+  InterestAreaSuggestResult,
+  InterestAreaSuggestState
+} from '@contract/search/interest-areas'
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
 
@@ -44,4 +49,45 @@ export async function setInterestAreaActive(id: number, active: boolean): Promis
 
 export async function deleteInterestArea(id: number): Promise<void> {
   apply(await window.api.interestAreas.remove(id))
+}
+
+// ---- 4.2–4.3: suggestions waiting for the user's choice (kept in the main process, shared by all windows) ----
+
+const EMPTY_SUGGEST: InterestAreaSuggestState = { running: false, suggestions: [], missing: [], at: null }
+
+const suggestStore = createStore<InterestAreaSuggestState>(EMPTY_SUGGEST, (s) => {
+  const load = () =>
+    window.api.interestAreas.suggestState().then(
+      (state) => s.set(state),
+      () => {}
+    )
+  void load()
+  onAppEvent((e) => {
+    if (e.type === 'interest_areas_changed') void load()
+  })
+})
+
+export function useAreaSuggestions(): InterestAreaSuggestState {
+  return useStore(suggestStore)
+}
+
+/** "Suggest areas from my experience". Nothing is saved until the user picks suggestions. */
+export function suggestInterestAreas(): Promise<InterestAreaSuggestResult> {
+  return window.api.interestAreas.suggest()
+}
+
+export function cancelAreaSuggestions(): Promise<void> {
+  return window.api.interestAreas.cancelSuggest()
+}
+
+export async function pickAreaSuggestions(at: string, indexes: number[]): Promise<{ added: number; skipped: number }> {
+  const result = await window.api.interestAreas.pickSuggestions(at, indexes)
+  apply(await window.api.interestAreas.list())
+  suggestStore.set(await window.api.interestAreas.suggestState())
+  return result
+}
+
+export async function dismissAreaSuggestions(): Promise<void> {
+  await window.api.interestAreas.dismissSuggestions()
+  suggestStore.set(EMPTY_SUGGEST)
 }

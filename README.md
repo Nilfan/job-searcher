@@ -88,6 +88,9 @@ npm run format:check                # Prettier (npm run format to fix)
 npm test                            # Vitest; test adapter, no plan usage
 npm run search:preview              # print the search prompt (no Codex call)
 npm run search:preview -- --schema  # print the answer JSON Schema
+npm run ui:shots                    # screenshots of every section and the search dialog (demo mode, no plan usage)
+npm run ui:check-launch             # end-to-end check of the search dialog in the real app (demo mode, no plan usage)
+npm run ui:check-readiness          # Jobs menu and resume readiness in the real app (demo mode, no plan usage)
 npm run smoke                       # REAL Codex call (after signing in through the app)
 ```
 

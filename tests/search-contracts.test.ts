@@ -9,7 +9,7 @@ import { normalizeCriteria } from '../src/main/search/criteria'
 import { DEFAULT_CRITERIA } from '../src/main/search/defaults'
 import { SearchService } from '../src/main/search/service'
 import { EMPTY_CRITERIA, isBlacklisted } from '../src/shared/search/request'
-import { LEGACY_COMPANIES, makeJob, makeResult } from './fixtures'
+import { LIST_COMPANIES, makeJob, makeResult } from './fixtures'
 
 let dir: string
 let db: AppDb
@@ -17,6 +17,7 @@ let db: AppDb
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'js-contracts-'))
   db = new AppDb(join(dir, 'app.db'))
+  db.setResume('cv.txt', 'Senior Frontend Engineer with React') // plan 4.7: a search needs a saved resume
 })
 afterEach(() => {
   db.close()
@@ -112,19 +113,24 @@ describe('company list statuses', () => {
     expect(isBlacklisted('rejected')).toBe(true)
     expect(isBlacklisted('excluded')).toBe(true)
     expect(isBlacklisted('known')).toBe(false)
-    expect(isBlacklisted('needs_clarification')).toBe(false)
+    expect(isBlacklisted('applied')).toBe(false)
+    expect(isBlacklisted('interview')).toBe(false)
     expect(isBlacklisted(null)).toBe(false)
   })
 
   it('stores a new role at a "known" company, and does not merge similar names', async () => {
-    for (const c of LEGACY_COMPANIES) db.setCompanyListStatus(c.name, c.status, c.reason)
+    for (const c of LIST_COMPANIES) {
+      const id = db.setCompanyListStatus(c.name, c.status)
+      if (c.ambiguousName) db.setCompanyNameAmbiguous(id, true)
+    }
     const result = makeResult([
       makeJob({ company: 'Peec AI', atsJobId: 'p1', url: 'https://jobs.ashbyhq.com/peec/1' }),
       makeJob({ company: 'Peak AI', atsJobId: 'p2', url: 'https://jobs.ashbyhq.com/peak/2' })
     ])
     const run = await service(new FakeResearchAdapter(() => JSON.stringify(result))).run(() => {})
     expect(run.jobs.map((j) => j.company).sort()).toEqual(['Peak AI', 'Peec AI'])
-    expect(db.companyStatus('Peak AI')).toBe('needs_clarification')
+    expect(db.companyStatus('Peak AI')).toBe('known')
+    expect(db.getCompany(db.companyIdFor('Peak AI', 'user'))?.nameAmbiguous).toBe(true)
     expect(db.companyStatus('Peec AI')).toBe('known')
   })
 })

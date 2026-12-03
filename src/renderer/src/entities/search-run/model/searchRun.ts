@@ -1,3 +1,4 @@
+import type { LaunchParams, LaunchPreview, LaunchState, SavableBlock } from '@contract/search/launch'
 import type { RunSummary, RunTrigger } from '@contract/types'
 import { onAppEvent } from '@/shared/api'
 import type { MessageKey } from '@/shared/i18n'
@@ -41,3 +42,14 @@ export function useSearchRun(): SearchRunState {
 export function cancelSearch(): void {
   void window.api.search.cancel()
 }
+
+// ---- Stage 5: the "Search parameters" dialog ----
+
+export const loadLaunchState = (): Promise<LaunchState> => window.api.search.launchState()
+export const previewLaunch = (draft: LaunchParams, fingerprint: string): Promise<LaunchPreview> =>
+  window.api.search.preview(draft, fingerprint)
+/** Sends exactly the confirmed snapshot; resolves when the run ends. */
+export const startLaunch = (previewId: string): Promise<RunSummary> => window.api.search.start(previewId)
+export const suggestDirections = (draft: LaunchParams) => window.api.search.suggestDirections(draft)
+export const cancelDirections = (): Promise<void> => window.api.search.cancelDirections()
+export const saveLaunchBlock = (block: SavableBlock, draft: LaunchParams) => window.api.search.saveBlock(block, draft)

@@ -2,6 +2,7 @@ export {
   addCompany,
   setCompanyBasicInfo,
   setCompanyListStatus,
+  setCompanyNameAmbiguous,
   setCompanyNote,
   setCompanyRating,
   useCompanies

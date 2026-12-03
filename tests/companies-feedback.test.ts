@@ -13,6 +13,7 @@ let db: AppDb
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'js-companies-'))
   db = new AppDb(join(dir, 'app.db'))
+  db.setResume('cv.txt', 'Senior Frontend Engineer with React') // plan 4.7: a search needs a saved resume
 })
 afterEach(() => {
   db.close()
@@ -33,7 +34,10 @@ describe('adding a company by name', () => {
     expect(db.getCompany(id)).toMatchObject({
       name: 'Acme Labs',
       origin: 'user',
-      status: null,
+      status: 'known',
+      statusSource: null,
+      nameAmbiguous: false,
+      legacyReason: null,
       rating: null,
       note: null,
       website: null,
@@ -42,7 +46,7 @@ describe('adding a company by name', () => {
       jobCount: 0,
       facts: { tasks: [], stack: [], hiringGeography: [], sources: [], unknowns: [] }
     })
-    expect(db.listCompanies()).toEqual([]) // a card, not a status-list entry
+    expect(db.listCompanies()).toEqual([{ name: 'Acme Labs', status: 'known' }]) // every company starts as Known
   })
 
   it('refuses empty, too long and duplicate names (legal suffixes ignored)', () => {
@@ -60,22 +64,29 @@ describe('adding a company by name', () => {
   })
 })
 
-describe('company list status by id', () => {
-  it('puts a company on and off the list without touching its rating or note', () => {
+describe('company status by id', () => {
+  it('changes the status without a reason and without touching its rating or note', () => {
     const id = db.addCompany('Acme')
     db.setCompanyRating(id, 3)
     db.setCompanyNote(id, 'nice product')
-    db.setCompanyListStatusById(id, 'excluded', '  Ukraine office  ')
+    db.setCompanyListStatusById(id, 'excluded')
     expect(db.companyStatus('Acme')).toBe('excluded')
-    expect(db.getCompany(id)).toMatchObject({ reason: 'Ukraine office', rating: 3, note: 'nice product' })
-    db.setCompanyListStatusById(id, null, 'ignored')
-    expect(db.getCompany(id)).toMatchObject({ status: null, reason: '', rating: 3 })
-    expect(() => db.setCompanyListStatusById(id, 'banned' as never, '')).toThrow(/E:unknownStatus/)
-    expect(() => db.setCompanyListStatusById(999, null, '')).toThrow(/E:notFound/)
+    expect(db.getCompany(id)).toMatchObject({
+      statusSource: 'manual',
+      legacyReason: null,
+      rating: 3,
+      note: 'nice product'
+    })
+    db.setCompanyListStatusById(id, 'known')
+    expect(db.getCompany(id)).toMatchObject({ status: 'known', statusSource: 'manual', rating: 3 })
+    expect(() => db.setCompanyListStatusById(id, null as never)).toThrow(/E:unknownStatus/)
+    expect(() => db.setCompanyListStatusById(id, 'needs_clarification' as never)).toThrow(/E:unknownStatus/)
+    expect(() => db.setCompanyListStatusById(id, 'banned' as never)).toThrow(/E:unknownStatus/)
+    expect(() => db.setCompanyListStatusById(999, 'known')).toThrow(/E:notFound/)
   })
 
   it('a company put on the blacklist by hand drops its jobs from the next search', async () => {
-    db.setCompanyListStatusById(db.addCompany('Example GmbH (DEMO)'), 'rejected', 'Rejected')
+    db.setCompanyListStatusById(db.addCompany('Example GmbH (DEMO)'), 'rejected')
     const run = await search()
     expect(run.jobs).toHaveLength(0)
     expect(run.rejected[0]).toMatchObject({ reason: 'company_on_list' })
@@ -104,7 +115,7 @@ describe('found jobs and company cards', () => {
       name: 'Brand New Co',
       origin: 'search',
       rating: null,
-      status: null,
+      status: 'known',
       jobCount: 1
     })
   })

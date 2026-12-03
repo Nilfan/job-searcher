@@ -13,6 +13,7 @@ let db: AppDb
 beforeEach(() => {
   dir = mkdtempSync(join(tmpdir(), 'js-status-'))
   db = new AppDb(join(dir, 'app.db'))
+  db.setResume('cv.txt', 'Senior Frontend Engineer with React') // plan 4.7: a search needs a saved resume
 })
 afterEach(() => {
   db.close()
@@ -95,49 +96,60 @@ describe('company status from its jobs', () => {
     const a = store(1)
     const b = store(2)
     db.setJobStatus(a, 'rejected')
-    expect(company().status).toBeNull() // one job still open
+    expect(company().status).toBe('known') // one job still open
     db.setJobStatus(b, 'rejected')
     expect(company()).toMatchObject({ status: 'rejected', statusSource: 'jobs' })
     expect(db.companyStatus('Acme')).toBe('rejected')
-    expect(db.listCompanies()).toEqual([
-      { name: 'Acme', status: 'rejected', reason: "Set from the user's application statuses for its jobs" }
-    ])
+    expect(db.listCompanies()).toEqual([{ name: 'Acme', status: 'rejected' }])
   })
 
   it('a status set by the rule is removed when the rule no longer applies', () => {
     const a = store(1)
     db.setJobStatus(a, 'applied')
     expect(db.setJobStatus(a, null)).toEqual({ companyChanged: true })
-    expect(company()).toMatchObject({ status: null, statusSource: null })
+    expect(company()).toMatchObject({ status: 'known', statusSource: null })
+  })
+
+  it('a rejection for one role never hides an interview or an application for another', () => {
+    const a = store(1)
+    const b = store(2)
+    const c = store(3)
+    db.setJobStatus(a, 'interview')
+    db.setJobStatus(b, 'rejected')
+    db.setJobStatus(c, 'rejected')
+    expect(company()).toMatchObject({ status: 'interview', statusSource: 'jobs' })
+    db.setJobStatus(a, 'applied')
+    expect(company()).toMatchObject({ status: 'applied', statusSource: 'jobs' })
+    db.setJobStatus(a, 'rejected')
+    expect(company()).toMatchObject({ status: 'rejected', statusSource: 'jobs' })
   })
 
   it('a status set by hand stays when the rule gives nothing, and yields to a newer job status', () => {
     const a = store(1)
     const id = company().id
-    db.setCompanyListStatusById(id, 'known', 'From my list')
+    db.setCompanyListStatusById(id, 'known')
     expect(db.setJobStatus(a, 'not_suitable')).toEqual({ companyChanged: false })
-    expect(company()).toMatchObject({ status: 'known', statusSource: 'manual', reason: 'From my list' })
+    expect(company()).toMatchObject({ status: 'known', statusSource: 'manual' })
     db.setJobStatus(a, 'applied')
     expect(company()).toMatchObject({ status: 'applied', statusSource: 'jobs' })
-    db.setCompanyListStatusById(id, 'needs_clarification', '')
-    expect(company().statusSource).toBe('manual')
+    db.setCompanyListStatusById(id, 'interview')
+    expect(company()).toMatchObject({ status: 'interview', statusSource: 'manual' })
   })
 
-  it('a hand-set status equal to the rule keeps its reason', () => {
+  it('a hand-set status equal to the rule stays set by hand', () => {
     const a = store(1)
-    db.setCompanyListStatusById(company().id, 'rejected', 'Rejected after the final round')
+    db.setCompanyListStatusById(company().id, 'rejected')
     expect(db.setJobStatus(a, 'rejected')).toEqual({ companyChanged: false })
-    expect(company()).toMatchObject({
-      status: 'rejected',
-      statusSource: 'manual',
-      reason: 'Rejected after the final round'
-    })
+    expect(company()).toMatchObject({ status: 'rejected', statusSource: 'manual' })
   })
 
   it('"excluded" is never changed by the rule', () => {
     const a = store(1)
-    db.setCompanyListStatusById(company().id, 'excluded', 'Ukraine office')
+    db.setCompanyListStatusById(company().id, 'excluded')
     expect(db.setJobStatus(a, 'interview')).toEqual({ companyChanged: false })
+    expect(company()).toMatchObject({ status: 'excluded', statusSource: 'manual' })
+    db.setJobStatus(a, 'rejected')
+    db.setJobStatus(a, null)
     expect(company()).toMatchObject({ status: 'excluded', statusSource: 'manual' })
   })
 
@@ -174,11 +186,81 @@ describe('migration of existing statuses', () => {
     v8.close()
 
     db = new AppDb(join(dir, 'app.db'))
-    expect(db.getCompany(1)).toMatchObject({ status: 'rejected', statusSource: 'manual', reason: 'Rejected' })
-    expect(db.getCompany(2)).toMatchObject({ status: null, statusSource: null })
+    expect(db.getCompany(1)).toMatchObject({ status: 'rejected', statusSource: 'manual', legacyReason: 'Rejected' })
+    expect(db.getCompany(2)).toMatchObject({ status: 'known', statusSource: null })
     const jobs = new Map(db.listJobs().map((j) => [j.id, j]))
     expect(jobs.get(1)).toMatchObject({ validity: 'closed', validitySource: 'user' })
     expect(jobs.get(2)).toMatchObject({ validity: 'open', validitySource: 'search' })
     expect(normalizeCompany('Langfuse')).toBe('langfuse')
+  })
+})
+
+describe('plan 3.10: five statuses', () => {
+  it('migrates old statuses: empty and known → Known, needs_clarification → Known + ambiguous name; the rest keep meaning', () => {
+    db.close()
+    rmSync(join(dir, 'app.db'))
+    const v8 = new AppDb(join(dir, 'app.db'), { migrateTo: 8 })
+    v8.client.exec(
+      `INSERT INTO companies (id, name, normalized_name, status, reason, origin, created_at, updated_at, rating, note)
+       VALUES (1, 'Nova', 'nova', NULL, '', 'search', '${NOW}', '${NOW}', 3, 'nice'),
+              (2, 'Peec AI', 'peec ai', 'known', 'From my list', 'legacy_list', '${NOW}', '${NOW}', NULL, NULL),
+              (3, 'Peak AI', 'peak ai', 'needs_clarification', 'Do not merge with Peec AI', 'legacy_list', '${NOW}', '${NOW}', NULL, NULL),
+              (4, 'Langfuse', 'langfuse', 'rejected', 'Rejected', 'legacy_list', '${NOW}', '${NOW}', NULL, NULL),
+              (5, 'Grafana', 'grafana', 'excluded', 'Not for me', 'legacy_list', '${NOW}', '${NOW}', 1, NULL)`
+    )
+    v8.client
+      .prepare(
+        `INSERT INTO jobs (id, company, title, url, normalized_url, tech_stack_json, finding_json, first_seen_at, last_seen_at, company_id)
+         VALUES (1, 'Nova', 'FE', 'https://nova.dev/1', ?, '[]', ?, '${NOW}', '${NOW}', 1)`
+      )
+      .run(normalizeUrl('https://nova.dev/1'), JSON.stringify(makeJob({ company: 'Nova' })))
+    v8.close()
+
+    db = new AppDb(join(dir, 'app.db'))
+    expect(db.getCompany(1)).toMatchObject({
+      status: 'known',
+      statusSource: null,
+      rating: 3,
+      note: 'nice',
+      jobCount: 1
+    })
+    expect(db.getCompany(2)).toMatchObject({ status: 'known', statusSource: 'manual', legacyReason: 'From my list' })
+    expect(db.getCompany(3)).toMatchObject({
+      status: 'known',
+      statusSource: null,
+      nameAmbiguous: true,
+      legacyReason: 'Do not merge with Peec AI'
+    })
+    expect(db.getCompany(4)).toMatchObject({ status: 'rejected', statusSource: 'manual' })
+    expect(db.getCompany(5)).toMatchObject({ status: 'excluded', statusSource: 'manual', rating: 1 })
+    expect(db.listJobs()[0].companyId).toBe(1)
+    // Old reasons are history only: never sent to searches.
+    expect(db.listCompanies()).toEqual([
+      { name: 'Grafana', status: 'excluded' },
+      { name: 'Langfuse', status: 'rejected' },
+      { name: 'Nova', status: 'known' },
+      { name: 'Peak AI', status: 'known', ambiguousName: true },
+      { name: 'Peec AI', status: 'known' }
+    ])
+    expect(() => db.client.exec(`UPDATE companies SET status = NULL WHERE id = 1`)).toThrow()
+    expect(() => db.client.exec(`UPDATE companies SET status = 'needs_clarification' WHERE id = 1`)).toThrow()
+  })
+
+  it('the ambiguous-name mark is separate from the status and goes into the prompt without reasons', () => {
+    const id = db.addCompany('Peak AI')
+    db.setCompanyListStatusById(id, 'applied')
+    db.setCompanyNameAmbiguous(id, true)
+    expect(db.getCompany(id)).toMatchObject({ status: 'applied', nameAmbiguous: true })
+    const prompt = new SearchService({
+      db,
+      adapter: new FakeResearchAdapter(() => '{}'),
+      model: () => null,
+      canUse: async () => true
+    }).buildPrompt()
+    expect(prompt).toContain('"ambiguousName": true')
+    expect(prompt).not.toContain('needs_clarification')
+    expect(prompt).not.toContain('"reason"')
+    db.setCompanyNameAmbiguous(id, false)
+    expect(db.getCompany(id)).toMatchObject({ status: 'applied', nameAmbiguous: false })
   })
 })

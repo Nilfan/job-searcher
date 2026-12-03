@@ -4,8 +4,8 @@ import { setCompanyListStatus } from '@/entities/company'
 import { useI18n } from '@/shared/i18n'
 
 /**
- * The company's list status, changed right in a table row (saved at once; the reason can be added in the card).
- * "auto" marks a status set from the company's job statuses.
+ * The company's status, changed right in a table row (saved at once). The five statuses are always listed in the
+ * same order (plan 3.10). "auto" marks a status set from the company's job statuses.
  */
 export function CompanyListStatusSelect(props: { company: CompanyRecord; onResult(error: unknown): void }) {
   const { t } = useI18n()
@@ -15,16 +15,15 @@ export function CompanyListStatusSelect(props: { company: CompanyRecord; onResul
       <select
         className={isBlacklisted(c.status) ? 'blacklisted' : undefined}
         aria-label={t('companies.listStatusFor', { company: c.name })}
-        title={c.status ? t(`companyStatus.${c.status}Hint`) : t('companyStatus.noneHint')}
-        value={c.status ?? ''}
+        title={t(`companyStatus.${c.status}Hint`)}
+        value={c.status}
         onChange={(e) =>
-          setCompanyListStatus(c.id, (e.target.value || null) as CompanyListStatus | null, '').then(
+          setCompanyListStatus(c.id, e.target.value as CompanyListStatus).then(
             () => props.onResult(null),
             props.onResult
           )
         }
       >
-        <option value="">{t('companyStatus.none')}</option>
         {COMPANY_LIST_STATUSES.map((s) => (
           <option key={s} value={s}>
             {t(`companyStatus.${s}`)}
