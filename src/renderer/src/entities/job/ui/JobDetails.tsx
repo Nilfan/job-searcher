@@ -3,6 +3,7 @@ import type { JobRow } from '@contract/types'
 import { useI18n } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
 import { SalaryDetails, type SalaryWish } from './JobSalary'
+import { AssessmentDetails } from './JobAssessment'
 
 /** Brief fields the app itself lists as unknown; anything else in `unknowns` is the search's own words. */
 const BRIEF_FIELDS = [
@@ -35,6 +36,7 @@ export function JobDetails({ job, wish }: { job: JobRow; wish: SalaryWish }) {
   return (
     <div className="details">
       <p className="summary">{f.summary}</p>
+      <AssessmentDetails job={job} />
       {b && (
         <section className="job-brief">
           <h4>{t('brief.title')}</h4>

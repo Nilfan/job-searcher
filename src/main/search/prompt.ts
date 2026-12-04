@@ -37,24 +37,55 @@ function countryList(codes: string[]): string {
 
 const data = (value: unknown) => '```json\n' + JSON.stringify(value, null, 2) + '\n```'
 
+/** Stage 8: a preference or interest area as the prompt lists it, with the id the assessment cites. */
+export interface PreferenceRef {
+  id: string
+  kind: 'company' | 'job' | 'area'
+  text: string
+  /** "more"/"less" for preferences; null for an interest area. */
+  direction: 'more' | 'less' | null
+}
+
+/**
+ * Stage 8: ids of the preferences and interest areas of a request, in prompt order: C1… company preferences,
+ * J1… job preferences, A1… interest areas. The prompt and the app's check of the answer use the same ids.
+ */
+export function preferenceRefs(request: Pick<SearchRequest, 'signals' | 'areas'>): PreferenceRef[] {
+  return [
+    ...(request.signals?.company ?? []).map((s, i) => ({
+      id: `C${i + 1}`,
+      kind: 'company' as const,
+      text: s.text,
+      direction: s.direction
+    })),
+    ...(request.signals?.job ?? []).map((s, i) => ({
+      id: `J${i + 1}`,
+      kind: 'job' as const,
+      text: s.text,
+      direction: s.direction
+    })),
+    ...(request.areas ?? []).map((a, i) => ({ id: `A${i + 1}`, kind: 'area' as const, text: a.name, direction: null }))
+  ]
+}
+
 /**
  * Stage 5: what the user chose for this run: preferences of both profiles, interest areas, the direction and
  * recent directions. Only switched-on entries are here. None of them is a hard rule or a ban.
  */
 function directionSections(request: SearchRequest): string {
   const out: string[] = []
-  const signals = (title: string, items: NonNullable<SearchRequest['signals']>['company']) => {
+  const signals = (title: string, prefix: string, items: NonNullable<SearchRequest['signals']>['company']) => {
     if (!items.length) return
     out.push(`# ${title} (ranking only, never a reason to reject on its own)
-- "user" = the candidate's own wish: weigh it above a "model" conclusion. "more" = look for and rank such roles higher; "less" = lower their priority. "tentative" = weak evidence.
-${data(items)}
+- "user" = the candidate's own wish: weigh it above a "model" conclusion. "more" = look for and rank such roles higher; "less" = lower their priority. "tentative" = weak evidence. "id" is what "assessment.preferences" cites.
+${data(items.map((x, i) => ({ id: `${prefix}${i + 1}`, ...x })))}
 `)
   }
-  signals('Company preferences', request.signals?.company ?? [])
-  signals('Job preferences', request.signals?.job ?? [])
+  signals('Company preferences', 'C', request.signals?.company ?? [])
+  signals('Job preferences', 'J', request.signals?.job ?? [])
   if (request.areas?.length)
     out.push(`# Interest areas (where to explore; not a ban on other areas)
-${data(request.areas)}
+${data(request.areas.map((a, i) => ({ id: `A${i + 1}`, ...a })))}
 `)
   const d = request.direction
   if (d && d.text)
@@ -90,6 +121,7 @@ The app runs this search in small batches in this conversation, at most ${maxBat
 - Two ways to discover roles, both part of one search: (a) "jobs_to_employers": job posts with matching tasks → their employers; (b) "companies_to_roles": companies whose product matches → their open roles. Use both across batches. Companies in the list above are examples of what the candidate likes or knows: look for NEW similar ones too, they are not the only allowed circle. If a path does not fit or is used up, record that in batch.directions with outcome "unsuitable" or "exhausted" and the reason, instead of forcing it.
 - batch.directions: every concrete direction this batch actually searched (also in automatic mode: the real direction, not "automatic"), with its path, outcome and reason.
 - batch.employersReviewed: employers whose roles you actually looked at. batch.unknowns: what stayed unknown (blocked pages, missing facts).
+- batch.watchCompanies: companies you looked at whose product fits the direction, preferences or interest areas well, but which have no matching open role now (name, website, one-sentence reason). Never a company on the blacklist, never a company you report a job for. Empty is fine.
 - batch.moreToSearch = false when nothing more can be found within the candidate's confirmed wishes, interest areas and rules; then batch.next is "". Otherwise batch.next names what the next batch would explore.
 - When a direction gives nothing, the next one may be adjacent, but only within the confirmed wishes, interest areas and rules. Never widen the geography, drop a rule or lower the bar to fill the limit.
 
@@ -158,6 +190,21 @@ ${ties}
 `
 }
 
+/**
+ * Stage 8: how each reported role is assessed. Shared by the search and by verifying one job; `hasContext` = the
+ * prompt lists preferences, areas or a direction.
+ */
+export function assessmentRules(hasContext: boolean): string {
+  return `# Assessment of every reported role ("assessment")
+Three separate things; never let one make up for another.
+- "hardRules": one entry per hard rule listed above (target roles, frameworks, excluded seniority, role types, domains), with "met", "violated" or "unclear" and the concrete reason. A role that violates one is not a match however interesting it is: put it in "rejected" with reason "hard_rule" instead of reporting it. "unclear" is allowed; say what is missing. Country fit and work authorization stay in their own fields.
+- "interest": how well the role fits the candidate's resume, wishes${hasContext ? ', preferences, interest areas and direction' : ''} — "high", "medium", "low" or "unknown" — with short "interestReasons" that each name a concrete fact (product, tasks, stack, a preference). It is an estimate for ordering, not a chance of being hired; never invent a number.
+- "direction": does the role match the direction of this run ("matches", "partly", "no"; "not_applicable" without a direction), with the reason.
+- "preferences": ${hasContext ? 'the listed preferences and interest areas this role clearly speaks for ("supports") or against ("against"), by their "id", with the reason. Only ids from the lists above; leave out those it says nothing about.' : 'an empty list (no preferences are listed).'}
+
+`
+}
+
 export function buildSearchPrompt(request: SearchRequest): string {
   const { params } = request
 
@@ -180,7 +227,8 @@ ${data(request.seenJobs)}
 ${request.seenJobsOmitted ? `${request.seenJobsOmitted} older stored roles are not listed here; the app recognizes them itself.\n` : ''}Do not report these again, even under a different URL or ATS ID. A very similar re-post goes to "rejected" with reason "already_seen" and the new URL in details.
 
 # Verification, for every reported role
-${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}${batchRules(params.maxBatches ?? 1)}# Output (this batch)
+${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}${assessmentRules(preferenceRefs(request).length > 0 || Boolean(request.direction?.text))}${batchRules(params.maxBatches ?? 1)}# Output (this batch)
+- Order "jobs" from the best match to the weakest: roles with every hard rule met first, then by interest. Never add a weak role to reach the limit.
 - Job limit: ${params.maxJobs} for the whole run. This is batch 1, so ${params.maxJobs} place(s) are left: report at most ${params.maxJobs} matching, verified, distinct new role(s); duplicates, rejected candidates and companies without a matching open role do not count. Fewer (including zero) is fine: never relax a rule or pad the list to reach the limit.
 - List at most ${params.maxRejected} notable rejected candidates. For each: "summary" = one sentence about the role (what the team builds), its locations and tech stack if known, the official URL when you have it, and in "details" one short sentence naming the concrete reason (e.g. "Requires existing right to work in Germany").
 - experienceMatch.gaps must name concrete missing requirements.

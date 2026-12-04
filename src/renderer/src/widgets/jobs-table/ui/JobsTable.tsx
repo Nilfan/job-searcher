@@ -1,6 +1,6 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import type { JobRow } from '@contract/types'
-import { JobDetails, SalarySummary } from '@/entities/job'
+import { AssessmentChips, isDimmed, JobDetails, SalarySummary } from '@/entities/job'
 import { useProfile } from '@/entities/profile'
 import { JobNoteEditor, JobRatingStars } from '@/features/rate-job'
 import { JobDateCell, JobStatusSelect } from '@/features/set-job-status'
@@ -83,11 +83,8 @@ export function JobsTable(props: {
           return (
             <Fragment key={job.id}>
               <tr
-                className={`${
-                  job.status === 'not_suitable' || job.validity === 'closed' || job.validity === 'not_found'
-                    ? 'row unsuitable'
-                    : 'row'
-                } toggles`}
+                // Dimmed only with a reason the row names itself (plan 8.1): closed, does not exist, not suitable.
+                className={`${isDimmed(job) ? 'row unsuitable' : 'row'} toggles`}
                 onClick={(e) => {
                   // The row opens or closes its details, except clicks on its own controls and text selection.
                   if ((e.target as HTMLElement).closest(ROW_CONTROLS)) return
@@ -125,12 +122,14 @@ export function JobsTable(props: {
                   <div className="job-validity">
                     <JobValiditySelect job={job} compact onResult={props.onResult} />
                   </div>
-                  <div className="fits">
+                  {/* Plan 8.1: country fits and the assessment chips in one wrapping line, in this order. */}
+                  <div className="fits job-indicators">
                     {f.countryFits.map((c) => (
                       <span key={c.country} className={`fit ${c.status}`} title={c.reasons.join('\n')}>
                         {c.country}: {t(`fit.${c.status}`)}
                       </span>
                     ))}
+                    <AssessmentChips job={job} />
                   </div>
                   <SalarySummary job={job} wish={wish} />
                   <div className="muted small">

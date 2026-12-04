@@ -15,6 +15,7 @@ import type {
   Source
 } from './search/records'
 import type { LastFill } from './search/records'
+import type { JobAssessment } from './search/assessment'
 import type { SalaryBasisNote, SalaryPlan, SalaryResearch, SalaryRunState } from './search/salary-constants'
 import type {
   DirectionOption,
@@ -169,6 +170,11 @@ export interface JobRow {
   salaries: SalaryFact[]
   /** Stage 7: outcome of the last salary research; null = never researched. "insufficient" is not a known salary. */
   salaryResearch: SalaryResearch | null
+  /**
+   * Stage 8: the latest assessment (rule fit, the model's interest estimate, confirmation); in a run's jobs, the
+   * assessment of that run. Null for jobs found before Stage 8 or added by hand.
+   */
+  assessment: JobAssessment | null
 }
 
 /** A company card. `status` is the interaction status (Known … Excluded, plan 3.10), separate from the rating. */
@@ -201,6 +207,15 @@ export interface CompanyRecord {
   updatedAt: string
   /** Jobs linked to this company. */
   jobCount: number
+  /** Stage 8: a search found it fitting but without a matching open role; null = not watched. */
+  watch: CompanyWatch | null
+}
+
+/** Stage 8: why a company is kept for watching, and by which run. */
+export interface CompanyWatch {
+  reason: string
+  at: string
+  runId: number | null
 }
 
 /** One salary amount with its exact meaning. A market reference is never shown as the employer's offer. */
@@ -358,6 +373,8 @@ export interface RunBatch {
   stored: number
   moreToSearch: boolean
   next: string
+  /** Stage 8: companies the batch kept for watching (no matching open role). */
+  watchCompanies: { company: string; reason: string }[]
   error: string | null
   startedAt: string
   finishedAt: string | null
@@ -436,6 +453,8 @@ export interface RunSummary {
   partial: boolean
   plan: RunPlan | null
   batches: RunBatch[]
+  /** Stage 8: companies this run kept for watching, apart from the jobs; companyId null if the card is gone. */
+  watch: { companyId: number | null; name: string; reason: string }[]
 }
 
 /** A prompt built for a manual search, shown to the user before it is sent. */

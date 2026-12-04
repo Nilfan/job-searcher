@@ -51,7 +51,7 @@ try {
   await launch.locator('button', { hasText: 'Check parameters' }).click()
   await launch.locator('.launch-brief').waitFor()
   await launch.locator('button', { hasText: 'Start search' }).click()
-  await page.locator('.run-summary').waitFor({ timeout: 20_000 })
+  await page.locator('.search-status[data-state="finished"]').waitFor({ timeout: 20_000 })
 
   await ui.open('Jobs')
   // Other pages stay mounted (hidden): everything is looked up inside the Found jobs panel.

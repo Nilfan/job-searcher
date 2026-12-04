@@ -28,6 +28,13 @@ export function findingFromDropped(d: DroppedJob): JobFinding {
     experienceMatch: { matches: [], gaps: [] },
     posting: { level: null, team: null, responsibilities: [], conditions: [], unknowns: [] },
     countryTies: [],
+    assessment: {
+      interest: 'unknown',
+      interestReasons: [],
+      direction: { status: 'not_applicable', reason: '' },
+      preferences: [],
+      hardRules: []
+    },
     suggestedBucket: 'liveness_unconfirmed',
     summary: d.summary || d.details
   }

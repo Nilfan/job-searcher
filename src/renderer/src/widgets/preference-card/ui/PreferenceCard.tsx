@@ -11,7 +11,11 @@ import { translateError, useI18n } from '@/shared/i18n'
  * on request, clearing, the latest version's conclusions and the user's own preferences (Stage 3.7). Shown on the
  * "Preferences" tab of Companies and of Found jobs (plan 7.4).
  */
-export function PreferenceCard(props: { kind: ProfileKind }) {
+export function PreferenceCard(props: {
+  kind: ProfileKind
+  /** Opens the list the profile is built from (plan 7.13: the hint of a disabled build links to it). */
+  onOpenList?(): void
+}) {
   const { t } = useI18n()
   const { states, error } = usePreferences()
   const state = states.find((s) => s.kind === props.kind)
@@ -43,6 +47,7 @@ export function PreferenceCard(props: { kind: ProfileKind }) {
           <BuildPreferences
             state={state}
             otherBuilding={anyBuilding && !state.building}
+            onOpenList={props.onOpenList}
             actions={
               <>
                 <ClearPreferences state={state} anyBuilding={anyBuilding} />

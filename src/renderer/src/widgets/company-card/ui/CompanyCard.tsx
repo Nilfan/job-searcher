@@ -52,6 +52,13 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
           </span>
         )}
       </h3>
+      {c.watch && (
+        // Stage 8: kept for watching by a search: it fits, but had no matching open role.
+        <div className="watch-box small">
+          <b>{t('companies.watching')}</b> — {c.watch.reason || t('companies.watchingHint')}{' '}
+          <span className="muted">({formatDateTime(c.watch.at, locale)})</span>
+        </div>
+      )}
 
       <section>
         <h4>{t('companyRating.title')}</h4>

@@ -50,6 +50,13 @@ export function demoJobVerifyAnswer(prompt: string): string {
       unknowns: ['salary']
     },
     countryTies: [],
+    assessment: {
+      interest: 'unknown',
+      interestReasons: [],
+      direction: { status: 'not_applicable', reason: '' },
+      preferences: [],
+      hardRules: [{ rule: 'DEMO: target role', status: 'met', reason: 'DEMO: frontend role' }]
+    },
     suggestedBucket: 'watch',
     summary: 'DEMO: verified by the test adapter. Not real information.'
   }

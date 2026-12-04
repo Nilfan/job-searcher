@@ -16,7 +16,7 @@ import { useAppInfo } from '@/shared/config'
 import { useI18n } from '@/shared/i18n'
 import { discardUnsavedChanges, hasUnsavedChanges } from '@/shared/lib'
 import { ConfirmDialog, GearIcon } from '@/shared/ui'
-import { SECTIONS, type SectionId } from './navigation'
+import { SECTIONS, UNAVAILABLE_SECTIONS, type SectionId } from './navigation'
 
 /** Left menu with the account block at the bottom, the current page, the running-search badge and settings. */
 export function Shell(props: { onLanguage(language: Language): void }) {
@@ -80,18 +80,22 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
         {demoMode && <div className="badge demo block">{t('app.demoBadge')}</div>}
         <ul>
-          {SECTIONS.map((s) => (
-            <li key={s.id}>
-              <button
-                className={section === s.id ? 'active' : ''}
-                disabled={s.id === 'jobs' && !hasJobs}
-                title={s.id === 'jobs' && !hasJobs ? t('nav.noJobs') : undefined}
-                onClick={() => open(s.id)}
-              >
-                {t(s.label)}
-              </button>
-            </li>
-          ))}
+          {SECTIONS.map((s) => {
+            const unavailable = UNAVAILABLE_SECTIONS[s.id]
+            const noJobs = s.id === 'jobs' && !hasJobs
+            return (
+              <li key={s.id}>
+                <button
+                  className={section === s.id ? 'active' : ''}
+                  disabled={noJobs || Boolean(unavailable)}
+                  title={unavailable ? t(unavailable) : noJobs ? t('nav.noJobs') : undefined}
+                  onClick={() => open(s.id)}
+                >
+                  {t(s.label)}
+                </button>
+              </li>
+            )
+          })}
         </ul>
         <div className="sidebar-bottom">
           <SidebarAccount />
@@ -103,6 +107,7 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         <div hidden={section !== 'search'}>
           <SearchPage
             onOpenJobs={(tab) => openTarget({ section: 'jobs', tab })}
+            onOpenCompanies={() => openTarget({ section: 'companies', tab: 'list' })}
             onOpenPreferences={(kind) =>
               openTarget({ section: kind === 'company' ? 'companies' : 'jobs', tab: 'preferences' })
             }

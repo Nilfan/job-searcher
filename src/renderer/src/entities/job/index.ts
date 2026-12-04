@@ -12,3 +12,4 @@ export {
 export { JobDetails } from './ui/JobDetails'
 export { cancelSalary, planSalary, startSalary, useSalaryRun } from './model/salary'
 export { SalaryDetails, SalarySummary } from './ui/JobSalary'
+export { AssessmentChips, AssessmentDetails, dimReason, isDimmed } from './ui/JobAssessment'

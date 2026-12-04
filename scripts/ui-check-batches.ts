@@ -67,16 +67,20 @@ try {
   const tally = page.locator('.live-tally')
   await tally.waitFor({ timeout: 10_000 })
   check((await tally.innerText()).startsWith('Batch 1/4'), 'live line shows the batch while running')
-  await page.locator('.progress', { hasText: 'New jobs accepted: 1/5' }).waitFor({ timeout: 10_000 })
+  await page.locator('.live-tally', { hasText: 'new jobs 1/5' }).waitFor({ timeout: 10_000 })
   check(true, 'progress shows the accepted jobs against the limit after batch 1')
   await shot(page, '01-running')
 
+  // Plan 8.1: the outcome stays in the status; the run's details are in "Search logs", closed by default.
+  const status = page.locator('.search-status[data-state="finished"]')
+  await status.waitFor({ timeout: 15_000 })
+  const statusText = await status.innerText()
+  check(statusText.includes('Stopped: nothing more was found within your wishes and rules.'), 'stop reason: exhausted')
+  check(!statusText.includes('Partial result'), 'a completed run is not partial')
+  await page.locator('details.search-logs > summary').click()
   const summary = page.locator('.run-summary')
-  await summary.waitFor({ timeout: 15_000 })
   const text = await summary.innerText()
-  check(text.includes('Stopped: nothing more was found within your wishes and rules.'), 'stop reason: exhausted')
   check(text.includes('Found: 2 (new 2)'), 'both batches stored their job')
-  check(!text.includes('Partial result'), 'a completed run is not partial')
   await summary.locator('summary', { hasText: 'Batches (2)' }).click()
   await summary.locator('summary', { hasText: 'Plan of this run' }).click()
   const open = await summary.innerText()
@@ -90,6 +94,7 @@ try {
 
   // ---- second run: both jobs found again; the plan names what the first run did ----
   await search('Start search', 'Check parameters', 'Start search', true)
+  // The logs stay open: a new run does not change it.
   await page
     .locator('.run-summary', { hasText: 'Found: 2 (new 0)' })
     .waitFor({ timeout: 15_000 })
@@ -117,10 +122,11 @@ try {
   await page.reload()
   await page.locator('nav.sidebar').waitFor()
   await ui.open('Поиск')
+  await page.locator('details.search-logs > summary', { hasText: 'Логи поиска' }).click()
   const ru = page.locator('.run-summary')
   await ru.waitFor()
   await ru.locator('summary', { hasText: 'Порции (2)' }).click()
-  const ruText = await ru.innerText()
+  const ruText = (await page.locator('.search-status').innerText()) + '\n' + (await ru.innerText())
   check(ruText.includes('Остановлено: в рамках ваших пожеланий и правил больше ничего не нашлось.'), 'RU: stop reason')
   check(ruText.includes('Порция 1: кандидатов'), 'RU: batch line')
   check(

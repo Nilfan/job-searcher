@@ -91,3 +91,5 @@ export type ProgressKey =
   | 'candidates'
   | 'accepted'
   | 'stop'
+  // Plan 8.1: what the current batch checks: "direction|text", "next|text" or "auto|".
+  | 'focus'

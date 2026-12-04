@@ -19,7 +19,10 @@
     "ui:check-readiness": "electron-vite build && tsx scripts/ui-check-readiness.ts",
     "ui:check-batches": "electron-vite build && tsx scripts/ui-check-batches.ts",
     "ui:check-profile": "electron-vite build && tsx scripts/ui-check-profile.ts",
-    "ui:check-salary": "electron-vite build && tsx scripts/ui-check-salary.ts"
+    "ui:check-salary": "electron-vite build && tsx scripts/ui-check-salary.ts",
+    "ui:check-company-prefs": "electron-vite build && tsx scripts/ui-check-company-prefs.ts",
+    "ui:check-ranking": "electron-vite build && tsx scripts/ui-check-ranking.ts",
+    "ui:check-search-page": "electron-vite build && tsx scripts/ui-check-search-page.ts"
   },
   "type": "module",
   "private": true,

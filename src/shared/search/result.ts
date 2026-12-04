@@ -110,6 +110,35 @@ export const ExperienceMatch = z.strictObject({
   gaps: z.array(z.string())
 })
 
+/** Stage 8: the model's estimate of interest; never the user's stars and never a chance of being hired. */
+export const INTEREST_LEVELS = ['high', 'medium', 'low', 'unknown'] as const
+export const DIRECTION_MATCH = ['matches', 'partly', 'no', 'not_applicable'] as const
+export const RULE_STATUSES = ['met', 'violated', 'unclear'] as const
+
+/**
+ * Stage 8: how this role relates to what the candidate asked for, as the model judged it. The app keeps the parts
+ * apart: a violated hard rule drops the role whatever the interest; the interest only orders the roles that pass.
+ */
+export const ModelAssessment = z.strictObject({
+  interest: z.enum(INTEREST_LEVELS),
+  /** Short reasons for the interest level, each naming the concrete fact (product, tasks, stack, preference). */
+  interestReasons: z.array(z.string()),
+  /** The run's direction; "not_applicable" when there is none. */
+  direction: z.strictObject({ status: z.enum(DIRECTION_MATCH), reason: z.string() }),
+  /** Listed preferences and interest areas this role speaks for or against, by their id ("C1", "J2", "A1"). */
+  preferences: z.array(z.strictObject({ id: z.string(), effect: z.enum(['supports', 'against']), reason: z.string() })),
+  /** One entry per hard rule of the prompt (target roles, frameworks, seniority, role types, domains). */
+  hardRules: z.array(z.strictObject({ rule: z.string(), status: z.enum(RULE_STATUSES), reason: z.string() }))
+})
+export type ModelAssessment = z.infer<typeof ModelAssessment>
+export const EMPTY_MODEL_ASSESSMENT: ModelAssessment = {
+  interest: 'unknown',
+  interestReasons: [],
+  direction: { status: 'not_applicable', reason: '' },
+  preferences: [],
+  hardRules: []
+}
+
 /** Kinds of company link that the country rule (Stage 3.8) looks for. */
 export const COUNTRY_LINKS = ['origin', 'office', 'engineering_center'] as const
 
@@ -153,6 +182,8 @@ export const JobFinding = z.strictObject({
   posting: PostingFacts,
   /** One entry per country of the exclusion rule, in its order; empty when the rule is off. */
   countryTies: z.array(CountryTie),
+  /** Stage 8: interest, direction, preferences and hard rules, as the model judged them. */
+  assessment: ModelAssessment,
   /** The model's suggestion only; the app recomputes the bucket with its own rules. */
   suggestedBucket: z.enum(['ready_to_apply', 'needs_answer', 'watch', 'excluded', 'liveness_unconfirmed']),
   summary: z.string()
@@ -178,6 +209,8 @@ export const RejectedCandidate = z.strictObject({
     'salary',
     'domain',
     'company_country',
+    // Stage 8: breaks a hard rule of the candidate (set by the app from the role's assessment, or by the model).
+    'hard_rule',
     'closed',
     'other',
     // Plan 5.1: the run already had its limit of new matching jobs; set by the app, kept in Dropped jobs.
@@ -209,7 +242,12 @@ export const BatchReport = z.strictObject({
   /** False: nothing more can be found within the confirmed wishes, areas and rules. */
   moreToSearch: z.boolean(),
   /** What the next batch would explore; empty when moreToSearch is false. */
-  next: z.string()
+  next: z.string(),
+  /**
+   * Stage 8: companies that fit the candidate's direction, preferences or areas but have no matching open role now.
+   * Kept for watching, apart from the jobs. Never a blacklisted company.
+   */
+  watchCompanies: z.array(z.strictObject({ company: z.string(), website: z.string().nullable(), reason: z.string() }))
 })
 
 /** The answer of one research batch (Stage 6). A run is one or more batches in one Codex thread. */
@@ -240,7 +278,12 @@ export type BatchReport = z.infer<typeof BatchReport>
 export function upgradeStoredFinding(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
   // Stage 7: findings stored before it have no posting facts: everything about the posting is unknown.
-  const withPosting = 'posting' in value ? value : { ...value, posting: EMPTY_POSTING_FACTS }
+  // Stage 8: nor an assessment: the interest is unknown and nothing was judged.
+  const withPosting = {
+    ...value,
+    ...('posting' in value ? {} : { posting: EMPTY_POSTING_FACTS }),
+    ...('assessment' in value ? {} : { assessment: EMPTY_MODEL_ASSESSMENT })
+  }
   const { ukraineTies, ...rest } = withPosting as Record<string, unknown>
   if (ukraineTies === undefined || 'countryTies' in rest) return withPosting
   const t = ukraineTies && typeof ukraineTies === 'object' ? (ukraineTies as Record<string, unknown>) : null

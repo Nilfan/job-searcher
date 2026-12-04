@@ -1,5 +1,5 @@
 import type { SearchRequest } from '../../shared/search/request'
-import { candidateSections, verificationSteps } from '../search/prompt'
+import { assessmentRules, candidateSections, verificationSteps } from '../search/prompt'
 
 /** The job as stored, before verification: what the user added and the link to check. */
 export interface JobToVerify {
@@ -37,7 +37,8 @@ ${JSON.stringify(job, null, 2)}
 
 ${candidateSections(request)}
 # Verification
-${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}
+${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}${assessmentRules(false)}- For this check only: report the role even when a hard rule is violated (the candidate added it by hand); "direction" is "not_applicable".
+
 # Output
 - "finding" describes this role. "url" is the official page you verified (or the given URL if none could be opened).
 - If the page cannot be opened, still return the record: liveness "source_unavailable" with the reason, the facts you could confirm elsewhere, and unknown fields left empty. Explain in "notes".

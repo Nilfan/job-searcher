@@ -108,6 +108,11 @@ export const companies = sqliteTable(
     description: text('description'),
     /** Outcome of the last basic-information fill (LastFill); null = never filled. Not the card's completeness. */
     basicInfo: json<unknown>('basic_info_json'),
+    /**
+     * Stage 8: kept for watching: a search found the company fitting, but with no matching open role
+     * (CompanyWatch); null = not watched. Cleared when a job of the company is stored.
+     */
+    watch: json<unknown>('watch_json'),
     facts: json<unknown>('facts_json')
       .notNull()
       .default({ tasks: [], stack: [], hiringGeography: [], sources: [], unknowns: [] }),

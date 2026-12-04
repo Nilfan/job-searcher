@@ -51,6 +51,13 @@ export function makeJob(overrides: Partial<JobFinding> = {}): JobFinding {
       unknowns: []
     },
     countryTies: [],
+    assessment: {
+      interest: 'high',
+      interestReasons: ['Observability UI'],
+      direction: { status: 'matches', reason: 'Frontend for developer tools' },
+      preferences: [],
+      hardRules: [{ rule: 'Target roles', status: 'met', reason: 'Frontend engineer' }]
+    },
     suggestedBucket: 'needs_answer',
     summary: 'Strong frontend role; work authorization not disclosed.',
     ...overrides
@@ -67,6 +74,7 @@ export function makeBatch(overrides: Partial<BatchReport> = {}): BatchReport {
     unknowns: [],
     moreToSearch: false,
     next: '',
+    watchCompanies: [],
     ...overrides
   }
 }

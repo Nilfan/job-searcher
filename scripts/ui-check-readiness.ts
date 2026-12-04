@@ -121,7 +121,7 @@ try {
   await direction.locator('textarea').fill('Product frontend')
   await dialog.locator('button', { hasText: 'Check parameters' }).click()
   await dialog.locator('button', { hasText: 'Start search' }).click()
-  await page.locator('.run-summary').waitFor({ timeout: 20_000 })
+  await page.locator('.search-status[data-state="finished"]').waitFor({ timeout: 20_000 })
   await settle()
   check(await until(async () => !(await jobsItem.isDisabled())), 'found and dropped jobs: Jobs enabled')
 

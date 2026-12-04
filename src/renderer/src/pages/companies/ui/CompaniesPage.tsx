@@ -1,7 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { COMPANY_LIST_STATUSES, type CompanyListStatus } from '@contract/search/request'
 import type { CompanyRecord } from '@contract/types'
-import { CompletenessBadge, useCompanies } from '@/entities/company'
+import { CompletenessBadge, useCompanies, useCompanyFocus } from '@/entities/company'
 import { AddCompanyForm } from '@/features/add-company'
 import { FillBasicInfo, FillProgress } from '@/features/fill-company-info'
 import { CompanyRatingStars } from '@/features/rate-company'
@@ -12,7 +12,8 @@ import { CompanyCard, CompanyCardSkeleton } from '@/widgets/company-card'
 import { PreferenceCard } from '@/widgets/preference-card'
 import { PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
 
-type Filter = 'all' | 'rated' | 'unrated'
+/** "watched": kept by a search for watching (Stage 8): fitting, but without a matching open role. */
+type Filter = 'all' | 'rated' | 'unrated' | 'watched'
 
 /** Clicks on these inside a row do their own thing and do not open the company. */
 const ROW_CONTROLS = 'input, select, textarea, button, a, label, .stars-wrap'
@@ -20,7 +21,8 @@ const ROW_CONTROLS = 'input, select, textarea, button, a, label, .stars-wrap'
 /** Rows added to the list per batch while scrolling. */
 const PAGE = 50
 
-const matches = (c: CompanyRecord, f: Filter) => f === 'all' || (f === 'rated' ? c.rating !== null : c.rating === null)
+const matches = (c: CompanyRecord, f: Filter) =>
+  f === 'all' || (f === 'rated' ? c.rating !== null : f === 'unrated' ? c.rating === null : c.watch !== null)
 
 /** The page's two tabs (plan 7.4): the company list, and the company preference profile built from it. */
 export type CompaniesTab = 'list' | 'preferences'
@@ -41,6 +43,20 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
   const [checked, setChecked] = useState<Set<number>>(new Set())
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
+
+  // Plan 8.1: another page asked to show a company: clear the filters so its row is listed, select it (its card
+  // opens on the right) and bring the row into view.
+  const focus = useCompanyFocus()
+  useEffect(() => {
+    if (!focus) return
+    setQuery('')
+    setFilter('all')
+    setStatusFilter(null)
+    setSelected(focus.id)
+    requestAnimationFrame(() =>
+      document.querySelector(`.companies-table tr[data-company-id="${focus.id}"]`)?.scrollIntoView({ block: 'nearest' })
+    )
+  }, [focus?.seq])
 
   const q = query.trim().toLowerCase()
   const visible = companies.filter(
@@ -76,7 +92,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
         idPrefix="companies"
         tabs={[
           { id: 'list', label: t('nav.companies') },
-          { id: 'preferences', label: t('tabs.preferences') }
+          { id: 'preferences', label: t('tabs.preferences'), tip: t('prefs.tabTip.company') }
         ]}
         value={props.tab}
         onChange={props.onTab}
@@ -113,7 +129,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
 
         <div className="toolbar">
           <div className="tabs">
-            {(['all', 'rated', 'unrated'] as Filter[]).map((f) => (
+            {(['all', 'rated', 'unrated', 'watched'] as Filter[]).map((f) => (
               <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
                 {t(`companies.filter.${f}`, { n: companies.filter((c) => matches(c, f)).length })}
               </button>
@@ -172,6 +188,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
                 {list.shown.map((c) => (
                   <tr
                     key={c.id}
+                    data-company-id={c.id}
                     className={c.id === selected ? 'row selected' : 'row'}
                     onClick={(e) => {
                       // The row opens the company, except clicks on its own controls (checkbox, stars, status).
@@ -196,6 +213,11 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
                         {c.name}
                       </button>
                       {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
+                      {c.watch && (
+                        <span className="badge" title={c.watch.reason || t('companies.watchingHint')}>
+                          {t('companies.watching')}
+                        </span>
+                      )}
                     </td>
                     <td>
                       <CompanyRatingStars company={c} onResult={setActionError} />
@@ -237,7 +259,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
         aria-labelledby={tabId('companies', 'preferences')}
         hidden={props.tab !== 'preferences'}
       >
-        <PreferenceCard kind="company" />
+        <PreferenceCard kind="company" onOpenList={() => props.onTab('list')} />
       </div>
     </div>
   )

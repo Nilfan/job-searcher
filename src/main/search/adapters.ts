@@ -125,7 +125,16 @@ export function demoBatch(n: number, now: string): SearchResult {
       employersReviewed: first ? ['Observa (DEMO)'] : ['Flagly (DEMO)'],
       unknowns: first ? ['Demo: salary of Observa not published'] : [],
       moreToSearch: first,
-      next: first ? 'Demo: companies building feature-flag products' : ''
+      next: first ? 'Demo: companies building feature-flag products' : '',
+      watchCompanies: first
+        ? []
+        : [
+            {
+              company: 'Spanlytics (DEMO)',
+              website: 'https://spanlytics.demo.invalid',
+              reason: 'Demo: builds tracing UIs; no open frontend role now'
+            }
+          ]
     }
   }
 }
@@ -166,6 +175,13 @@ export function demoResult(now: string): SearchResult {
       unknowns: ['team', 'salary']
     },
     countryTies: [],
+    assessment: {
+      interest: n === 1 ? 'high' : 'medium',
+      interestReasons: ['Demo: observability UI with charts'],
+      direction: { status: n === 1 ? 'matches' : 'partly', reason: 'Demo: frontend for developer tools' },
+      preferences: [],
+      hardRules: [{ rule: 'Demo: target role', status: 'met', reason: 'Demo: frontend engineer' }]
+    },
     suggestedBucket: 'liveness_unconfirmed',
     summary: 'Test record for checking the UI and the database. Not a real job.'
   })
@@ -214,7 +230,8 @@ export function demoResult(now: string): SearchResult {
       employersReviewed: [],
       unknowns: [],
       moreToSearch: false,
-      next: ''
+      next: '',
+      watchCompanies: []
     }
   }
 }

@@ -19,6 +19,13 @@ interface SearchRunState {
 function progressLine(key: ProgressKey, detail: string | null): ProgressLine {
   if (key === 'stop') return { key: `run.stop.${detail}` as MessageKey, detail: null }
   if (key === 'plan' && !detail) return { key: 'progress.planAuto', detail: null }
+  if (key === 'focus') {
+    // "direction|text", "next|text" or "auto|": what the current batch is asked to check.
+    const [kind, ...rest] = (detail ?? 'auto|').split('|')
+    const text = rest.join('|').trim()
+    const known = (kind === 'direction' || kind === 'next') && text
+    return { key: known ? `progress.focus.${kind}` : 'progress.focus.auto', detail: known ? text : null }
+  }
   return { key: `progress.${key}` as MessageKey, detail }
 }
 
@@ -31,6 +38,22 @@ export function liveTally(progress: ProgressLine[]): { batch: string; accepted: 
   const batch = last('progress.batch')
   if (!batch) return null
   return { batch, accepted: last('progress.accepted') ?? '0', candidates: last('progress.candidates') ?? '0' }
+}
+
+/**
+ * Plan 8.1: what the running batch is checking, from its "focus" line: the direction or the suggested next step
+ * (full text, shorten it where shown), or "auto" while the model chooses. Null before the first batch.
+ */
+export function currentFocus(progress: ProgressLine[]): ProgressLine | null {
+  return progress.findLast((p) => p.key.startsWith('progress.focus.')) ?? null
+}
+
+/** About `words` words of a direction for one short line; the full text goes into its tooltip. */
+export function shortDirection(text: string, words = 6): string {
+  const first = text.split('\n')[0].split(/[;:]/)[0].trim()
+  const parts = first.split(/\s+/).filter(Boolean)
+  if (parts.length > words) return `${parts.slice(0, words).join(' ')}…`
+  return first === text.trim() ? first : `${first}…`
 }
 
 // Scheduled runs have no button click: the state follows the main-process events.

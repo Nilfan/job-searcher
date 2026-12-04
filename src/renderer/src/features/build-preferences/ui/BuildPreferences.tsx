@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from 'react'
 import type { PreferenceState } from '@contract/types'
 import { MAX_PREFERENCES, MAX_PROFILE_RECORDS, PRELIMINARY_BELOW } from '@contract/search/preference-constants'
+import { companyCompleteness } from '@contract/search/company-info-constants'
+import { useCompanies } from '@/entities/company'
 import { buildPreferences, cancelPreferencesBuild } from '@/entities/preference-profile'
 import { translateError, useI18n } from '@/shared/i18n'
 import { AlertIcon } from '@/shared/ui'
@@ -16,6 +18,8 @@ export function BuildPreferences(props: {
   otherBuilding: boolean
   /** More actions in the same toolbar (e.g. clearing the profile). */
   actions?: ReactNode
+  /** Opens the list the profile is built from; shown as a link in the hint of a disabled build. */
+  onOpenList?(): void
 }) {
   const { t } = useI18n()
   const { kind, inputCount, onlyNameCount, building, profile } = props.state
@@ -26,6 +30,19 @@ export function BuildPreferences(props: {
   /** Nothing to build from, or no place for it: the button is disabled and the hint says why. */
   const blocked = inputCount === 0 || onlyNames || noRoom
   const ai = useAiBusy('preferences')
+  const { companies } = useCompanies()
+  // Plan 7.13: companies that have some basic information (from the fill or typed in): what a rating can explain.
+  const withInfo = companies.filter((c) => companyCompleteness(c) !== 'empty').length
+  /** Why a build is not possible, as the next step for the user. */
+  const reason = noRoom
+    ? t('prefs.noRoom', { max: MAX_PREFERENCES })
+    : kind === 'company'
+      ? withInfo === 0
+        ? t('prefs.prepare.company.fill')
+        : t('prefs.prepare.company.rate', { n: withInfo })
+      : inputCount === 0
+        ? t('prefs.noInput.job')
+        : t('prefs.onlyNames.job')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
 
   async function build() {
@@ -66,11 +83,15 @@ export function BuildPreferences(props: {
         <p className="blocked-hint error small" role="note">
           <AlertIcon />
           <span>
-            {noRoom
-              ? t('prefs.noRoom', { max: MAX_PREFERENCES })
-              : inputCount === 0
-                ? t(`prefs.noInput.${kind}`)
-                : t(`prefs.onlyNames.${kind}`)}
+            {reason}
+            {!noRoom && props.onOpenList && (
+              <>
+                {' '}
+                <button className="link small" onClick={props.onOpenList}>
+                  {t('prefs.prepare.openList')}
+                </button>
+              </>
+            )}
           </span>
         </p>
       ) : (

@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import type { JobRow } from '@contract/types'
 import { DEAD_VALIDITY } from '@contract/search/feedback'
+import { rankJobs } from '@contract/search/assessment'
 import { useJobs } from '@/entities/job'
 import { FillSalary, SalaryProgress } from '@/features/fill-salary'
 import { translateError, useI18n } from '@/shared/i18n'
@@ -33,6 +34,7 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const [showUnsuitable, setShowUnsuitable] = useState(false)
   /** Closed and non-existent jobs are hidden by default too (their validity, not the application status). */
   const [showDead, setShowDead] = useState(false)
+  const [sort, setSort] = useState<'newest' | 'best'>('newest')
   /** Stage 7: rows ticked for a group action (expected salary); independent of stars, validity and statuses. */
   const [checked, setChecked] = useState<Set<number>>(new Set())
   /** Error of the last status or date change made here. */
@@ -44,8 +46,10 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const dead = jobs.filter(isDead).length
   const pool = jobs.filter((j) => (showUnsuitable || j.status !== 'not_suitable') && (showDead || !isDead(j)))
   const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
-  const visible = pool.filter((j) => matches(j, filter))
-  const list = useIncrementalList(visible, PAGE, `${filter}|${showUnsuitable}|${showDead}`)
+  const filtered = pool.filter((j) => matches(j, filter))
+  // Stage 8: "Best match" orders by rule fit, then the model's interest estimate, then confirmation.
+  const visible = sort === 'best' ? rankJobs(filtered) : filtered
+  const list = useIncrementalList(visible, PAGE, `${filter}|${showUnsuitable}|${showDead}|${sort}`)
   // Only jobs that still exist count (a job may be deleted in another window).
   const checkedIds = jobs.filter((j) => checked.has(j.id)).map((j) => j.id)
   const allVisibleChecked = visible.length > 0 && visible.every((j) => checked.has(j.id))
@@ -99,6 +103,14 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
               </button>
             ))}
           </div>
+          <select
+            aria-label={t('jobs.sort.label')}
+            value={sort}
+            onChange={(e) => setSort(e.target.value === 'best' ? 'best' : 'newest')}
+          >
+            <option value="newest">{t('jobs.sort.newest')}</option>
+            <option value="best">{t('jobs.sort.best')}</option>
+          </select>
           <label className="checkbox">
             <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
             {t('jobs.showUnsuitable', { n: unsuitable })}

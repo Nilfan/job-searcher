@@ -634,7 +634,9 @@ dialog.settings h3 {
   margin: 0;
   max-width: 260px;
 }
-.jobs-table tr.unsuitable td {
+/* A dimmed row (closed, does not exist, not suitable) keeps the chip that says why at full strength (plan 8.1). */
+.jobs-table tr.unsuitable td > :not(.job-indicators),
+.jobs-table tr.unsuitable .job-indicators > :not(.dim-reason) {
   opacity: 0.55;
 }
 .jobs-table tr.details-row td {
@@ -1541,6 +1543,138 @@ button.link.danger-text {
 .job-validity {
   margin: 2px 0 4px;
 }
+/* Stage 8: assessment chips, "why this job", companies to watch, feedback after a run */
+/* Plan 8.1: country fits and assessment chips in one wrapping line, with one gap and one alignment */
+.job-indicators {
+  align-items: center;
+  gap: 6px;
+}
+.job-indicators .badge {
+  margin-left: 0;
+}
+.assess-list {
+  margin: 2px 0 4px;
+  padding-left: 20px;
+  list-style: none;
+}
+.assess-list .violated,
+.assess-list .against {
+  color: var(--bad);
+}
+.run-watch,
+.run-feedback {
+  margin: 12px 0;
+}
+.run-watch h4,
+.run-feedback h4 {
+  margin-top: 0;
+}
+.run-watch ul {
+  margin: 4px 0;
+  padding-left: 20px;
+}
+.run-watch li .stars-wrap {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.watch-box {
+  margin: 0 0 8px;
+}
+/* Plan 8.1: search page — sticky status, collapsible logs, results heading, framed "Dropped" */
+.search-status {
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  margin: 12px 0 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  /* Opaque, so rows scrolling under the sticky status do not show through. */
+  background: Canvas;
+}
+.search-status.running {
+  position: sticky;
+  top: 0;
+  z-index: 5;
+  box-shadow: 0 2px 8px #0002;
+}
+.search-status.completed {
+  border-color: #2a8a3e55;
+}
+.search-status.failed,
+.search-status.cancelled {
+  border-color: #d3332255;
+}
+.search-status .partial {
+  font-weight: 600;
+}
+.search-focus {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+.search-logs {
+  margin: 8px 0 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 6px 12px;
+}
+.search-logs > summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  cursor: pointer;
+  padding: 2px 0;
+}
+.search-logs > summary::before {
+  content: '▸';
+}
+.search-logs[open] > summary::before {
+  content: '▾';
+}
+.search-logs > summary::-webkit-details-marker {
+  display: none;
+}
+.search-logs-title {
+  font-weight: 600;
+}
+.search-logs-meta {
+  margin-left: auto;
+  overflow-wrap: anywhere;
+}
+.search-logs .run-summary {
+  margin: 8px 0;
+}
+.search-logs .progress {
+  margin: 8px 0 4px;
+  height: 200px;
+  min-height: 200px;
+  max-height: none;
+  resize: vertical;
+}
+.results-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 16px 0 6px;
+}
+.results-head h3 {
+  margin: 0;
+}
+.run-dropped > summary {
+  cursor: pointer;
+  list-style-position: inside;
+}
+.run-dropped > summary h4 {
+  display: inline;
+  margin: 0;
+}
+.run-dropped[open] > summary {
+  margin-bottom: 6px;
+}
+.run-watch .company-link {
+  font-weight: 600;
+}
 /* Stage 7: expected salary in the list and in the details */
 .job-salary {
   margin: 2px 0;
@@ -1767,6 +1901,27 @@ dialog.fill-dialog h4 {
 .section-tabs [role='tab']:hover {
   opacity: 1;
   background: var(--soft);
+}
+/* Plan 7.13: a tab with an explanation; it shows on hover and on keyboard focus, not after a click. */
+.tab-tip {
+  position: relative;
+  display: inline-flex;
+}
+.tab-tip .info-tip-text {
+  white-space: normal;
+  max-width: min(420px, calc(100vw - 48px));
+}
+.tab-tip:hover .info-tip-text,
+.tab-tip:has([role='tab']:focus-visible) .info-tip-text {
+  display: block;
+  opacity: 1;
+  transition-delay: 0.15s;
+}
+@starting-style {
+  .tab-tip:hover .info-tip-text,
+  .tab-tip:has([role='tab']:focus-visible) .info-tip-text {
+    opacity: 0;
+  }
 }
 .section-tabs [role='tab'].active {
   opacity: 1;

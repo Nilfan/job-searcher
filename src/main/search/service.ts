@@ -22,7 +22,14 @@ import { companyKey, type AppDb } from '../db'
 import { confirmedCountryTie, countryTieReason } from './country-rule'
 import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
-import { DEFAULT_MAX_BATCHES, buildNextBatchPrompt, buildRepairPrompt, buildSearchPrompt } from './prompt'
+import {
+  DEFAULT_MAX_BATCHES,
+  buildNextBatchPrompt,
+  buildRepairPrompt,
+  buildSearchPrompt,
+  preferenceRefs
+} from './prompt'
+import { assessFinding, violatedRule } from './assess'
 import { runPlan } from './plan'
 import { findingValidity, isExampleOnly } from './validity'
 import { launchFingerprint, launchRequest, normalizeLaunchParams, runBlacklistKeys, savedLaunchParams } from './launch'
@@ -264,6 +271,17 @@ export class SearchService {
     }
     const { prompt, params } = prepared
     const maxBatches = this.maxBatches()
+    const d = params.direction
+    /** Plan 8.1: the direction batch 1 is asked to search first, as short text; "" = the model chooses. */
+    const runDirection =
+      d.mode === 'custom'
+        ? d.text.trim()
+        : d.mode === 'choose'
+          ? d.picked
+              .map((i) => d.options[i]?.title)
+              .filter(Boolean)
+              .join('; ')
+          : ''
 
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     const runId = db.startRun(adapter.name, params.model ?? this.deps.model(), trigger, this.now(), prompt)
@@ -294,6 +312,8 @@ export class SearchService {
     // again does not count and is still updated; over the limit, a new job goes to Dropped jobs.
     const countries = params.criteria.hard.excludedCompanyCountries
     const blacklist = runBlacklistKeys(params)
+    // Stage 8: the ids the prompt gave to preferences and areas, to resolve what the assessment cites.
+    const refs = preferenceRefs(launchRequest(params, this.now().toISOString(), 'UTC', maxBatches))
     const dropped = (job: JobFinding, reason: RejectedCandidate['reason'], details: string): RejectedCandidate => ({
       company: job.company,
       title: job.title,
@@ -316,6 +336,10 @@ export class SearchService {
       }
       const tie = confirmedCountryTie(job, countries)
       if (tie) return dropped(job, 'company_country', `Dropped by the app: ${countryTieReason(tie)}`)
+      // Stage 8: a violated hard rule is not made up for by interest or similarity.
+      const rule = violatedRule(job)
+      if (rule)
+        return dropped(job, 'hard_rule', `Dropped by the app: breaks the hard rule "${rule.rule}": ${rule.reason}`)
       if (isExampleOnly(findingValidity(job))) {
         if (!stored) {
           examplesInBatch++
@@ -367,6 +391,10 @@ export class SearchService {
               })
         const stepId = db.startBatch(runId, directionId, this.now())
         onProgress('batch', `${n}/${maxBatches}`)
+        // Plan 8.1: what this batch is actually asked to check — the run's direction (batch 1), the step the last
+        // batch suggested (later batches), or nothing: then the model chooses. Never a planned idea shown as done.
+        const focus = n === 1 ? runDirection : next.trim()
+        onProgress('focus', focus ? `${n === 1 ? 'direction' : 'next'}|${focus}` : 'auto|')
         let outcome: ParseOutcome
         try {
           if (n === 1) onProgress('sent')
@@ -400,7 +428,14 @@ export class SearchService {
           saved = db.saveBatch(
             runId,
             stepId,
-            { result, isDemo: adapter.name === 'fake', decide, prompt: n === 1 ? null : batchPrompt },
+            {
+              result,
+              isDemo: adapter.name === 'fake',
+              decide,
+              prompt: n === 1 ? null : batchPrompt,
+              assess: (job) => assessFinding(job, refs, runId, this.now().toISOString()),
+              watchBlocked: (name) => blacklist.has(companyKey(name))
+            },
             this.now()
           )
         } catch (error) {

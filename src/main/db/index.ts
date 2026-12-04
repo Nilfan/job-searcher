@@ -85,6 +85,7 @@ import {
 import {
   JOB_STATUSES,
   type CompanyRecord,
+  type CompanyWatch,
   type DroppedJob,
   type JobDateField,
   type JobRow,
@@ -111,6 +112,12 @@ import {
 } from '../../shared/types'
 import { briefFromFinding } from '../search/brief'
 import { findingValidity, WEAK_VALIDITY } from '../search/validity'
+import {
+  ASSESSMENT_VERSION,
+  type ConstraintNote,
+  type JobAssessment,
+  type PreferenceEffect
+} from '../../shared/search/assessment'
 import { jobUpdates } from '../search/updates'
 import { cleanTexts, normalizeCriteria } from '../search/criteria'
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../search/defaults'
@@ -1346,6 +1353,10 @@ export class AppDb {
        */
       decide(job: JobFinding, stored: boolean): 'store' | 'example' | RejectedCandidate
       prompt: string | null
+      /** Stage 8: the app's assessment of a stored job, saved for this run. */
+      assess?(job: JobFinding): JobAssessment
+      /** Stage 8: a company that must not be kept for watching (blacklisted for this run). */
+      watchBlocked?(name: string): boolean
     },
     now = new Date()
   ): { rejected: RejectedCandidate[]; stored: number; accepted: number } {
@@ -1355,6 +1366,7 @@ export class AppDb {
       let stored = 0
       let accepted = 0
       const entities: { jobId: number; change: 'new' | 'seen' }[] = []
+      const jobCompanies = new Set<number>()
       for (const job of batch.result.jobs) {
         const decision = batch.decide(job, this.isStoredJob(job, tx))
         if (decision !== 'store' && decision !== 'example') {
@@ -1363,12 +1375,17 @@ export class AppDb {
           continue
         }
         const saved = this.upsertJob(runId, job, batch.isDemo, false, tx)
+        if (batch.assess) this.saveAssessment(tx, saved.jobId, batch.assess(job))
+        // The company has a role now: it is no longer only watched.
+        const companyId = tx.select({ c: jobs.companyId }).from(jobs).where(eq(jobs.id, saved.jobId)).get()?.c
+        if (companyId != null) jobCompanies.add(companyId)
         entities.push({ jobId: saved.jobId, change: saved.change })
         stored++
         if (saved.change === 'new' && decision === 'store') accepted++
       }
       this.recordDropped(runId, rejected, now, findings, tx)
       const r = batch.result
+      const watched = this.saveWatch(tx, runId, r.batch.watchCompanies, jobCompanies, batch, now)
       const sources = [
         ...new Set(r.jobs.flatMap((j) => [j.url, ...j.liveness.evidence.map((e) => e.url)]).filter(Boolean))
       ]
@@ -1385,6 +1402,7 @@ export class AppDb {
             unknowns: r.batch.unknowns,
             moreToSearch: r.batch.moreToSearch,
             next: r.batch.next,
+            watchCompanies: watched,
             notes: r.notes,
             candidates: r.jobs.length + r.rejected.length,
             accepted,
@@ -1397,6 +1415,91 @@ export class AppDb {
         .run()
       return { rejected, stored, accepted }
     })
+  }
+
+  /** Stage 8: one assessment of a job; one per run (a job found twice in a run keeps the latest). */
+  private saveAssessment(tx: Executor, jobId: number, a: JobAssessment): void {
+    if (a.runId !== null)
+      tx.delete(jobAssessments)
+        .where(and(eq(jobAssessments.jobId, jobId), eq(jobAssessments.runId, a.runId)))
+        .run()
+    tx.insert(jobAssessments)
+      .values({
+        jobId,
+        runId: a.runId,
+        interest: a.interest,
+        constraintsFit: a.constraintsFit,
+        confirmation: a.confirmation,
+        reasons: a.reasons,
+        components: {
+          direction: a.direction,
+          preferences: a.preferences,
+          hardRules: a.hardRules,
+          constraintNotes: a.constraintNotes
+        },
+        version: ASSESSMENT_VERSION,
+        createdAt: a.createdAt
+      })
+      .run()
+  }
+
+  /** Stage 8: saves the assessment of a job checked on its own (no run). */
+  saveJobAssessment(jobId: number, a: JobAssessment): void {
+    this.orm.transaction((tx) => this.saveAssessment(tx, jobId, a))
+  }
+
+  /**
+   * Stage 8: companies a batch keeps for watching (fitting, no matching open role). A blacklisted company, or one
+   * with a job stored in this batch, is left out. The card is created when missing; its other data is not touched.
+   */
+  private saveWatch(
+    tx: Executor,
+    runId: number,
+    items: { company: string; website: string | null; reason: string }[],
+    jobCompanies: Set<number>,
+    batch: { isDemo: boolean; watchBlocked?(name: string): boolean },
+    now: Date
+  ): { company: string; reason: string }[] {
+    const at = now.toISOString()
+    for (const id of jobCompanies) tx.update(companies).set({ watch: null }).where(eq(companies.id, id)).run()
+    const out: { company: string; reason: string }[] = []
+    for (const w of items) {
+      const name = w.company.trim()
+      if (!name || batch.watchBlocked?.(name)) continue
+      const id = this.companyIdFor(name, 'search', batch.isDemo, at, tx)
+      if (jobCompanies.has(id)) continue
+      const row = tx.select({ website: companies.website }).from(companies).where(eq(companies.id, id)).get()
+      const website = !row?.website?.trim() && w.website && /^https?:\/\//i.test(w.website) ? w.website : undefined
+      const watch: CompanyWatch = { reason: w.reason.trim(), at, runId }
+      tx.update(companies)
+        .set({ watch, ...(website ? { website } : {}), updatedAt: at })
+        .where(eq(companies.id, id))
+        .run()
+      out.push({ company: name, reason: watch.reason })
+    }
+    return out
+  }
+
+  /** Stage 8: latest assessment per job (all jobs when null), or the one of `runId` when given. */
+  private assessmentsByJob(jobIds: number[] | null, runId?: number): Map<number, JobAssessment> {
+    const out = new Map<number, JobAssessment>()
+    if (jobIds && jobIds.length === 0) return out
+    const rows = this.orm
+      .select()
+      .from(jobAssessments)
+      .where(
+        and(
+          jobIds ? inArray(jobAssessments.jobId, jobIds) : undefined,
+          runId !== undefined ? eq(jobAssessments.runId, runId) : undefined
+        )
+      )
+      .orderBy(asc(jobAssessments.id))
+      .all()
+    for (const r of rows) {
+      const a = toAssessment(r)
+      if (a) out.set(r.jobId, a)
+    }
+    return out
   }
 
   /** The batches of a run, in order. */
@@ -1423,6 +1526,18 @@ export class AppDb {
           stored: num(x.stored),
           moreToSearch: x.moreToSearch === true,
           next: typeof x.next === 'string' ? x.next : '',
+          watchCompanies: Array.isArray(x.watchCompanies)
+            ? (x.watchCompanies as unknown[]).flatMap((w) =>
+                w && typeof w === 'object' && typeof (w as { company?: unknown }).company === 'string'
+                  ? [
+                      {
+                        company: (w as { company: string }).company,
+                        reason: String((w as { reason?: unknown }).reason ?? '')
+                      }
+                    ]
+                  : []
+              )
+            : [],
           error: r.error,
           startedAt: r.startedAt,
           finishedAt: r.finishedAt
@@ -1441,6 +1556,10 @@ export class AppDb {
       .orderBy(asc(jobs.id))
       .all()
     const salaries = this.salariesByJob(runJobRows.map((x) => x.job.id))
+    const assessed = this.assessmentsByJob(
+      runJobRows.map((x) => x.job.id),
+      id
+    )
     const direction = this.orm
       .select({ brief: searchDirections.brief, plan: searchDirections.plan })
       .from(searchDirections)
@@ -1466,7 +1585,7 @@ export class AppDb {
       queries: Array.isArray(r.queries) ? r.queries : [],
       prompt: r.prompt,
       jobs: runJobRows.map((x): RunJob => ({
-        ...toJobRow(x.job, salaries.get(x.job.id) ?? []),
+        ...toJobRow(x.job, salaries.get(x.job.id) ?? [], assessed.get(x.job.id) ?? null),
         change: x.change === 'seen' ? 'seen' : 'new',
         updates: Array.isArray(x.updates) ? (x.updates as JobUpdate[]) : []
       })),
@@ -1474,8 +1593,23 @@ export class AppDb {
       stopReason,
       partial: r.status !== 'completed' && r.status !== 'running' && batches.some((b) => b.status === 'done'),
       plan,
-      batches
+      batches,
+      watch: this.runWatch(batches)
     }
+  }
+
+  /** Stage 8: the companies a run kept for watching, once each, linked to their cards. */
+  private runWatch(batches: RunBatch[]): RunSummary['watch'] {
+    const seen = new Set<string>()
+    const out: RunSummary['watch'] = []
+    for (const w of batches.flatMap((b) => b.watchCompanies)) {
+      const key = companyKey(w.company)
+      if (seen.has(key)) continue
+      seen.add(key)
+      const card = this.orm.select({ id: companies.id }).from(companies).where(eq(companies.normalizedName, key)).get()
+      out.push({ companyId: card?.id ?? null, name: w.company, reason: w.reason })
+    }
+    return out
   }
 
   lastRun(): RunSummary | null {
@@ -2031,7 +2165,7 @@ export class AppDb {
   /** One stored job, as the jobs list shows it; null when there is no such job. */
   getJob(id: number): JobRow | null {
     const r = this.orm.select().from(jobs).where(eq(jobs.id, id)).get()
-    return r ? toJobRow(r, this.jobSalaries(id)) : null
+    return r ? toJobRow(r, this.jobSalaries(id), this.assessmentsByJob([id]).get(id) ?? null) : null
   }
 
   /**
@@ -2270,12 +2404,13 @@ export class AppDb {
 
   listJobs(): JobRow[] {
     const salaries = this.salariesByJob(null)
+    const assessed = this.assessmentsByJob(null)
     return this.orm
       .select()
       .from(jobs)
       .orderBy(desc(jobs.lastSeenAt), desc(jobs.id))
       .all()
-      .map((r) => toJobRow(r, salaries.get(r.id) ?? []))
+      .map((r) => toJobRow(r, salaries.get(r.id) ?? [], assessed.get(r.id) ?? null))
   }
 
   seenJobs(): SeenJob[] {
@@ -2366,7 +2501,11 @@ function parseWith<T>(
   return parsed.success ? parsed.data : null
 }
 
-function toJobRow(r: typeof jobs.$inferSelect, salaries: SalaryFact[] = []): JobRow {
+function toJobRow(
+  r: typeof jobs.$inferSelect,
+  salaries: SalaryFact[] = [],
+  assessment: JobAssessment | null = null
+): JobRow {
   return {
     id: r.id,
     company: r.company,
@@ -2389,7 +2528,28 @@ function toJobRow(r: typeof jobs.$inferSelect, salaries: SalaryFact[] = []): Job
     validityReason: r.validityReason,
     brief: parseWith(JobBrief, r.brief),
     salaries,
-    salaryResearch: parseWith(StoredSalaryResearch, r.salaryResearch)
+    salaryResearch: parseWith(StoredSalaryResearch, r.salaryResearch),
+    assessment
+  }
+}
+
+/** Stage 8: a stored assessment; null when it does not read as one (made by an older version). */
+function toAssessment(r: typeof jobAssessments.$inferSelect): JobAssessment | null {
+  const c = r.components && typeof r.components === 'object' ? (r.components as Record<string, unknown>) : {}
+  const list = <T>(v: unknown) => (Array.isArray(v) ? (v as T[]) : [])
+  const direction = c.direction as JobAssessment['direction'] | undefined
+  if (!['fits', 'unclear', 'violates'].includes(r.constraintsFit)) return null
+  return {
+    runId: r.runId,
+    interest: r.interest,
+    constraintsFit: r.constraintsFit === 'fits' ? 'fits' : r.constraintsFit === 'violates' ? 'violates' : 'unclear',
+    confirmation: r.confirmation,
+    reasons: Array.isArray(r.reasons) ? r.reasons : [],
+    direction: direction && typeof direction.status === 'string' ? direction : { status: 'not_applicable', reason: '' },
+    preferences: list<PreferenceEffect>(c.preferences),
+    hardRules: list<JobAssessment['hardRules'][number]>(c.hardRules),
+    constraintNotes: list<ConstraintNote>(c.constraintNotes),
+    createdAt: r.createdAt
   }
 }
 
@@ -2434,6 +2594,7 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
     productType: r.productType,
     description: r.description,
     lastFill: parseWith(LastFill, r.basicInfo),
+    watch: readWatch(r.watch),
     facts: parseWith(CompanyFacts, r.facts) ?? EMPTY_COMPANY_FACTS,
     factsUpdatedAt: r.factsUpdatedAt,
     note: r.note,
@@ -2444,6 +2605,14 @@ function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): Co
     updatedAt: r.updatedAt,
     jobCount: Number(jobCount)
   }
+}
+
+/** Stage 8: companies.watch_json; null when absent or unreadable. */
+function readWatch(v: unknown): CompanyWatch | null {
+  if (!v || typeof v !== 'object') return null
+  const w = v as Record<string, unknown>
+  if (typeof w.reason !== 'string' || typeof w.at !== 'string') return null
+  return { reason: w.reason, at: w.at, runId: typeof w.runId === 'number' ? w.runId : null }
 }
 
 const pickBasic = (r: typeof companies.$inferSelect): BasicValues => ({

@@ -553,6 +553,13 @@ export const en = {
   'prefs.rebuild.job': 'Rebuild job preferences',
   'prefs.building': 'Building…',
   'prefs.cancel': 'Cancel',
+  'prefs.tabTip.company':
+    'Company preferences are a summary of what kind of companies interest you, built by AI from two things: the basic information about companies (what they make, industry, product) and your star ratings. To prepare: open the company list, tick companies with the checkboxes and click “Fill Basic Information”. Then rate the companies that have basic information with stars: more stars for those you like, fewer for those that interest you less. After that, build company preferences here.',
+  'prefs.prepare.company.fill':
+    'Go to the company list, tick companies and click “Fill Basic Information”. Then rate the companies with basic information with stars to show what interests you and what does not. After that you can build company preferences.',
+  'prefs.prepare.company.rate':
+    '{n} companies already have basic information. Rate them with stars in the company list to show what interests you and what does not. After that you can build company preferences.',
+  'prefs.prepare.openList': 'Open the company list',
   'prefs.noInput.company':
     'No rated companies yet. Rate companies 1–4 stars (or leave notes) on the Companies page, then build.',
   'prefs.noInput.job': 'No rated jobs yet. Rate jobs 1–5 stars (or leave notes) on Found jobs, then build.',
@@ -983,6 +990,7 @@ export const en = {
   'launch.areaConflicts':
     'May conflict with your rules: {rules}. The rule keeps priority; change the area or edit the rule.',
   'nav.noJobs': 'No jobs yet',
+  'nav.scheduleLater': 'Schedules are being reworked for the directed search and will be available later.',
   'search.needResume': 'Go to “About me & resume” and fill in your resume to unlock the search',
   'errors.needResume': 'A saved resume is needed to search. Fill it in on About me and resume.',
   'launch.change.companyAllowed': 'Allowed in this run: {detail}',
@@ -1182,7 +1190,91 @@ export const en = {
   'salaryFill.state.cancelled': 'cancelled',
   'salaryFill.state.found': 'found',
   'salaryFill.state.insufficient': 'not found: insufficient data',
-  'salaryFill.state.error': 'error'
+  'salaryFill.state.error': 'error',
+  // Stage 8: assessment, ranking and companies to watch.
+  'reason.hard_rule': 'breaks a hard rule',
+  'assess.title': 'Why this job',
+  'assess.none': 'No assessment: the job was found before this feature or added by hand.',
+  'assess.fit.label': 'Rules',
+  'assess.fit.hint': 'Your hard rules and countries. A broken rule is never made up for by a high interest.',
+  'assess.fit.fits': 'met',
+  'assess.fit.unclear': 'unclear',
+  'assess.fit.violates': 'broken',
+  'assess.interest.label': "Model's interest estimate",
+  'assess.interest.hint':
+    'Estimated by the model from your resume, wishes, preferences and areas, to order the results. Not your stars and not a chance of being hired.',
+  'assess.interest.high': 'high',
+  'assess.interest.medium': 'medium',
+  'assess.interest.low': 'low',
+  'assess.interest.unknown': 'unknown',
+  'assess.confirmation.label': 'Vacancy is open',
+  'assess.confirmation.hint':
+    "How well the facts are confirmed at the employer's own page: open with evidence, and the country with evidence.",
+  'assess.confirmation.confirmed': 'confirmed',
+  'assess.confirmation.partial': 'partial',
+  'assess.confirmation.unconfirmed': 'not confirmed',
+  'assess.note.rule_violated': 'a hard rule is broken',
+  'assess.note.rule_unclear': 'a hard rule is unclear',
+  'assess.note.country_none': 'none of your countries',
+  'assess.note.country_unclear': 'your countries are not confirmed',
+  'assess.note.work_auth': 'requires an existing right to work',
+  'assess.direction': 'Direction of the search',
+  'assess.direction.matches': 'matches',
+  'assess.direction.partly': 'partly',
+  'assess.direction.no': 'does not match',
+  'assess.direction.not_applicable': '—',
+  'assess.preferences': 'Your preferences and areas',
+  'assess.prefKind.company': 'company preference',
+  'assess.prefKind.job': 'job preference',
+  'assess.prefKind.area': 'interest area',
+  'assess.unknown': 'Unknown: {list}',
+  'assess.unknown.workAuth': 'work authorization',
+  'assess.unknown.countries': 'availability in {list}',
+  'assess.unknown.salary': 'salary',
+  'assess.unknown.liveness': 'whether the posting is open',
+  'run.fewer':
+    'New jobs: {n} of the limit {limit}. The search does not relax your rules or add weaker matches to fill the limit.',
+  'run.ranked':
+    "Ordered from the best match: your rules first, then the model's interest estimate, then how well the facts are confirmed.",
+  'run.watch.title': 'Companies to watch ({n})',
+  'run.watch.hint':
+    'They fit your direction, preferences or areas, but had no matching open role. Kept apart from the jobs; they are marked “Watching” in Companies.',
+  'run.watch.open': 'Open Companies',
+  'run.feedback.title': 'Your feedback',
+  'run.feedback.rate':
+    "Rate the jobs and companies above with stars. Your stars, not the model's estimate, teach your preferences; after rating, rebuild the profiles by hand.",
+  'run.feedback.none': 'not built yet',
+  'run.feedback.stale': 'outdated after your ratings: rebuild it',
+  'run.feedback.fresh': 'up to date; new ratings will make it outdated',
+  'run.feedback.open': 'Open',
+  'jobs.sort.label': 'Order',
+  'jobs.sort.newest': 'Newest first',
+  'jobs.sort.best': 'Best match first',
+  'companies.filter.watched': 'Watching ({n})',
+  'companies.watching': 'Watching',
+  'companies.watchingHint': 'A search found it fitting, but without a matching open role.',
+  // Plan 8.1: search page status, logs and results heading.
+  'progress.focus.direction': 'Checking now: {detail}',
+  'progress.focus.next': 'Checking now (suggested by the last batch): {detail}',
+  'progress.focus.auto': 'The model is choosing what to check…',
+  'search.focus.preparing': 'Preparing the search…',
+  'run.statusLine': 'Run #{id}: {status}, {date}',
+  'run.foundTitle': 'Found jobs ({n})',
+  'logs.title': 'Search logs',
+  'logs.running': 'running',
+  'logs.found': 'found {n}',
+  'logs.dropped': 'dropped {n}',
+  'logs.messages': 'Progress messages',
+  // Plan 8.1: why a job row is dimmed.
+  'dim.closed_confirmed': 'Vacancy is open: confirmed — closed',
+  'dim.closed_user': 'Closed (marked by you)',
+  'dim.not_found': 'Does not exist (marked by you)',
+  'dim.not_suitable': 'Not suitable (your status)',
+  'dim.hint.closed_confirmed':
+    "The search found proof at the employer's page that applications are no longer accepted. Kept as an example of what you like; it does not count toward the job limit.",
+  'dim.hint.closed_user': "You set this job's validity to closed.",
+  'dim.hint.not_found': 'You marked this posting as non-existent: its data is not trusted.',
+  'dim.hint.not_suitable': 'You set the status of this job to “not suitable”.'
 } as const
 
 export type MessageKey = keyof typeof en
