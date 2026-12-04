@@ -9,24 +9,28 @@ import { isBlacklisted } from '../../shared/search/request'
 import {
   initialDraft,
   launchChanges,
+  MAX_PROMPT_CHARS,
   type LaunchChange,
   type LaunchParams,
   type LaunchPreview,
   type LaunchState
 } from '../../shared/search/launch'
 import { randomUUID } from 'node:crypto'
-import type { Language, RunSummary, RunTrigger } from '../../shared/types'
+import type { Language, RunSummary, RunTrigger, StopReason } from '../../shared/types'
 import { classifyError } from '../codex-chat'
-import { companyKey, droppedKey, type AppDb } from '../db'
+import { companyKey, type AppDb } from '../db'
 import { confirmedCountryTie, countryTieReason } from './country-rule'
 import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
-import { buildRepairPrompt, buildSearchPrompt } from './prompt'
+import { DEFAULT_MAX_BATCHES, buildNextBatchPrompt, buildRepairPrompt, buildSearchPrompt } from './prompt'
+import { runPlan } from './plan'
 import { launchFingerprint, launchRequest, normalizeLaunchParams, runBlacklistKeys, savedLaunchParams } from './launch'
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000
 /** A previewed prompt must be confirmed within this time. */
 const PREVIEW_TTL_MS = 30 * 60_000
+/** Stage 6: repair asks of one run, at most (one per batch). */
+const MAX_REPAIRS = 2
 
 export type ParseOutcome = { ok: true; result: SearchResult } | { ok: false; errors: string[] }
 
@@ -77,7 +81,10 @@ export interface SearchServiceDeps {
   canUse: () => Promise<boolean>
   /** UI language; the model writes free-text fields in it. */
   language?: () => Language
+  /** Whole run, all batches together. */
   timeoutMs?: number
+  /** Stage 6: research batches of one run, at most. */
+  maxBatches?: number
   timezone?: string
   /** Clock, replaceable in tests. */
   now?: () => Date
@@ -144,15 +151,26 @@ export class SearchService {
     if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
   }
 
-  /** The parameters themselves must allow a search: a resume or wishes, and at least one country. */
+  /** The parameters themselves must allow a search: a non-empty resume text and at least one country. */
   private static checkParams(params: LaunchParams): void {
-    if (!(params.resume?.include && params.resume.text.trim()) && !params.wishes.trim())
-      throw appError('needResumeOrWishes')
+    // Plan 7.11: the resume text of the snapshot itself must not be empty (a saved resume is not enough).
+    if (!params.resume?.text.trim()) throw appError(params.resume ? 'resumeEmpty' : 'needResume')
     if (params.countries.length === 0) throw appError('needCountry')
   }
 
+  private maxBatches(): number {
+    return Math.max(1, this.deps.maxBatches ?? DEFAULT_MAX_BATCHES)
+  }
+
   private promptFor(params: LaunchParams): string {
-    return buildSearchPrompt(launchRequest(params, this.now().toISOString(), this.deps.timezone ?? 'Asia/Yerevan'))
+    return buildSearchPrompt(
+      launchRequest(params, this.now().toISOString(), this.deps.timezone ?? 'Asia/Yerevan', this.maxBatches())
+    )
+  }
+
+  /** Stage 6: a prompt that does not fit is refused before it is sent; nothing is cut silently. */
+  private checkPromptSize(prompt: string): void {
+    if (prompt.length > MAX_PROMPT_CHARS) throw appError('promptTooLong', `${prompt.length}/${MAX_PROMPT_CHARS}`)
   }
 
   /** The prompt a search would send with the saved settings (scheduled runs, the preview script). */
@@ -172,6 +190,7 @@ export class SearchService {
     const params = normalizeLaunchParams(draft ?? saved, saved)
     SearchService.checkParams(params)
     const prompt = this.promptFor(params)
+    this.checkPromptSize(prompt)
     const createdAt = this.now()
     const id = randomUUID()
     this.preview_ = {
@@ -210,6 +229,12 @@ export class SearchService {
   /**
    * Runs a search. A manual run sends exactly the confirmed snapshot and prompt (previewId); a scheduled run
    * uses the saved settings.
+   *
+   * Stage 6: the run is a series of small batches in one Codex thread. After every valid answer the batch is
+   * saved (jobs, dropped candidates, the batch record) before the next model call. The count of accepted new jobs
+   * spans the whole run; at the limit no further batch is asked. The run also stops when the model reports that
+   * nothing more can be found, after the batch budget, on cancel, timeout or error. What earlier batches saved
+   * always stays: such a run is shown as partial, never as an empty failure.
    */
   async run(onProgress: ProgressFn, trigger: RunTrigger = 'manual', previewId?: string): Promise<RunSummary> {
     const { db, adapter } = this.deps
@@ -221,11 +246,15 @@ export class SearchService {
     let prepared: PreparedRun
     try {
       await this.checkReady({ ignoreBusy: true })
-      if (previewId) prepared = this.takePreview(previewId)
-      else {
+      if (previewId) {
+        prepared = this.takePreview(previewId)
+        // Checked again at the start (plan 7.11), not only when the preview was made.
+        SearchService.checkParams(prepared.params)
+      } else {
         const params = this.savedParams()
         SearchService.checkParams(params)
         prepared = { params, prompt: this.promptFor(params), changes: [] }
+        this.checkPromptSize(prepared.prompt)
       }
     } catch (e) {
       this.controller = null
@@ -233,12 +262,68 @@ export class SearchService {
       throw e
     }
     const { prompt, params } = prepared
+    const maxBatches = this.maxBatches()
 
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     const runId = db.startRun(adapter.name, params.model ?? this.deps.model(), trigger, this.now(), prompt)
-    db.recordDirection(runId, params, prepared.changes, this.now())
+    const directionId = db.recordDirection(runId, params, prepared.changes, this.now())
+    const plan = runPlan(params, maxBatches)
+    db.setRunPlan(directionId, plan)
     this.deps.onStarted?.(runId, trigger)
-    let rawOutput: string | null = null
+    onProgress('plan', plan.automatic ? '' : plan.directions.join('; '))
+
+    // Totals of the whole run.
+    const rejectedAll: RejectedCandidate[] = []
+    const queries: string[] = []
+    const notes: string[] = []
+    const accepted: { company: string; title: string; url: string }[] = []
+    const directionsDone: { text: string; path: string; outcome: string }[] = []
+    let newJobs = 0
+    let candidates = 0
+    let repairs = 0
+    let lastRaw: string | null = null
+    let next = ''
+    let stopReason: StopReason = 'budget'
+    let failure: string | null = null
+
+    // App rules, applied to every reported job of every batch. A company on this run's blacklist ("rejected" /
+    // "excluded" not lifted for the run, or excluded for the run) is never stored as a job, whatever the model
+    // said; the snapshot decides, not the saved list. A confirmed tie to an excluded country drops the job
+    // (Stage 3.8). Plan 5.1/6.2: the limit counts matching, verified NEW jobs across all batches; a job found
+    // again does not count and is still updated; over the limit, a new job goes to Dropped jobs.
+    const countries = params.criteria.hard.excludedCompanyCountries
+    const blacklist = runBlacklistKeys(params)
+    const dropped = (job: JobFinding, reason: RejectedCandidate['reason'], details: string): RejectedCandidate => ({
+      company: job.company,
+      title: job.title,
+      url: job.url,
+      summary: job.summary,
+      locations: job.locations.map((l) => l.text),
+      techStack: job.techStack,
+      reason,
+      details
+    })
+    let acceptedInBatch = 0
+    const decide = (job: JobFinding, stored: boolean): 'store' | RejectedCandidate => {
+      const listed = blacklist.get(companyKey(job.company))
+      if (listed) {
+        const status = isBlacklisted(listed.status) ? listed.status : 'excluded for this run'
+        return dropped(job, 'company_on_list', `Dropped by the app: company is on the list with status "${status}"`)
+      }
+      const tie = confirmedCountryTie(job, countries)
+      if (tie) return dropped(job, 'company_country', `Dropped by the app: ${countryTieReason(tie)}`)
+      if (!stored && newJobs + acceptedInBatch >= params.maxJobs)
+        return dropped(
+          job,
+          'over_limit',
+          `Dropped by the app: the job limit of this run (${params.maxJobs}) was already reached`
+        )
+      if (!stored) {
+        acceptedInBatch++
+        accepted.push({ company: job.company, title: job.title, url: job.url })
+      }
+      return 'store'
+    }
 
     try {
       const schema = searchResultJsonSchema()
@@ -247,109 +332,105 @@ export class SearchService {
         params.model || params.effort ? { web: 'live', model: params.model, effort: params.effort } : { web: 'live' }
       )
 
-      onProgress('sent')
-      rawOutput = await session.ask(prompt, schema, controller.signal, onProgress)
-      let outcome = parseSearchOutput(rawOutput)
-      if (!outcome.ok) {
-        onProgress('repair', String(outcome.errors.length))
-        rawOutput = await session.ask(buildRepairPrompt(outcome.errors), schema, controller.signal, onProgress)
-        outcome = parseSearchOutput(rawOutput)
-      }
-      if (!outcome.ok) {
-        db.finishRun(
-          runId,
-          {
-            status: 'failed',
-            error: errorMessage('schemaFailedTwice', outcome.errors.slice(0, 5).join('; ')),
-            rawOutput
-          },
-          this.now()
-        )
-        const failed = db.getRun(runId)!
-        this.deps.onFinished?.(failed)
-        return failed
+      for (let n = 1; ; n++) {
+        if (newJobs >= params.maxJobs) {
+          stopReason = 'limit'
+          break
+        }
+        if (n > maxBatches) {
+          stopReason = 'budget'
+          break
+        }
+        const batchPrompt =
+          n === 1
+            ? prompt
+            : buildNextBatchPrompt({
+                n,
+                maxBatches,
+                remaining: params.maxJobs - newJobs,
+                maxJobs: params.maxJobs,
+                accepted,
+                directions: directionsDone,
+                next,
+                now: this.now().toISOString()
+              })
+        const stepId = db.startBatch(runId, directionId, this.now())
+        onProgress('batch', `${n}/${maxBatches}`)
+        let outcome: ParseOutcome
+        try {
+          if (n === 1) onProgress('sent')
+          lastRaw = await session.ask(batchPrompt, schema, controller.signal, onProgress)
+          outcome = parseSearchOutput(lastRaw)
+          // At most one repair per batch and MAX_REPAIRS per run; a failed call is not retried.
+          if (!outcome.ok && repairs < MAX_REPAIRS) {
+            repairs++
+            onProgress('repair', String(outcome.errors.length))
+            lastRaw = await session.ask(buildRepairPrompt(outcome.errors), schema, controller.signal, onProgress)
+            outcome = parseSearchOutput(lastRaw)
+          }
+        } catch (error) {
+          const reason = controller.signal.reason
+          const cancelled = reason === 'cancelled'
+          db.failBatch(stepId, cancelled ? 'cancelled' : 'failed', String(reason ?? userMessage(error)), this.now())
+          throw error
+        }
+        if (!outcome.ok) {
+          failure = errorMessage('schemaFailedTwice', outcome.errors.slice(0, 5).join('; '))
+          db.failBatch(stepId, 'failed', failure, this.now())
+          stopReason = 'error'
+          break
+        }
+
+        const result = outcome.result
+        acceptedInBatch = 0
+        let saved: ReturnType<AppDb['saveBatch']>
+        try {
+          saved = db.saveBatch(
+            runId,
+            stepId,
+            { result, isDemo: adapter.name === 'fake', decide, prompt: n === 1 ? null : batchPrompt },
+            this.now()
+          )
+        } catch (error) {
+          // The batch's transaction rolled back: nothing of it is stored, earlier batches stay.
+          accepted.splice(accepted.length - acceptedInBatch)
+          db.failBatch(stepId, 'failed', error instanceof Error ? error.message : String(error), this.now())
+          throw error
+        }
+        newJobs += saved.accepted
+        candidates += result.jobs.length + result.rejected.length
+        rejectedAll.push(...saved.rejected)
+        queries.push(...result.queries)
+        if (result.notes.trim()) notes.push(result.notes.trim())
+        directionsDone.push(...result.batch.directions.map((d) => ({ text: d.text, path: d.path, outcome: d.outcome })))
+        next = result.batch.next
+        onProgress('candidates', String(candidates))
+        onProgress('accepted', `${newJobs}/${params.maxJobs}`)
+        if (!result.batch.moreToSearch) {
+          stopReason = newJobs >= params.maxJobs ? 'limit' : 'exhausted'
+          break
+        }
       }
 
-      // App rule: a company on this run's blacklist ("rejected"/"excluded" not lifted for the run, or excluded for
-      // the run) is never stored as a job, whatever the model said. The snapshot decides, not the saved list.
-      const rejected: RejectedCandidate[] = [...outcome.result.rejected]
-      const droppedFindings = new Map<string, JobFinding>()
-      const countries = params.criteria.hard.excludedCompanyCountries
-      const blacklist = runBlacklistKeys(params)
-      let stored = 0
-      let newJobs = 0
-      for (const job of outcome.result.jobs) {
-        const listed = blacklist.get(companyKey(job.company))
-        if (listed) {
-          const status = isBlacklisted(listed.status) ? listed.status : 'excluded for this run'
-          const candidate: RejectedCandidate = {
-            company: job.company,
-            title: job.title,
-            url: job.url,
-            summary: job.summary,
-            locations: job.locations.map((l) => l.text),
-            techStack: job.techStack,
-            reason: 'company_on_list',
-            details: `Dropped by the app: company is on the list with status "${status}"`
-          }
-          rejected.push(candidate)
-          droppedFindings.set(droppedKey(candidate), job)
-          continue
-        }
-        // App rule (Stage 3.8): a confirmed, evidenced link to an excluded country drops the job. Only the job:
-        // the company's stars, notes and list status stay as they are.
-        const tie = confirmedCountryTie(job, countries)
-        if (tie) {
-          const candidate: RejectedCandidate = {
-            company: job.company,
-            title: job.title,
-            url: job.url,
-            summary: job.summary,
-            locations: job.locations.map((l) => l.text),
-            techStack: job.techStack,
-            reason: 'company_country',
-            details: `Dropped by the app: ${countryTieReason(tie)}`
-          }
-          rejected.push(candidate)
-          droppedFindings.set(droppedKey(candidate), job)
-          continue
-        }
-        // Plan 5.1: the job limit counts matching, verified, NEW jobs that passed the app's own rules. Once it is
-        // reached the run is complete: further new jobs are not stored as found but kept in Dropped jobs (they can
-        // be added from there). A job found again (already stored) does not count and is still updated.
-        if (newJobs >= params.maxJobs && !db.isStoredJob(job)) {
-          const candidate: RejectedCandidate = {
-            company: job.company,
-            title: job.title,
-            url: job.url,
-            summary: job.summary,
-            locations: job.locations.map((l) => l.text),
-            techStack: job.techStack,
-            reason: 'over_limit',
-            details: `Dropped by the app: the job limit of this run (${params.maxJobs}) was already reached`
-          }
-          rejected.push(candidate)
-          droppedFindings.set(droppedKey(candidate), job)
-          continue
-        }
-        if (db.upsertJob(runId, job, adapter.name === 'fake').change === 'new') newJobs++
-        stored++
-      }
-      db.recordDropped(runId, rejected, this.now(), droppedFindings)
-      onProgress('done', String(stored))
+      onProgress('stop', stopReason)
+      onProgress('done', String(db.getRun(runId)?.jobs.length ?? 0))
       db.finishRun(
         runId,
         {
-          status: 'completed',
-          notes: outcome.result.notes,
-          queries: outcome.result.queries,
-          rejected,
-          rawOutput
+          status: failure ? 'failed' : 'completed',
+          error: failure,
+          notes: notes.join('\n\n') || null,
+          queries: [...new Set(queries)],
+          rejected: rejectedAll,
+          rawOutput: lastRaw,
+          stopReason
         },
         this.now()
       )
     } catch (error) {
       const reason = controller.signal.reason
+      stopReason = reason === 'cancelled' ? 'cancelled' : reason === 'timeout' ? 'timeout' : 'error'
+      onProgress('stop', stopReason)
       db.finishRun(
         runId,
         {
@@ -360,7 +441,12 @@ export class SearchService {
               : reason === 'timeout'
                 ? errorMessage('timeout')
                 : userMessage(error),
-          rawOutput
+          // Batches saved before the error stay: their notes, queries and dropped candidates too.
+          notes: notes.join('\n\n') || null,
+          queries: [...new Set(queries)],
+          rejected: rejectedAll,
+          rawOutput: lastRaw,
+          stopReason
         },
         this.now()
       )

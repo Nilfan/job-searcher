@@ -63,8 +63,7 @@ export class InterestAreaService {
     return {
       resume: db.getResume()?.text ?? null,
       wishes: db.getProfile().preferences.wishes,
-      preferredRoles: criteria.soft.preferredRoles,
-      interestingDomains: criteria.soft.interestingDomains,
+      targetRoles: criteria.hard.targetRoles,
       excludedDomains: criteria.hard.excludedDomains
     }
   }
@@ -73,11 +72,7 @@ export class InterestAreaService {
     const { db, adapter } = this.deps
     if (this.running) throw appError('aiBusy')
     const input = this.input()
-    const empty =
-      !input.resume?.trim() &&
-      !input.wishes.trim() &&
-      input.preferredRoles.length === 0 &&
-      input.interestingDomains.length === 0
+    const empty = !input.resume?.trim() && !input.wishes.trim() && input.targetRoles.length === 0
     // Nothing to ground a suggestion on: the model is not asked.
     if (empty) return { status: 'no_input' }
 
@@ -143,11 +138,8 @@ export class InterestAreaService {
         else throw e
       }
     }
-    this.pending = {
-      ...this.pending,
-      suggestions: this.pending.suggestions.filter((_, i) => !chosen.has(i))
-    }
-    if (this.pending.suggestions.length === 0) this.pending = { suggestions: [], missing: [], at: null }
+    // Plan 7.10: added suggestions stay in the list (shown as added) until the user dismisses the suggestions; a
+    // second add of the same one is refused as a duplicate (skipped), never stored twice.
     this.deps.onChanged?.()
     return { added, skipped }
   }

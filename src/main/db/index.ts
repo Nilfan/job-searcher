@@ -65,7 +65,14 @@ import {
   type InterestAreaInput,
   type InterestAreaSuggestion
 } from '../../shared/search/interest-areas'
-import { JobFinding, StoredJobFinding, upgradeRejectedReason, type RejectedCandidate } from '../../shared/search/result'
+import {
+  JobFinding,
+  StoredJobFinding,
+  upgradeRejectedReason,
+  type BatchDirection,
+  type RejectedCandidate,
+  type SearchResult
+} from '../../shared/search/result'
 import {
   JOB_STATUSES,
   type CompanyRecord,
@@ -78,18 +85,24 @@ import {
   type ProfileData,
   RESUME_MAX_CHARS,
   WISHES_MAX_CHARS,
+  type JobUpdate,
+  type RunBatch,
   type RunJob,
   type RunLaunch,
+  type RunPlan,
   type RunSummary,
   type RunStatus,
   type RunTrigger,
   type SalaryFact,
   type Schedule,
   type ScheduleInput,
-  type ScheduleResult
+  type ScheduleResult,
+  type StopReason,
+  STOP_REASONS
 } from '../../shared/types'
 import { briefFromFinding } from '../search/brief'
-import { normalizeCriteria } from '../search/criteria'
+import { jobUpdates } from '../search/updates'
+import { cleanTexts, normalizeCriteria } from '../search/criteria'
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../search/defaults'
 import { readRejected } from './legacy'
 import { checkForeignKeys, runDrizzleMigrations, runLegacyMigrations } from './migrate'
@@ -99,6 +112,9 @@ import {
   usedAreas,
   usedPreferences,
   type LaunchChange,
+  HISTORY_DIRECTIONS,
+  HISTORY_EMPLOYERS,
+  HISTORY_QUERIES,
   type LaunchHistoryItem,
   type LaunchParams
 } from '../../shared/search/launch'
@@ -222,8 +238,48 @@ export class AppDb {
         currency: CURRENCIES.find((c) => c === r.currency) ?? 'EUR',
         wishes: r.wishes
       },
-      criteria: normalizeCriteria(r.criteria)
+      criteria: normalizeCriteria(r.criteria),
+      retiredDomains: cleanTexts(r.retiredDomains),
+      domainsToOffer: this.domainsToOffer(r.domainsToOffer)
     }
+  }
+
+  /** Plan 7.10: retired domains still to offer; one that is already an interest area is not offered again. */
+  private domainsToOffer(stored: unknown): string[] {
+    const areas = new Set(
+      this.orm
+        .select({ key: industries.normalizedName })
+        .from(industries)
+        .all()
+        .map((a) => a.key)
+    )
+    return cleanTexts(stored).filter((d) => !areas.has(interestAreaKey(retiredAreaName(d))))
+  }
+
+  /**
+   * Plan 7.10: adds one retired "interesting product domain" as an interest area (switched on), at the user's
+   * request, and stops offering it. Already an area: nothing is added (no duplicate), the offer just goes.
+   */
+  adoptRetiredDomain(domain: string, now = new Date()): void {
+    const r = this.profileRow()
+    const offered = cleanTexts(r.domainsToOffer)
+    const match = offered.find((d) => d.toLowerCase() === String(domain).trim().toLowerCase())
+    if (!match) throw appError('notFound')
+    const name = retiredAreaName(match)
+    const exists = this.orm
+      .select({ id: industries.id })
+      .from(industries)
+      .where(eq(industries.normalizedName, interestAreaKey(name)))
+      .get()
+    if (!exists) this.addInterestArea({ name, description: '', examples: [] }, null, now)
+    this.updateProfile({ domainsToOffer: offered.filter((d) => d !== match) })
+  }
+
+  /** Plan 7.10: stops offering retired domains (all, or the given ones). They stay in the history. */
+  dismissRetiredDomains(domains?: string[]): void {
+    const drop = domains ? new Set(domains.map((d) => String(d).trim().toLowerCase())) : null
+    const offered = cleanTexts(this.profileRow().domainsToOffer)
+    this.updateProfile({ domainsToOffer: drop ? offered.filter((d) => !drop.has(d.toLowerCase())) : [] })
   }
 
   /** The search rules as stored; a missing value means no rules, never a hidden default. */
@@ -1103,6 +1159,7 @@ export class AppDb {
       queries?: string[]
       rejected?: RejectedCandidate[]
       rawOutput?: string | null
+      stopReason?: StopReason | null
     },
     now = new Date()
   ): void {
@@ -1115,7 +1172,8 @@ export class AppDb {
         notes: result.notes ?? null,
         queries: result.queries ?? [],
         rejected: result.rejected ?? [],
-        rawOutput: result.rawOutput ?? null
+        rawOutput: result.rawOutput ?? null,
+        stopReason: result.stopReason ?? null
       })
       .where(eq(searchRuns.id, id))
       .run()
@@ -1126,7 +1184,7 @@ export class AppDb {
    * stored with the run; here go the choices and how they differed from the saved settings. Large read-only
    * lists (resume text, stored roles) are kept as counts: the prompt holds what was actually sent.
    */
-  recordDirection(runId: number, params: LaunchParams, changes: LaunchChange[], now = new Date()): void {
+  recordDirection(runId: number, params: LaunchParams, changes: LaunchChange[], now = new Date()): number {
     const profileId = (block: LaunchParams['companyPreferences']) => {
       const g = block.items.find((p) => p.origin === 'generated')
       const id = g ? Number(g.key.split(':')[1]) : NaN
@@ -1145,71 +1203,241 @@ export class AppDb {
       model: params.model,
       effort: params.effort,
       language: params.language,
-      resume: params.resume ? (params.resume.include ? 'included' : 'excluded') : 'none',
+      resume: params.resume ? 'included' : 'none',
       companyPreferences: usedPreferences(params.companyPreferences).length,
       jobPreferences: usedPreferences(params.jobPreferences).length,
       areas: usedAreas(params).map((a) => a.name),
       blacklist: runBlacklist(params).map((c) => c.name),
       seenJobs: params.seenJobs.include ? params.seenJobs.items.length : 0
     }
-    this.orm
-      .insert(searchDirections)
-      .values({
-        runId,
-        mode: params.direction.mode,
-        useCompanyProfile: params.companyPreferences.use,
-        companyProfileId: exists(profileId(params.companyPreferences)),
-        useJobProfile: params.jobPreferences.use,
-        jobProfileId: exists(profileId(params.jobPreferences)),
-        useIndustries: params.areas.use,
-        industries: usedAreas(params).map((a) => a.name),
-        customText: directionText(params.direction),
-        brief,
-        createdAt: now.toISOString()
-      })
-      .run()
+    return Number(
+      this.orm
+        .insert(searchDirections)
+        .values({
+          runId,
+          mode: params.direction.mode,
+          useCompanyProfile: params.companyPreferences.use,
+          companyProfileId: exists(profileId(params.companyPreferences)),
+          useJobProfile: params.jobPreferences.use,
+          jobProfileId: exists(profileId(params.jobPreferences)),
+          useIndustries: params.areas.use,
+          industries: usedAreas(params).map((a) => a.name),
+          customText: directionText(params.direction),
+          brief,
+          createdAt: now.toISOString()
+        })
+        .run().lastInsertRowid
+    )
   }
 
-  /** The latest directions, newest first (Stage 5 history). */
+  /** Stage 6: the short plan of a run (planned, not done), saved before its first batch. */
+  setRunPlan(directionId: number, plan: RunPlan): void {
+    this.orm.update(searchDirections).set({ plan }).where(eq(searchDirections.id, directionId)).run()
+  }
+
+  /**
+   * The latest directions, newest first (Stage 5 history). Stage 6: each one also carries what its run's batches
+   * really did (directions with outcomes, some queries, employers looked at), kept short.
+   */
   recentDirections(limit: number): LaunchHistoryItem[] {
-    return this.orm
-      .select({ at: searchDirections.createdAt, mode: searchDirections.mode, text: searchDirections.customText })
+    const rows = this.orm
+      .select({
+        runId: searchDirections.runId,
+        at: searchDirections.createdAt,
+        mode: searchDirections.mode,
+        text: searchDirections.customText
+      })
       .from(searchDirections)
       .orderBy(desc(searchDirections.id))
       .limit(limit)
       .all()
-      .map((r) => ({ at: r.at, mode: r.mode, text: r.text }))
+    return rows.map((r) => {
+      const item: LaunchHistoryItem = { at: r.at, mode: r.mode, text: r.text }
+      const batches = r.runId === null ? [] : this.runBatches(r.runId).filter((b) => b.status === 'done')
+      if (batches.length) {
+        const unique = <T>(xs: T[], key: (x: T) => string) => [...new Map(xs.map((x) => [key(x), x])).values()]
+        item.done = {
+          directions: unique(
+            batches.flatMap((b) => b.directions),
+            (d) => `${d.text.toLowerCase()}|${d.path}`
+          )
+            .slice(0, HISTORY_DIRECTIONS)
+            .map((d) => ({ text: d.text, outcome: d.outcome, reason: d.reason })),
+          queries: unique(
+            batches.flatMap((b) => b.queries),
+            (q) => q.toLowerCase()
+          ).slice(0, HISTORY_QUERIES),
+          employers: unique(
+            batches.flatMap((b) => b.employersReviewed),
+            (e) => companyKey(e)
+          ).slice(0, HISTORY_EMPLOYERS)
+        }
+      }
+      return item
+    })
   }
 
-  /** Runs left "running" by a crash or a closed app. */
+  /**
+   * Runs left "running" by a crash or a closed app, and their unfinished batches. What earlier batches saved
+   * stays and is shown as a partial result; nothing is resumed automatically.
+   */
   markInterruptedRuns(): number {
+    const at = new Date().toISOString()
+    return this.orm.transaction((tx) => {
+      tx.update(researchSteps)
+        .set({ status: 'failed', error: 'interrupted', finishedAt: at })
+        .where(eq(researchSteps.status, 'running'))
+        .run()
+      return Number(
+        tx
+          .update(searchRuns)
+          .set({ status: 'interrupted', finishedAt: at, stopReason: 'interrupted' })
+          .where(eq(searchRuns.status, 'running'))
+          .run().changes
+      )
+    })
+  }
+
+  // ---- Stage 6: research batches (research_steps, stage "discovery") ----
+
+  /** Starts a batch of a run; it stays "running" until saved or failed. */
+  startBatch(runId: number, directionId: number | null, now = new Date()): number {
     return Number(
       this.orm
-        .update(searchRuns)
-        .set({ status: 'interrupted', finishedAt: new Date().toISOString() })
-        .where(eq(searchRuns.status, 'running'))
-        .run().changes
+        .insert(researchSteps)
+        .values({ runId, directionId, stage: 'discovery', status: 'running', startedAt: now.toISOString() })
+        .run().lastInsertRowid
     )
+  }
+
+  /** A batch that ended without a valid answer (error, stop, timeout): nothing of it is stored. */
+  failBatch(stepId: number, status: 'failed' | 'cancelled', error: string, now = new Date()): void {
+    this.orm
+      .update(researchSteps)
+      .set({ status, error, finishedAt: now.toISOString() })
+      .where(eq(researchSteps.id, stepId))
+      .run()
+  }
+
+  /**
+   * Saves one valid batch in one transaction, before the next model call: the jobs `decide` lets through, the
+   * dropped candidates and the batch record. `decide` runs inside the transaction for every job (in order), so the
+   * limit check and the write see the same database. User ratings, notes, statuses and dates are never touched.
+   */
+  saveBatch(
+    runId: number,
+    stepId: number,
+    batch: {
+      result: SearchResult
+      isDemo: boolean
+      /** "store" the job, or drop it with this candidate record (kept in Dropped jobs with the full finding). */
+      decide(job: JobFinding, stored: boolean): 'store' | RejectedCandidate
+      prompt: string | null
+    },
+    now = new Date()
+  ): { rejected: RejectedCandidate[]; stored: number; accepted: number } {
+    return this.orm.transaction((tx) => {
+      const rejected: RejectedCandidate[] = [...batch.result.rejected]
+      const findings = new Map<string, JobFinding>()
+      let stored = 0
+      let accepted = 0
+      const entities: { jobId: number; change: 'new' | 'seen' }[] = []
+      for (const job of batch.result.jobs) {
+        const decision = batch.decide(job, this.isStoredJob(job, tx))
+        if (decision !== 'store') {
+          rejected.push(decision)
+          findings.set(droppedKey(decision), job)
+          continue
+        }
+        const saved = this.upsertJob(runId, job, batch.isDemo, false, tx)
+        entities.push({ jobId: saved.jobId, change: saved.change })
+        stored++
+        if (saved.change === 'new') accepted++
+      }
+      this.recordDropped(runId, rejected, now, findings, tx)
+      const r = batch.result
+      const sources = [
+        ...new Set(r.jobs.flatMap((j) => [j.url, ...j.liveness.evidence.map((e) => e.url)]).filter(Boolean))
+      ]
+      tx.update(researchSteps)
+        .set({
+          status: 'done',
+          queries: r.queries,
+          sources,
+          entities,
+          exhausted: !r.batch.moreToSearch,
+          result: {
+            directions: r.batch.directions,
+            employersReviewed: r.batch.employersReviewed,
+            unknowns: r.batch.unknowns,
+            moreToSearch: r.batch.moreToSearch,
+            next: r.batch.next,
+            notes: r.notes,
+            candidates: r.jobs.length + r.rejected.length,
+            accepted,
+            stored,
+            prompt: batch.prompt
+          },
+          finishedAt: now.toISOString()
+        })
+        .where(eq(researchSteps.id, stepId))
+        .run()
+      return { rejected, stored, accepted }
+    })
+  }
+
+  /** The batches of a run, in order. */
+  runBatches(runId: number): RunBatch[] {
+    return this.orm
+      .select()
+      .from(researchSteps)
+      .where(and(eq(researchSteps.runId, runId), eq(researchSteps.stage, 'discovery')))
+      .orderBy(asc(researchSteps.id))
+      .all()
+      .map((r, i): RunBatch => {
+        const x = r.result && typeof r.result === 'object' ? (r.result as Record<string, unknown>) : {}
+        const strs = (v: unknown) => (Array.isArray(v) ? v.filter((s): s is string => typeof s === 'string') : [])
+        const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+        return {
+          n: i + 1,
+          status: r.status,
+          directions: Array.isArray(x.directions) ? (x.directions as BatchDirection[]) : [],
+          queries: Array.isArray(r.queries) ? r.queries : [],
+          employersReviewed: strs(x.employersReviewed),
+          unknowns: strs(x.unknowns),
+          candidates: num(x.candidates),
+          accepted: num(x.accepted),
+          stored: num(x.stored),
+          moreToSearch: x.moreToSearch === true,
+          next: typeof x.next === 'string' ? x.next : '',
+          error: r.error,
+          startedAt: r.startedAt,
+          finishedAt: r.finishedAt
+        }
+      })
   }
 
   getRun(id: number): RunSummary | null {
     const r = this.orm.select().from(searchRuns).where(eq(searchRuns.id, id)).get()
     if (!r) return null
     const runJobRows = this.orm
-      .select({ job: jobs, change: runJobs.change })
+      .select({ job: jobs, change: runJobs.change, updates: runJobs.updates })
       .from(runJobs)
       .innerJoin(jobs, eq(jobs.id, runJobs.jobId))
       .where(eq(runJobs.runId, id))
       .orderBy(asc(jobs.id))
       .all()
     const direction = this.orm
-      .select({ brief: searchDirections.brief })
+      .select({ brief: searchDirections.brief, plan: searchDirections.plan })
       .from(searchDirections)
       .where(eq(searchDirections.runId, id))
       .orderBy(desc(searchDirections.id))
       .limit(1)
       .get()
     const launch = direction?.brief && typeof direction.brief === 'object' ? (direction.brief as RunLaunch) : null
+    const plan = direction?.plan && typeof direction.plan === 'object' ? (direction.plan as RunPlan) : null
+    const batches = this.runBatches(id)
+    const stopReason = STOP_REASONS.find((x) => x === r.stopReason) ?? null
     return {
       id: r.id,
       launch,
@@ -1223,8 +1451,16 @@ export class AppDb {
       notes: r.notes,
       queries: Array.isArray(r.queries) ? r.queries : [],
       prompt: r.prompt,
-      jobs: runJobRows.map((x): RunJob => ({ ...toJobRow(x.job), change: x.change === 'seen' ? 'seen' : 'new' })),
-      rejected: (Array.isArray(r.rejected) ? r.rejected : []).flatMap(readRejected)
+      jobs: runJobRows.map((x): RunJob => ({
+        ...toJobRow(x.job),
+        change: x.change === 'seen' ? 'seen' : 'new',
+        updates: Array.isArray(x.updates) ? (x.updates as JobUpdate[]) : []
+      })),
+      rejected: (Array.isArray(r.rejected) ? r.rejected : []).flatMap(readRejected),
+      stopReason,
+      partial: r.status !== 'completed' && r.status !== 'running' && batches.some((b) => b.status === 'done'),
+      plan,
+      batches
     }
   }
 
@@ -1265,10 +1501,11 @@ export class AppDb {
     runId: number,
     candidates: RejectedCandidate[],
     now = new Date(),
-    findings = new Map<string, JobFinding>()
+    findings = new Map<string, JobFinding>(),
+    q?: Executor
   ): void {
     const t = now.toISOString()
-    this.orm.transaction((tx) => {
+    const write = (tx: Executor) => {
       for (const c of candidates) {
         if (c.reason === 'already_seen') continue
         const key = droppedKey(c)
@@ -1307,7 +1544,9 @@ export class AppDb {
           })
           .run()
       }
-    })
+    }
+    if (q) write(q)
+    else this.orm.transaction(write)
   }
 
   listDropped(): DroppedJob[] {
@@ -1679,10 +1918,10 @@ export class AppDb {
    * refreshed, user fields (rating, note, status, dates, company link) are kept. One transaction.
    */
   /** Whether this finding is a job already stored (same ATS id or same normalized URL): it would be "seen". */
-  isStoredJob(finding: JobFinding): boolean {
+  isStoredJob(finding: JobFinding, q: Executor = this.orm): boolean {
     const sameUrl = eq(jobs.normalizedUrl, normalizeUrl(finding.url))
     return Boolean(
-      this.orm
+      q
         .select({ id: jobs.id })
         .from(jobs)
         .where(
@@ -1698,11 +1937,12 @@ export class AppDb {
     runId: number | null,
     finding: JobFinding,
     isDemo: boolean,
-    addedManually = false
-  ): { jobId: number; change: 'new' | 'seen' } {
+    addedManually = false,
+    q?: Executor
+  ): { jobId: number; change: 'new' | 'seen'; updates: JobUpdate[] } {
     const now = new Date().toISOString()
     const normalized = normalizeUrl(finding.url)
-    return this.orm.transaction((tx) => {
+    const write = (tx: Executor) => {
       const sameUrl = eq(jobs.normalizedUrl, normalized)
       const existing = tx
         .select()
@@ -1757,14 +1997,21 @@ export class AppDb {
         (existing.title !== finding.title || JSON.stringify(existing.brief) !== JSON.stringify(brief))
       if (hasFeedback && significant) this.bumpRevision(tx, 'job')
 
-      const change = existing ? 'seen' : 'new'
+      const change = existing ? ('seen' as const) : ('new' as const)
+      // Stage 6: a job found again keeps a short note of what changed significantly; none = only seen again.
+      const updates = existing ? jobUpdates(existing.finding, finding) : []
       if (runId !== null)
         tx.insert(runJobs)
-          .values({ runId, jobId, change })
-          .onConflictDoUpdate({ target: [runJobs.runId, runJobs.jobId], set: { change } })
+          .values({ runId, jobId, change, updates })
+          .onConflictDoUpdate({
+            target: [runJobs.runId, runJobs.jobId],
+            // Found twice in one run: it stays "new" if it was new in this run, and keeps the first changes.
+            set: { change: sql`${runJobs.change}`, updates: sql`${runJobs.updates}` }
+          })
           .run()
-      return { jobId, change }
-    })
+      return { jobId, change, updates }
+    }
+    return q ? write(q) : this.orm.transaction(write)
   }
 
   /** One stored job, as the jobs list shows it; null when there is no such job. */
@@ -2265,4 +2512,9 @@ function toInterestArea(r: typeof industries.$inferSelect): InterestArea {
 function cleanNote(note: string | null): string | null {
   const text = typeof note === 'string' ? note.trim().slice(0, 5000) : ''
   return text || null
+}
+
+/** Plan 7.10: the interest-area name of a retired domain (area names are shorter than rule items). */
+function retiredAreaName(domain: string): string {
+  return domain.trim().slice(0, MAX_AREA_NAME_LENGTH).trim()
 }

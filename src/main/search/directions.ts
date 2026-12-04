@@ -48,11 +48,10 @@ const block = (label: string, value: unknown) =>
  */
 export function buildDirectionPrompt(params: LaunchParams): string {
   const sections = [
-    params.resume?.include ? block('RESUME', params.resume.text) : null,
+    params.resume ? block('RESUME', params.resume.text) : null,
     params.wishes.trim() ? block('WISHES', params.wishes.trim()) : null,
     block('COUNTRIES', params.countries.map(geographyName).join(', ')),
     block('HARD_RULES', params.criteria.hard),
-    block('SOFT_PREFERENCES', params.criteria.soft),
     usedPreferences(params.companyPreferences).length
       ? block(
           'COMPANY_PREFERENCES',

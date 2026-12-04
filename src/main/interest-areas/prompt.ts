@@ -4,8 +4,8 @@ import { MAX_AREA_SUGGESTIONS, MAX_SUGGESTION_EXAMPLES } from '../../shared/sear
 export interface AreaSuggestInput {
   resume: string | null
   wishes: string
-  preferredRoles: string[]
-  interestingDomains: string[]
+  /** The target roles of the role rules (plan 7.10). */
+  targetRoles: string[]
   /** Hard rule: domains the candidate excluded. Never suggested. */
   excludedDomains: string[]
 }
@@ -27,8 +27,7 @@ export function buildAreaSuggestPrompt(params: {
   const sections = [
     input.resume?.trim() ? block('RESUME', input.resume.trim()) : null,
     input.wishes.trim() ? block('WISHES', input.wishes.trim()) : null,
-    input.preferredRoles.length ? block('PREFERRED_ROLES', input.preferredRoles.join('\n')) : null,
-    input.interestingDomains.length ? block('INTERESTING_DOMAINS', input.interestingDomains.join('\n')) : null
+    input.targetRoles.length ? block('TARGET_ROLES', input.targetRoles.join('\n')) : null
   ].filter(Boolean)
   return `TASK: interest areas
 You help a job seeker choose industries or product areas to explore in a job search (for example developer tools, observability, education products, cloud platforms — illustrations only, not a list to pick from). Return ONLY JSON that matches the provided output schema.

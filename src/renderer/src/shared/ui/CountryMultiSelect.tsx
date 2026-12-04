@@ -78,6 +78,17 @@ export function CountryMultiSelect(props: {
     list.current?.querySelector<HTMLElement>(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [active])
 
+  /**
+   * Plan 7.10: after a country is picked from a search, the field is cleared and the full list is back at once, so the
+   * next country can be typed straight away. The debounced text is reset too, so a pending search of the old text
+   * cannot bring the old matches back. Typing, closing the list or removing a tag never clears the field.
+   */
+  function clearSearch(next = '') {
+    setQuery(next)
+    setDebounced(next)
+    setNotFound([])
+  }
+
   function toggle(code: string) {
     props.onChange(props.value.includes(code) ? props.value.filter((c) => c !== code) : [...props.value, code])
   }
@@ -86,8 +97,8 @@ export function CountryMultiSelect(props: {
   function addTyped() {
     const { codes: found, problems } = parseCountries(query)
     if (found.length) props.onChange([...props.value, ...found.filter((c) => !props.value.includes(c))])
+    clearSearch(problems.map((p) => p.input).join(', '))
     setNotFound(problems.map((p) => p.input))
-    setQuery(problems.map((p) => p.input).join(', '))
   }
 
   function onKeyDown(e: KeyboardEvent<HTMLInputElement>) {
@@ -104,7 +115,7 @@ export function CountryMultiSelect(props: {
       const option = open && active >= 0 && debounced === query ? options[active] : undefined
       if (option && query.trim()) {
         if (!props.value.includes(option.code)) props.onChange([...props.value, option.code])
-        setQuery('')
+        clearSearch()
       } else if (option) toggle(option.code)
       else if (query.trim()) addTyped()
     } else if (e.key === 'Escape') {
@@ -215,7 +226,11 @@ export function CountryMultiSelect(props: {
                   className={`${i === active ? 'active' : ''}${selected ? ' selected' : ''}`}
                   // Keeps the focus in the field, so typing can go on after a pick.
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => toggle(o.code)}
+                  onClick={() => {
+                    toggle(o.code)
+                    // A pick from a search clears it; unticking a country is not a pick.
+                    if (!selected && query) clearSearch()
+                  }}
                   onMouseMove={() => setActive(i)}
                 >
                   <span className="check" aria-hidden="true">

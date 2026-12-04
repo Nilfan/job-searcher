@@ -1,5 +1,5 @@
 import type { CompanyListEntry } from '../src/shared/search/request'
-import type { JobFinding, SearchResult } from '../src/shared/search/result'
+import type { BatchReport, JobFinding, SearchResult } from '../src/shared/search/result'
 
 export const NOW = '2026-12-01T09:00:00.000Z'
 const ev = { url: 'https://jobs.example.com/1', quote: 'We use React and TypeScript', checkedAt: NOW }
@@ -50,8 +50,29 @@ export function makeJob(overrides: Partial<JobFinding> = {}): JobFinding {
   }
 }
 
-export function makeResult(jobs: JobFinding[] = [makeJob()]): SearchResult {
-  return { searchedAt: NOW, queries: ['senior frontend react berlin'], jobs, rejected: [], notes: '' }
+/** A batch report (Stage 6). By default the batch says nothing more can be found, so a run is one batch. */
+export function makeBatch(overrides: Partial<BatchReport> = {}): BatchReport {
+  return {
+    directions: [
+      { text: 'Observability UIs', path: 'jobs_to_employers', outcome: 'productive', reason: 'Found matching roles' }
+    ],
+    employersReviewed: ['Example GmbH (DEMO)'],
+    unknowns: [],
+    moreToSearch: false,
+    next: '',
+    ...overrides
+  }
+}
+
+export function makeResult(jobs: JobFinding[] = [makeJob()], batch: Partial<BatchReport> = {}): SearchResult {
+  return {
+    searchedAt: NOW,
+    queries: ['senior frontend react berlin'],
+    jobs,
+    rejected: [],
+    notes: '',
+    batch: makeBatch(batch)
+  }
 }
 
 /** A status list like the one earlier versions seeded, as stored before plan 3.10 (status + reason rows). */

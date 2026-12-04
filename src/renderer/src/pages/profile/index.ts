@@ -1,1 +1,1 @@
-export { ProfilePage } from './ui/ProfilePage'
+export { ProfilePage, revealProfileBlock } from './ui/ProfilePage'

@@ -81,14 +81,12 @@ describe('prompt preview before a manual search', () => {
     db.clearResume()
     db.savePreferences({ countries: ['Germany'], minSalary: null, currency: 'EUR', wishes: 'frontend' })
     await expect(search.preview()).rejects.toThrow(/E:needResume$/)
-    // The resume typed in the app (no file) is enough; leaving it out of one run then needs wishes.
+    // The resume typed in the app (no file) is enough; it cannot be left out of a run (plan 7.11).
     db.saveResumeText('Typed resume: React')
     const d = structuredClone(search.launchState().saved)
-    d.resume!.include = false
     d.wishes = ''
-    await expect(search.preview(d)).rejects.toThrow(/E:needResumeOrWishes/)
-    d.wishes = 'frontend'
-    await expect(search.preview(d)).resolves.toMatchObject({ params: { resume: { include: false } } })
+    await expect(search.preview(d)).resolves.toMatchObject({ params: { resume: { text: 'Typed resume: React' } } })
+    await expect(search.preview({ ...d, resume: { ...d.resume, include: false } })).rejects.toThrow(/E:resumeRequired/)
   })
 
   it('scheduled searches run without confirmation and keep their prompt too', async () => {

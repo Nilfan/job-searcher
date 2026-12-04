@@ -31,6 +31,12 @@ export interface Resume {
  * Countries (in Preferences) are hard rules too: each country is judged separately.
  */
 export interface HardRules {
+  /**
+   * Plan 7.10: the roles being searched ("Target roles", formerly the soft "Preferred roles"). Non-empty = a role must
+   * match at least one by the real work it involves (common equivalent titles count, a literal title match is not
+   * required); empty = no role restriction.
+   */
+  targetRoles: string[]
   /** At least one must be in the role's main production stack; empty = no framework rule. */
   requiredFrameworksAnyOf: string[]
   excludedSeniority: string[]
@@ -39,51 +45,52 @@ export interface HardRules {
   /**
    * Stage 3.8: ISO 3166-1 alpha-2 codes. Exclude a company with a CONFIRMED origin, office or engineering center
    * in any of these countries (one confirmed link is enough). Empty = the rule is off. Separate from the job
-   * geography (Preferences.countries), industries and soft preferences.
+   * geography (Preferences.countries) and from the role rules (plan 7.10: shown as company restrictions).
    */
   excludedCompanyCountries: string[]
-  /** Facts the model must never claim on the candidate's behalf, even if a job asks for them. */
+  /** Facts the model must never claim on the candidate's behalf, even if a job asks for them (shown with the resume). */
   mustNotClaim: string[]
 }
 
 /**
- * Soft wishes: they guide ranking and never exclude a role on their own. The "preferred role type" choice
- * (plan 7.5) and the earlier "titles without Senior are fine" flag were removed; stored values are not read.
+ * Search rules stored in the profile and edited by the user. Nothing hidden is applied on top of them.
+ * Plan 7.10: there is no separate soft-rules group any more. Soft influence comes from the free-text wishes, the
+ * interest areas and the company/job preferences. The former "Preferred roles" are `hard.targetRoles`; the former
+ * "Interesting product domains" are kept as history only (ProfileData.retiredDomains) and never sent.
  */
-export interface SoftCriteria {
-  preferredRoles: string[]
-  interestingDomains: string[]
-}
-
-/** Search rules stored in the profile and edited by the user. Nothing hidden is applied on top of them. */
 export interface SearchCriteria {
   hard: HardRules
-  soft: SoftCriteria
 }
 
 /** Every string list in SearchCriteria, for forms and validation. */
 export const HARD_RULE_LISTS = [
+  'targetRoles',
   'requiredFrameworksAnyOf',
   'excludedSeniority',
   'excludedRoleTypes',
   'excludedDomains',
   'mustNotClaim'
 ] as const satisfies readonly (keyof HardRules)[]
-export const SOFT_CRITERIA_LISTS = [
-  'preferredRoles',
-  'interestingDomains'
-] as const satisfies readonly (keyof SoftCriteria)[]
+
+/** Plan 7.10: the lists shown together as "Role search rules" (mustNotClaim is shown with the resume). */
+export const ROLE_RULE_LISTS = [
+  'targetRoles',
+  'requiredFrameworksAnyOf',
+  'excludedSeniority',
+  'excludedRoleTypes',
+  'excludedDomains'
+] as const satisfies readonly (typeof HARD_RULE_LISTS)[number][]
 
 export const EMPTY_CRITERIA: SearchCriteria = {
   hard: {
+    targetRoles: [],
     requiredFrameworksAnyOf: [],
     excludedSeniority: [],
     excludedRoleTypes: [],
     excludedDomains: [],
     excludedCompanyCountries: [],
     mustNotClaim: []
-  },
-  soft: { preferredRoles: [], interestingDomains: [] }
+  }
 }
 
 /**
@@ -142,6 +149,8 @@ export interface SearchParams {
   maxRejected: number
   /** Language for free-text fields of the answer (summary, reasons, gaps, notes). */
   language: 'en' | 'ru'
+  /** Stage 6: the most batches the run may use (stated in the prompt). */
+  maxBatches?: number
 }
 
 /** A preference as the search gets it (Stage 5): the user's own wish or an unchanged model conclusion. */
@@ -158,6 +167,8 @@ export interface SearchRequest {
   criteria: SearchCriteria
   companies: CompanyListEntry[]
   seenJobs: SeenJob[]
+  /** Stage 6: stored roles left out of the prompt (only the latest are listed); local de-duplication sees all. */
+  seenJobsOmitted?: number
   /** Stage 5: switched-on preferences of both profiles (empty = none used). */
   signals?: { company: PromptSignal[]; job: PromptSignal[] }
   /** Stage 5: switched-on interest areas. */
@@ -165,6 +176,12 @@ export interface SearchRequest {
   /** Stage 5: "auto" (text empty: the model chooses), "choose" (picked options) or "custom" (the user's text). */
   direction?: { mode: 'auto' | 'choose' | 'custom'; text: string }
   /** Stage 5: recent directions, to try something different. */
-  history?: { at: string; mode: string; text: string }[]
+  history?: {
+    at: string
+    mode: string
+    text: string
+    /** Stage 6: what that run really searched (compact). */
+    done?: { directions: { text: string; outcome: string; reason: string }[]; queries: string[]; employers: string[] }
+  }[]
   params: SearchParams
 }

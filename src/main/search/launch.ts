@@ -7,6 +7,7 @@ import {
   MAX_DIRECTION_OPTIONS,
   MAX_DIRECTION_TEXT,
   MAX_MAX_JOBS,
+  MAX_PROMPT_SEEN_JOBS,
   directionText,
   runBlacklist,
   usedAreas,
@@ -91,7 +92,7 @@ export function savedLaunchParams(db: AppDb, defaults: LaunchDefaults): LaunchPa
   const resume = db.getResume()
   return {
     maxJobs: DEFAULT_MAX_JOBS,
-    resume: resume ? { include: true, text: resume.text, fileName: resume.fileName, edited: resume.edited } : null,
+    resume: resume ? { text: resume.text, fileName: resume.fileName, edited: resume.edited } : null,
     countries: profile.preferences.countries,
     minSalary: profile.preferences.minSalary,
     currency: profile.preferences.currency,
@@ -227,18 +228,21 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
   const maxJobsOk = typeof maxJobs === 'number' && Number.isInteger(maxJobs) && maxJobs >= 1 && maxJobs <= MAX_MAX_JOBS
   if (!maxJobsOk && forRun) throw appError('badMaxJobs', String(MAX_MAX_JOBS))
 
+  // Plan 7.11: the resume is part of every run; only its text can be edited for one run. The former way to leave
+  // it out ("include": false) is refused, not ignored.
   const r = obj(v.resume)
+  if (r.include === false) throw appError('resumeRequired')
   const resume =
     v.resume && typeof v.resume === 'object'
       ? {
-          include: bool(r.include),
           text: typeof r.text === 'string' ? r.text.replace(/\r\n?/g, '\n').trim() : '',
           fileName: saved.resume?.fileName ?? null,
           edited: false
         }
       : null
   if (resume) resume.edited = Boolean(saved.resume?.edited) || resume.text !== (saved.resume?.text.trim() ?? '')
-  if (resume?.include && !resume.text) throw appError('resumeEmpty')
+  if (forRun && !resume) throw appError('needResume')
+  if (forRun && resume && !resume.text) throw appError('resumeEmpty')
   if (resume && resume.text.length > RESUME_MAX_CHARS) throw appError('resumeTooLong', String(RESUME_MAX_CHARS))
 
   const currency = CURRENCIES.find((c) => c === v.currency)
@@ -248,7 +252,6 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
   const countries = normalizeGeography(v.countries)
   const wishes = typeof v.wishes === 'string' ? v.wishes.slice(0, WISHES_MAX_CHARS) : ''
   if (forRun && countries.length === 0) throw appError('needCountry')
-  if (forRun && !(resume?.include && resume.text) && !wishes.trim()) throw appError('needResumeOrWishes')
 
   const a = obj(v.areas)
   const areas = {
@@ -325,8 +328,12 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
 
 // ---- from the snapshot to the prompt and the local checks ----
 
-/** The prompt input, built only from the snapshot. */
-export function launchRequest(params: LaunchParams, now: string, timezone: string): SearchRequest {
+/**
+ * The prompt input, built only from the snapshot. Stage 6: the prompt lists only the latest stored roles
+ * (MAX_PROMPT_SEEN_JOBS) and says how many are left out; the app's own duplicate check always sees them all.
+ */
+export function launchRequest(params: LaunchParams, now: string, timezone: string, maxBatches = 1): SearchRequest {
+  const seen = params.seenJobs.include ? params.seenJobs.items : []
   const companies: CompanyListEntry[] = params.companies.map((c) => {
     // Left out of this run: a saved ban keeps its status, any other company is sent as "excluded". A saved ban
     // the user unticked is sent as "known": not a ban in this run.
@@ -347,7 +354,7 @@ export function launchRequest(params: LaunchParams, now: string, timezone: strin
       tentative: p.origin === 'generated' && p.tentative
     }))
   return {
-    resume: params.resume?.include
+    resume: params.resume
       ? { fileName: params.resume.fileName, edited: params.resume.edited, text: params.resume.text }
       : null,
     preferences: {
@@ -358,7 +365,8 @@ export function launchRequest(params: LaunchParams, now: string, timezone: strin
     },
     criteria: params.criteria,
     companies,
-    seenJobs: params.seenJobs.include ? params.seenJobs.items : [],
+    seenJobs: seen.slice(-MAX_PROMPT_SEEN_JOBS),
+    seenJobsOmitted: Math.max(0, seen.length - MAX_PROMPT_SEEN_JOBS),
     signals: { company: signals(params.companyPreferences), job: signals(params.jobPreferences) },
     areas: usedAreas(params).map((a) => ({ name: a.name, description: a.description, examples: a.examples })),
     direction: { mode: params.direction.mode, text: directionText(params.direction) },
@@ -368,7 +376,8 @@ export function launchRequest(params: LaunchParams, now: string, timezone: strin
       timezone,
       maxJobs: params.maxJobs,
       maxRejected: 15,
-      language: params.language
+      language: params.language,
+      maxBatches
     }
   }
 }
@@ -400,8 +409,8 @@ export function saveLaunchBlock(
 ): BlockSaveResult {
   const result: BlockSaveResult = { saved: 0, notSaved: [] }
   if (block === 'resume') {
-    // Excluding the resume is a choice for one run; only an edited text is saved.
-    if (params.resume?.include && params.resume.text !== db.getResume()?.text) {
+    // Only an edited text is saved.
+    if (params.resume && params.resume.text !== db.getResume()?.text) {
       db.saveResumeText(params.resume.text, now)
       result.saved = 1
     }

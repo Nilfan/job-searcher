@@ -3,7 +3,7 @@ import type { Language } from '@contract/types'
 import { ChatPage } from '@/pages/chat'
 import { CompaniesPage, type CompaniesTab } from '@/pages/companies'
 import { JobsPage, type JobsTab } from '@/pages/jobs'
-import { ProfilePage } from '@/pages/profile'
+import { ProfilePage, revealProfileBlock } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
 import { SearchPage } from '@/pages/search'
 import { useAiActivity } from '@/entities/ai-activity'
@@ -109,13 +109,16 @@ export function Shell(props: { onLanguage(language: Language): void }) {
             onOpenProfile={(part) =>
               openTarget({ section: 'profile' }, () => {
                 // To the resume block when asked (plan 4.7), once About me is shown.
-                if (part === 'resume')
+                if (part === 'resume') {
+                  // Plan 7.10: the resume block may be collapsed; open it first, then focus inside it.
+                  revealProfileBlock('resume')
                   requestAnimationFrame(() => {
                     // The text field when it is shown, otherwise the card's first action (upload or write).
                     const card = document.getElementById('profile-resume-card')
                     card?.scrollIntoView({ block: 'start' })
                     ;(document.getElementById('profile-resume') ?? card?.querySelector('button'))?.focus()
                   })
+                }
               })
             }
           />

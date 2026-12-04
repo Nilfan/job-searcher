@@ -109,7 +109,9 @@ describe('AppDb', () => {
     // Same ATS ID, different URL (tracking params) → same job.
     expect(db.upsertJob(run2, makeJob({ url: 'https://jobs.ashbyhq.com/example/123?utm_source=li' }), true)).toEqual({
       jobId: first.jobId,
-      change: 'seen'
+      change: 'seen',
+      // Seen again with the same content: not an update (Stage 6).
+      updates: []
     })
     // No ATS ID, same normalized URL → same job.
     expect(

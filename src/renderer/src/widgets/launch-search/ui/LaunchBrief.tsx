@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import {
   areaConflicts,
   directionConflicts,
@@ -14,11 +15,11 @@ import { useI18n } from '@/shared/i18n'
 const place = (entry: string, language: 'en' | 'ru') => (isCountryCode(entry) ? countryName(entry, language) : entry)
 
 /**
- * The short brief before confirming (plan 5.5), drawn only from the validated snapshot the prompt was built from:
- * what is searched, where, with which rules and limit, which sources are on, what was lifted, and warnings.
+ * The brief of the second step (plans 5.5 and 7.11), drawn only from the validated snapshot the prompt was built
+ * from: the concrete values of the run, one row each, with long lists collapsed; lifted restrictions and warnings.
  */
 export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; changes: LaunchChange[] }) {
-  const { t, language } = useI18n()
+  const { t, language, locale } = useI18n()
   const p = preview.params
   const dir = directionText(p.direction)
   const hard = p.criteria.hard
@@ -36,42 +37,98 @@ export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; chan
     return rules.length ? [`${a.name}: ${rules.join(', ')}`] : []
   })
   const lifted = changes.filter((c) => c.kind === 'banLifted' || c.kind === 'ruleRemoved')
+  const companyPrefs = usedPreferences(p.companyPreferences)
+  const jobPrefs = usedPreferences(p.jobPreferences)
+  const areas = usedAreas(p)
+  const excluded = runBlacklist(p)
+  const resumeEdited = changes.some((c) => c.kind === 'resumeEdited')
   const source = (on: boolean, label: string, n?: number) => (
     <li className={on ? undefined : 'muted'}>
       {label}: {on ? (n === undefined ? t('launch.brief.on') : t('launch.brief.onN', { n })) : t('launch.brief.off')}
     </li>
   )
+  const row = (label: string, value: ReactNode) => (
+    <>
+      <dt>{label}</dt>
+      <dd>{value}</dd>
+    </>
+  )
+  const list = (items: string[]) =>
+    items.length > 0 && (
+      <details className="small">
+        <summary>{t('launch.brief.showList')}</summary>
+        <ul>
+          {items.map((x, i) => (
+            <li key={i}>{x}</li>
+          ))}
+        </ul>
+      </details>
+    )
+
   return (
-    <section className="launch-brief" aria-labelledby="launch-brief-title">
-      <h4 id="launch-brief-title">{t('launch.brief.title')}</h4>
-      <p>
-        <b>{t('launch.brief.what')}</b> {dir ? <span className="pre-line">{dir}</span> : t('launch.brief.auto')}
-      </p>
-      <p>
-        <b>{t('launch.brief.where')}</b> {p.countries.map((c) => place(c, language)).join(', ')}
-        {p.criteria.soft.preferredRoles.length > 0 &&
-          ` · ${t('launch.brief.roles', { roles: p.criteria.soft.preferredRoles.join(', ') })}`}
-        {p.minSalary !== null && ` · ${t('launch.brief.salary', { n: p.minSalary, currency: p.currency })}`}
-      </p>
-      <p>
-        <b>{t('launch.brief.limit')}</b> {t('launch.brief.limitText', { n: p.maxJobs })}
-      </p>
-      <p>
-        <b>{t('launch.brief.rules')}</b> {rules.length ? rules.join('; ') : t('launch.brief.none')}
-        {` · ${t('launch.brief.blacklist', { n: runBlacklist(p).length, total: p.companies.length })}`}
-      </p>
-      <ul className="small launch-sources">
-        {source(Boolean(p.resume?.include), t('launch.block.resume'))}
-        {source(
-          p.companyPreferences.use,
-          t('launch.block.companyPreferences'),
-          usedPreferences(p.companyPreferences).length
+    <section className="launch-brief" aria-label={t('launch.brief.title')}>
+      <dl className="launch-brief-rows">
+        {row(t('launch.brief.what'), dir ? <span className="pre-line">{dir}</span> : t('launch.brief.auto'))}
+        {row(t('launch.brief.where'), p.countries.map((c) => place(c, language)).join(', '))}
+        {row(
+          t('launch.brief.salaryLabel'),
+          p.minSalary !== null
+            ? t('launch.brief.salary', { n: p.minSalary.toLocaleString(locale), currency: p.currency })
+            : t('launch.brief.noSalary')
         )}
-        {source(p.jobPreferences.use, t('launch.block.jobPreferences'), usedPreferences(p.jobPreferences).length)}
-        {source(p.areas.use, t('launch.block.areas'), usedAreas(p).length)}
-        {source(p.seenJobs.include, t('launch.brief.seenJobs'), p.seenJobs.items.length)}
-        {source(p.history.include, t('launch.brief.history'), p.history.items.length)}
-      </ul>
+        {row(t('launch.brief.limit'), t('launch.brief.limitText', { n: p.maxJobs }))}
+        {row(
+          t('launch.brief.model'),
+          [p.model ?? t('launch.brief.modelDefault'), p.effort, p.language === 'ru' ? 'Русский' : 'English']
+            .filter(Boolean)
+            .join(' · ')
+        )}
+        {row(
+          t('launch.brief.resume'),
+          p.resume
+            ? t(resumeEdited ? 'launch.brief.resumeEdited' : 'launch.brief.resumeSaved', {
+                n: p.resume.text.length.toLocaleString(locale)
+              })
+            : t('launch.brief.none')
+        )}
+        {row(
+          t('launch.brief.targetRoles'),
+          hard.targetRoles.length ? hard.targetRoles.join('; ') : t('launch.brief.anyRole')
+        )}
+        {row(
+          t('launch.brief.rules'),
+          <>
+            {rules.length ? rules.join('; ') : t('launch.brief.none')}
+            {hard.mustNotClaim.length > 0 && (
+              <div className="small muted">{t('launch.brief.neverClaim', { list: hard.mustNotClaim.join('; ') })}</div>
+            )}
+          </>
+        )}
+        {row(
+          t('launch.brief.prefs'),
+          <>
+            <ul className="small launch-sources">
+              {source(p.companyPreferences.use, t('launch.block.companyPreferences'), companyPrefs.length)}
+              {source(p.jobPreferences.use, t('launch.block.jobPreferences'), jobPrefs.length)}
+              {source(p.areas.use, t('launch.block.areas'), areas.length)}
+              {source(p.seenJobs.include, t('launch.brief.seenJobs'), p.seenJobs.items.length)}
+              {source(p.history.include, t('launch.brief.history'), p.history.items.length)}
+            </ul>
+            {list([
+              ...companyPrefs.map((x) => `${t('launch.block.companyPreferences')}: ${x.text}`),
+              ...jobPrefs.map((x) => `${t('launch.block.jobPreferences')}: ${x.text}`),
+              ...areas.map((a) => `${t('launch.block.areas')}: ${a.name}`)
+            ])}
+          </>
+        )}
+        {row(
+          t('launch.brief.excluded'),
+          <>
+            {t('launch.brief.ofTotal', { n: excluded.length, total: p.companies.length })}
+            {list(excluded.map((c) => c.name))}
+          </>
+        )}
+      </dl>
       {lifted.length > 0 && (
         <div className="warn-box small">
           <b>{t('launch.brief.lifted')}</b>

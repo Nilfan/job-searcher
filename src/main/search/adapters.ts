@@ -4,7 +4,7 @@ import type { JobFinding, SearchResult } from '../../shared/search/result'
 
 export type ProgressFn = (key: ProgressKey, detail?: string) => void
 
-/** One research conversation. A search run uses one session: the main ask, plus at most one repair ask. */
+/** One research conversation. A search run uses one session: one ask per batch, plus limited repair asks. */
 export interface ResearchSession {
   ask(
     prompt: string,
@@ -94,6 +94,42 @@ export class CodexResearchAdapter implements ResearchAdapter {
 
 const DEMO_URL = 'https://demo.invalid'
 
+/**
+ * DEMO data for development and tests, one answer per batch (Stage 6): batch 0 finds the first demo job and says
+ * there is more to search; batch 1 finds the second and says the direction is exhausted. Never a real vacancy.
+ */
+export function demoBatch(n: number, now: string): SearchResult {
+  const all = demoResult(now)
+  const first = n === 0
+  return {
+    ...all,
+    queries: [first ? 'demo: senior frontend react germany' : 'demo: observability companies berlin careers'],
+    jobs: all.jobs.slice(first ? 0 : 1, first ? 1 : 2),
+    rejected: first ? all.rejected : [],
+    batch: {
+      directions: [
+        first
+          ? {
+              text: 'Demo: frontend roles in observability tools',
+              path: 'jobs_to_employers',
+              outcome: 'productive',
+              reason: 'Demo: one matching role found'
+            }
+          : {
+              text: 'Demo: companies building feature-flag products',
+              path: 'companies_to_roles',
+              outcome: 'exhausted',
+              reason: 'Demo: no more companies of this kind with open roles'
+            }
+      ],
+      employersReviewed: first ? ['Observa (DEMO)'] : ['Flagly (DEMO)'],
+      unknowns: first ? ['Demo: salary of Observa not published'] : [],
+      moreToSearch: first,
+      next: first ? 'Demo: companies building feature-flag products' : ''
+    }
+  }
+}
+
 /** DEMO data for development and tests. Clearly marked; never a real vacancy. */
 export function demoResult(now: string): SearchResult {
   const ev = (path: string, quote: string) => ({ url: `${DEMO_URL}${path}`, quote, checkedAt: now })
@@ -165,11 +201,21 @@ export function demoResult(now: string): SearchResult {
         details: 'Demo: about 80% backend in Go'
       }
     ],
-    notes: 'DEMO: test adapter result, Codex was not called.'
+    notes: 'DEMO: test adapter result, Codex was not called.',
+    batch: {
+      directions: [],
+      employersReviewed: [],
+      unknowns: [],
+      moreToSearch: false,
+      next: ''
+    }
   }
 }
 
-/** Test adapter: no network, no plan usage. `respond` decides each answer (attempt 0 = main ask, 1 = repair). */
+/**
+ * Test adapter: no network, no plan usage. `respond` decides each answer; `attempt` counts the asks of one
+ * session (0 = the first; later asks are repairs or the next batches of a search).
+ */
 export class FakeResearchAdapter implements ResearchAdapter {
   readonly name = 'fake'
   readonly prompts: string[] = []
@@ -177,8 +223,8 @@ export class FakeResearchAdapter implements ResearchAdapter {
   readonly sessions: SessionOptions[] = []
 
   constructor(
-    private readonly respond: (attempt: number, prompt: string) => string | Promise<string> = () =>
-      JSON.stringify(demoResult(new Date().toISOString())),
+    private readonly respond: (attempt: number, prompt: string) => string | Promise<string> = (attempt) =>
+      JSON.stringify(demoBatch(attempt, new Date().toISOString())),
     private readonly delayMs = 0
   ) {}
 

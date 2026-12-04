@@ -36,8 +36,10 @@ describe('normalizeCriteria', () => {
     })
     expect(c.hard.excludedDomains).toEqual(['adult', 'gambling'])
     expect(c.hard.excludedCompanyCountries).toEqual([]) // only a list of codes counts
-    // The removed "preferred role type" choice and the older "titles without Senior" flag are no longer read.
-    expect(c.soft).toEqual({ preferredRoles: ['Frontend'], interestingDomains: [] })
+    // Plan 7.10: no soft group any more; former preferred roles become the target roles. The removed "preferred
+    // role type" choice and the older "titles without Senior" flag are not read.
+    expect(c).not.toHaveProperty('soft')
+    expect(c.hard.targetRoles).toEqual(['Frontend'])
     expect(c).not.toHaveProperty('sql')
   })
 
@@ -85,24 +87,31 @@ describe('search rules in the profile', () => {
 
     db.saveCriteria({
       hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['crypto casinos'] },
-      soft: { ...EMPTY_CRITERIA.soft, interestingDomains: ['map editors'] }
+      // Plan 7.10: a retired soft field sent by an old client is not read, so never reaches the prompt.
+      soft: { interestingDomains: ['map editors'] }
     })
     const prompt = (await s.preview()).prompt
     expect(prompt).toContain('Excluded product domains: crypto casinos.')
-    expect(prompt).toContain('Interesting product domains: map editors.')
+    expect(prompt).not.toContain('map editors')
     expect(prompt).not.toContain('main production stack')
     expect(prompt).not.toContain('Interesting product domains: observability')
     expect(prompt).not.toContain('reason "company_country"')
   })
 
-  it('separates hard rules from soft preferences in the prompt', async () => {
+  it('target roles are a required rule; soft influence comes only from wishes, areas and preferences', async () => {
     const prompt = (await service().preview()).prompt
     const hard = prompt.indexOf('# Hard rules')
     const soft = prompt.indexOf('# Soft preferences')
     expect(hard).toBeGreaterThan(0)
     expect(soft).toBeGreaterThan(hard)
     expect(prompt.slice(hard, soft)).toContain('Excluded seniority levels: Staff')
-    expect(prompt.slice(soft)).toContain('Preferred roles: Senior Frontend Engineer')
+    // Plan 7.10: the former preferred roles are target roles among the hard rules, matched by the real work.
+    expect(prompt.slice(hard, soft)).toContain(
+      'Target roles: the role must match at least one of: Senior Frontend Engineer'
+    )
+    expect(prompt.slice(hard, soft)).toContain('a literal title match is not required')
+    expect(prompt).not.toContain('Preferred roles')
+    expect(prompt).not.toContain('Interesting product domains')
     expect(prompt).not.toMatch(/individual-contributor|engineering-manager/)
     expect(prompt).toContain('an unknown salary is not a reason to reject')
   })

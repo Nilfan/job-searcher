@@ -1,21 +1,13 @@
 import { parseErrorMessage } from '@contract/errors'
-import {
-  CURRENCIES,
-  HARD_RULE_LISTS,
-  SOFT_CRITERIA_LISTS,
-  type Preferences,
-  type SearchCriteria
-} from '@contract/search/request'
+import { CURRENCIES, HARD_RULE_LISTS, type Preferences, type SearchCriteria } from '@contract/search/request'
 import { RESUME_MAX_CHARS, type ProfileChanges, type ProfileData } from '@contract/types'
 import type { MessageKey } from '@/shared/i18n'
 
 export type HardList = (typeof HARD_RULE_LISTS)[number]
-export type SoftList = (typeof SOFT_CRITERIA_LISTS)[number]
 
 /** Search rules as edited: lists are text, one item per line; the main process trims and de-duplicates them. */
 export interface CriteriaDraft {
   hard: Record<HardList, string>
-  soft: Record<SoftList, string>
   excludedCompanyCountries: string[]
 }
 
@@ -40,7 +32,6 @@ export type DraftErrors = Partial<Record<DraftField, { key: MessageKey; params?:
 export function criteriaToDraft(c: SearchCriteria): CriteriaDraft {
   return {
     hard: Object.fromEntries(HARD_RULE_LISTS.map((k) => [k, c.hard[k].join('\n')])) as CriteriaDraft['hard'],
-    soft: Object.fromEntries(SOFT_CRITERIA_LISTS.map((k) => [k, c.soft[k].join('\n')])) as CriteriaDraft['soft'],
     excludedCompanyCountries: c.hard.excludedCompanyCountries
   }
 }
@@ -54,16 +45,13 @@ const lines = (text: string) =>
 export function criteriaFromDraft(f: CriteriaDraft): SearchCriteria {
   return {
     hard: {
+      targetRoles: lines(f.hard.targetRoles),
       requiredFrameworksAnyOf: lines(f.hard.requiredFrameworksAnyOf),
       excludedSeniority: lines(f.hard.excludedSeniority),
       excludedRoleTypes: lines(f.hard.excludedRoleTypes),
       excludedDomains: lines(f.hard.excludedDomains),
       excludedCompanyCountries: f.excludedCompanyCountries,
       mustNotClaim: lines(f.hard.mustNotClaim)
-    },
-    soft: {
-      preferredRoles: lines(f.soft.preferredRoles),
-      interestingDomains: lines(f.soft.interestingDomains)
     }
   }
 }

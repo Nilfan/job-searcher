@@ -152,13 +152,41 @@ export const RejectedCandidate = z.strictObject({
   details: z.string()
 })
 
+/** Stage 6: the two ways a batch discovers roles; both belong to one search. */
+export const DISCOVERY_PATHS = ['jobs_to_employers', 'companies_to_roles'] as const
+export const DIRECTION_OUTCOMES = ['productive', 'nothing_found', 'exhausted', 'unsuitable'] as const
+
+/** A direction a batch actually worked on (in automatic mode too: the concrete direction, not "automatic"). */
+export const BatchDirection = z.strictObject({
+  text: z.string(),
+  path: z.enum(DISCOVERY_PATHS),
+  /** "exhausted": nothing more to find there within the rules; "unsuitable": this path does not fit the direction. */
+  outcome: z.enum(DIRECTION_OUTCOMES),
+  reason: z.string()
+})
+
+/** Stage 6: what one research batch did, beyond the roles it reports. */
+export const BatchReport = z.strictObject({
+  directions: z.array(BatchDirection),
+  /** Employers whose careers pages or roles were actually looked at in this batch. */
+  employersReviewed: z.array(z.string()),
+  /** What stayed unknown (blocked pages, missing facts). */
+  unknowns: z.array(z.string()),
+  /** False: nothing more can be found within the confirmed wishes, areas and rules. */
+  moreToSearch: z.boolean(),
+  /** What the next batch would explore; empty when moreToSearch is false. */
+  next: z.string()
+})
+
+/** The answer of one research batch (Stage 6). A run is one or more batches in one Codex thread. */
 export const SearchResult = z.strictObject({
   searchedAt: isoDateTime,
   queries: z.array(z.string()),
   jobs: z.array(JobFinding),
   rejected: z.array(RejectedCandidate),
   /** Anything the run could not do (blocked pages, limits), in plain words. */
-  notes: z.string()
+  notes: z.string(),
+  batch: BatchReport
 })
 
 export type Evidence = z.infer<typeof Evidence>
@@ -167,6 +195,8 @@ export type CountryFit = z.infer<typeof CountryFit>
 export type JobFinding = z.infer<typeof JobFinding>
 export type RejectedCandidate = z.infer<typeof RejectedCandidate>
 export type SearchResult = z.infer<typeof SearchResult>
+export type BatchDirection = z.infer<typeof BatchDirection>
+export type BatchReport = z.infer<typeof BatchReport>
 
 /**
  * A finding stored before Stage 3.8 has `ukraineTies` instead of `countryTies`: it becomes the Ukraine entry, with

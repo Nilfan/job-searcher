@@ -11,6 +11,11 @@ const list = (items: string[]) => items.join('; ')
 /** Hard rules as plain lines; only the rules the user actually set. */
 function hardRuleLines(hard: SearchRequest['criteria']['hard']): string[] {
   const lines: string[] = []
+  // Plan 7.10: target roles are a required match, judged by the real work, not by the literal title.
+  if (hard.targetRoles.length)
+    lines.push(
+      `- Target roles: the role must match at least one of: ${list(hard.targetRoles)}. Judge by the real work and responsibilities; common equivalent titles count, a literal title match is not required. A role whose match stays unclear is not a confirmed match: say so in "experienceMatch.gaps" and do not present it as fitting.`
+    )
   if (hard.requiredFrameworksAnyOf.length)
     lines.push(
       `- At least one of ${hard.requiredFrameworksAnyOf.join(' / ')} must be part of the role's main production stack.`
@@ -28,14 +33,6 @@ function hardRuleLines(hard: SearchRequest['criteria']['hard']): string[] {
 /** "Ukraine (UA), Poland (PL)": English names with the codes the answer must use. */
 function countryList(codes: string[]): string {
   return codes.map((c) => `${countryName(c, 'en')} (${c})`).join(', ')
-}
-
-/** Soft preferences: ranking only. */
-function softLines(soft: SearchRequest['criteria']['soft']): string[] {
-  const lines: string[] = []
-  if (soft.preferredRoles.length) lines.push(`- Preferred roles: ${list(soft.preferredRoles)}.`)
-  if (soft.interestingDomains.length) lines.push(`- Interesting product domains: ${list(soft.interestingDomains)}.`)
-  return lines
 }
 
 const data = (value: unknown) => '```json\n' + JSON.stringify(value, null, 2) + '\n```'
@@ -72,10 +69,31 @@ Search in this direction first. It never overrides a hard rule: a role that brea
 Choose one to three concrete directions yourself (products, tasks, roles) from the candidate's resume, wishes, preferences and interest areas above. Name them at the start of "notes".
 `)
   if (request.history?.length)
-    out.push(`# Recent directions (try something different unless the direction above says otherwise)
-${data(request.history.map((h) => ({ at: h.at, mode: h.mode, text: h.text || 'automatic' })))}
+    out.push(`# Recent runs (try something different unless the direction above says otherwise)
+- "done" is what that run really searched: directions with their outcome ("exhausted" = nothing more there within the rules, "unsuitable" = the path did not fit), some of its queries and the employers it looked at. Do not repeat exhausted directions or the same queries; look at those employers again only for a NEW role.
+${data(request.history.map((h) => ({ at: h.at, mode: h.mode, text: h.text || 'automatic', ...(h.done ? { done: h.done } : {}) })))}
 `)
   return out.join('\n')
+}
+
+/** Stage 6: the effort of one batch. The model is asked to stay within it; the app limits the number of batches. */
+/** Stage 6: research batches of one run, at most (the timeout still covers the whole run). */
+export const DEFAULT_MAX_BATCHES = 4
+export const BATCH_WEB_SEARCHES = 8
+export const BATCH_CANDIDATES = 8
+
+/** Stage 6: how a run is split into batches, and the batch part of the answer. */
+function batchRules(maxBatches: number): string {
+  return `# How this run works: batches
+The app runs this search in small batches in this conversation, at most ${maxBatches}. Each answer is one batch: the app saves it, counts the accepted new roles and then asks for the next batch or stops.
+- One batch = about ${BATCH_WEB_SEARCHES} web searches and at most ${BATCH_CANDIDATES} candidate roles checked at their source. Then answer, even with zero roles; do not try to finish the whole search in one batch.
+- Two ways to discover roles, both part of one search: (a) "jobs_to_employers": job posts with matching tasks → their employers; (b) "companies_to_roles": companies whose product matches → their open roles. Use both across batches. Companies in the list above are examples of what the candidate likes or knows: look for NEW similar ones too, they are not the only allowed circle. If a path does not fit or is used up, record that in batch.directions with outcome "unsuitable" or "exhausted" and the reason, instead of forcing it.
+- batch.directions: every concrete direction this batch actually searched (also in automatic mode: the real direction, not "automatic"), with its path, outcome and reason.
+- batch.employersReviewed: employers whose roles you actually looked at. batch.unknowns: what stayed unknown (blocked pages, missing facts).
+- batch.moreToSearch = false when nothing more can be found within the candidate's confirmed wishes, interest areas and rules; then batch.next is "". Otherwise batch.next names what the next batch would explore.
+- When a direction gives nothing, the next one may be adjacent, but only within the confirmed wishes, interest areas and rules. Never widen the geography, drop a rule or lower the bar to fill the limit.
+
+`
 }
 
 /**
@@ -109,7 +127,7 @@ WISHES>>>
 ${hardRuleLines(criteria.hard).join('\n')}
 
 # Soft preferences (use them to rank; never reject a role only because it misses one)
-${softLines(criteria.soft).join('\n')}
+- The free-text wishes above, and any preferences and interest areas below, only change priority.
 - Desired salary is a preference: an unknown salary is not a reason to reject.
 
 `
@@ -159,17 +177,54 @@ ${data(request.companies)}
 
 ${directionSections(request)}# Roles already stored (not new)
 ${data(request.seenJobs)}
-Do not report these again, even under a different URL or ATS ID. A very similar re-post goes to "rejected" with reason "already_seen" and the new URL in details.
+${request.seenJobsOmitted ? `${request.seenJobsOmitted} older stored roles are not listed here; the app recognizes them itself.\n` : ''}Do not report these again, even under a different URL or ATS ID. A very similar re-post goes to "rejected" with reason "already_seen" and the new URL in details.
 
 # Verification, for every reported role
-${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}# Output
-- Job limit: ${params.maxJobs}. Stop researching once you have found and verified ${params.maxJobs} matching, distinct new role(s); duplicates, rejected candidates and companies without a matching open role do not count. Report at most ${params.maxJobs} roles. Fewer (including zero) is fine: never relax a rule or pad the list to reach the limit.
+${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}${batchRules(params.maxBatches ?? 1)}# Output (this batch)
+- Job limit: ${params.maxJobs} for the whole run. This is batch 1, so ${params.maxJobs} place(s) are left: report at most ${params.maxJobs} matching, verified, distinct new role(s); duplicates, rejected candidates and companies without a matching open role do not count. Fewer (including zero) is fine: never relax a rule or pad the list to reach the limit.
 - List at most ${params.maxRejected} notable rejected candidates. For each: "summary" = one sentence about the role (what the team builds), its locations and tech stack if known, the official URL when you have it, and in "details" one short sentence naming the concrete reason (e.g. "Requires existing right to work in Germany").
 - experienceMatch.gaps must name concrete missing requirements.
 - searchedAt = ${params.now} (timezone ${params.timezone}).
 - Put anything you could not check (blocked pages, limits) in "notes".
 - Write all free-text fields (summary, reasons, gaps, details, notes, userScenario) in ${params.language === 'ru' ? 'Russian' : 'English'}. Keep quotes verbatim in the page's language.
 `
+}
+
+/** What the app tells the next batch about the run so far (Stage 6). */
+export interface NextBatchInput {
+  /** 1-based number of the batch to run now. */
+  n: number
+  maxBatches: number
+  /** Places left under the run's job limit (> 0: the app does not ask for a batch at the limit). */
+  remaining: number
+  maxJobs: number
+  /** New roles accepted so far in this run, and roles found again. */
+  accepted: { company: string; title: string; url: string }[]
+  /** Directions done so far, with their outcome. */
+  directions: { text: string; path: string; outcome: string }[]
+  /** What the last batch proposed to explore next. */
+  next: string
+  now: string
+}
+
+/**
+ * Stage 6: the prompt of batch 2 and later, in the same thread: the rules, the candidate and the output format
+ * are already in the conversation; this says what is left and what is done.
+ */
+export function buildNextBatchPrompt(input: NextBatchInput): string {
+  return `Batch ${input.n} of at most ${input.maxBatches}. Continue the same search with the same candidate, rules, blacklist and output schema as above.
+
+- Places left: ${input.remaining} of the job limit ${input.maxJobs}. Report at most ${input.remaining} new matching, verified role(s); fewer (including zero) is fine.
+- New roles accepted in this run so far (never report them again, nor as "already_seen"):
+${data(input.accepted)}
+- Directions done so far:
+${data(input.directions)}
+- Suggested next step from the last batch: ${input.next || '(none)'}
+- Do not repeat a direction marked "exhausted" or "unsuitable", or the same queries. Move to the suggested or an adjacent direction only within the candidate's confirmed wishes, interest areas and rules; never widen the geography or relax a rule to fill the limit.
+- Same batch size as before: about ${BATCH_WEB_SEARCHES} web searches and at most ${BATCH_CANDIDATES} candidates checked at their source. If nothing more can be found within the rules, return no jobs and batch.moreToSearch = false.
+- searchedAt and checkedAt = ${input.now}.
+
+Return ONLY JSON that matches the output schema.`
 }
 
 /** Follow-up in the same thread when the answer failed validation. */

@@ -21,9 +21,8 @@ export const DIRECTION_HISTORY = 5
 
 export type LaunchDirectionMode = 'auto' | 'choose' | 'custom'
 
+/** Plan 7.11: the resume is part of every run; its text may be edited for one run, never left out. */
 export interface LaunchResume {
-  /** Off = the search runs without the resume (wishes only). */
-  include: boolean
   text: string
   fileName: string | null
   /** The text differs from the uploaded file (edited in the app before, or for this run). */
@@ -117,7 +116,24 @@ export interface LaunchHistoryItem {
   at: string
   mode: LaunchDirectionMode
   text: string
+  /**
+   * Stage 6: what that run's batches actually did (compact): the directions with their outcome, a few of the
+   * queries and the employers looked at. Empty for runs before Stage 6 or without a saved batch.
+   */
+  done?: { directions: { text: string; outcome: string; reason: string }[]; queries: string[]; employers: string[] }
 }
+
+/** Stage 6: the prompt lists at most this many stored roles (the latest); local de-duplication uses all of them. */
+export const MAX_PROMPT_SEEN_JOBS = 150
+/** Stage 6: per earlier run, the history sends at most this many queries, employers and directions. */
+export const HISTORY_QUERIES = 12
+export const HISTORY_EMPLOYERS = 20
+export const HISTORY_DIRECTIONS = 6
+/**
+ * Stage 6: a prompt longer than this is refused before it is sent (nothing is cut silently). The resume and the
+ * wishes have their own limits; this catches what is left: very long lists.
+ */
+export const MAX_PROMPT_CHARS = 150_000
 
 export interface LaunchParams {
   maxJobs: number
@@ -250,8 +266,7 @@ export function launchChanges(saved: LaunchParams, draft: LaunchParams): LaunchC
   if (draft.language !== saved.language) push('run', 'language', draft.language)
 
   if (saved.resume && draft.resume) {
-    if (!draft.resume.include) push('resume', 'resumeOff')
-    else if (draft.resume.text.trim() !== saved.resume.text.trim()) push('resume', 'resumeEdited')
+    if (draft.resume.text.trim() !== saved.resume.text.trim()) push('resume', 'resumeEdited')
   }
 
   if (!same([...draft.countries].sort(), [...saved.countries].sort()))
@@ -261,14 +276,12 @@ export function launchChanges(saved: LaunchParams, draft: LaunchParams): LaunchC
   if (draft.currency !== saved.currency) push('wishes', 'currency', draft.currency)
   if (draft.wishes.trim() !== saved.wishes.trim()) push('wishes', 'wishes')
 
-  for (const group of ['hard', 'soft'] as const) {
-    const s = saved.criteria[group] as unknown as Record<string, string[]>
-    const d = draft.criteria[group] as unknown as Record<string, string[]>
-    for (const list of Object.keys(s)) {
-      const { added, removed } = listDiff(s[list] ?? [], d[list] ?? [])
-      for (const x of added) push('rules', 'ruleAdded', `${list}: ${x}`)
-      for (const x of removed) push('rules', 'ruleRemoved', `${list}: ${x}`)
-    }
+  const s = saved.criteria.hard as unknown as Record<string, string[]>
+  const d = draft.criteria.hard as unknown as Record<string, string[]>
+  for (const list of Object.keys(s)) {
+    const { added, removed } = listDiff(s[list] ?? [], d[list] ?? [])
+    for (const x of added) push('rules', 'ruleAdded', `${list}: ${x}`)
+    for (const x of removed) push('rules', 'ruleRemoved', `${list}: ${x}`)
   }
 
   // Compared with the other side's own marks (not with statuses), so the dialog's starting draft is not an edit.
@@ -331,7 +344,7 @@ export function usedAreas(params: Pick<LaunchParams, 'areas'>): LaunchArea[] {
  */
 export function directionInputs(p: LaunchParams): string {
   return JSON.stringify([
-    p.resume?.include ? p.resume.text : null,
+    p.resume?.text ?? null,
     p.wishes,
     p.countries,
     p.criteria,

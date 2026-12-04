@@ -1,6 +1,7 @@
 export {
   cancelDirections,
   cancelSearch,
+  liveTally,
   loadLaunchState,
   previewLaunch,
   saveLaunchBlock,

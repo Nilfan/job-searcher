@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { parseErrorMessage, type ErrorCode } from '@contract/errors'
 import {
   launchChanges,
   needsDirection,
@@ -23,7 +24,7 @@ import {
 } from '@/entities/search-run'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n } from '@/shared/i18n'
-import { ConfirmDialog, ownClose, useModalDialog } from '@/shared/ui'
+import { ConfirmDialog, useModalDialog } from '@/shared/ui'
 import { changesOf, directionTouched, resetBlock, takeSavedBlock } from '../model/draft'
 import {
   AreaFields,
@@ -34,6 +35,7 @@ import {
   HistoryFields,
   PreferenceFields,
   ResumeFields,
+  resumeMissing,
   RulesFields,
   RunFields,
   WishesFields
@@ -46,11 +48,26 @@ import { LaunchBrief } from './LaunchBrief'
  */
 let parked: LaunchParams | null = null
 
+/** Plan 7.11: errors of the check that belong to one block of the parameters (shown at that block). */
+const ERROR_BLOCK: Partial<Record<ErrorCode, LaunchBlock>> = {
+  badMaxJobs: 'run',
+  resumeEmpty: 'resume',
+  resumeTooLong: 'resume',
+  resumeRequired: 'resume',
+  needResume: 'resume',
+  needCountry: 'wishes',
+  unknownCurrency: 'wishes',
+  directionEmpty: 'direction',
+  directionNotPicked: 'direction'
+}
+
 /**
- * Manual search (Stage 5): the button opens "Search parameters", a form of everything the search will use, filled
- * from the saved settings. Edits apply to this run only, unless a block is saved to the settings. "Check" validates
- * the draft into one snapshot and shows the brief (and the full prompt); only then can the run be started, and it
- * sends exactly that snapshot. While any search runs, the button stops it instead.
+ * Manual search (Stage 5, two steps since plan 7.11). The button opens "Search parameters", a form of everything the
+ * search will use, filled from the saved settings. Edits apply to this run only, unless a block is saved to the
+ * settings. "Check parameters" validates the draft into one snapshot; on success the form is replaced by a separate
+ * brief dialog (Cancel → Back → Start search) drawn from that snapshot, and Start sends exactly it, once. Back returns
+ * to the form with the whole draft; any edit then needs a new check. Only one of the two dialogs is open at a time,
+ * and both belong to one preparation with one draft. While any search runs, the button stops it instead.
  */
 export function LaunchSearchButton(props: {
   canSearch: boolean
@@ -72,6 +89,10 @@ export function LaunchSearchButton(props: {
   const [checking, setChecking] = useState(false)
   const [suggesting, setSuggesting] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  /** Plan 7.11: an error of the check, shown at its block (null block = for the whole form). */
+  const [checkError, setCheckError] = useState<{ block: LaunchBlock | null; text: string } | null>(null)
+  const [starting, setStarting] = useState(false)
+  const [briefError, setBriefError] = useState<string | null>(null)
   const [notice, setNotice] = useState<string | null>(null)
   const [confirmClose, setConfirmClose] = useState(false)
   const [showPrompt, setShowPrompt] = useState(false)
@@ -79,9 +100,15 @@ export function LaunchSearchButton(props: {
   const [generation, setGeneration] = useState(0)
   const rulesRef = useRef<HTMLDivElement>(null)
   const areasRef = useRef<HTMLDivElement>(null)
-  const briefRef = useRef<HTMLDivElement>(null)
   const open = draft !== null
-  const ref = useModalDialog(open, { busy: checking })
+  // Dismissing either step (Escape, backdrop) is Cancel: it asks before dropping edits, and never starts a search.
+  const ref = useModalDialog(open && preview === null, { busy: checking, onDismiss: () => close() })
+  const briefDialog = useModalDialog(open && preview !== null, { busy: starting, onDismiss: () => close() })
+  const draftOpen = useRef(false)
+  draftOpen.current = open
+  /** The page's button (Start or Stop): focus goes back to it when the preparation ends. */
+  const pageButton = useRef<HTMLButtonElement>(null)
+  const startButton = useRef<HTMLButtonElement>(null)
 
   /** How the draft differs from the saved settings: the brief, the footer list and the run record. */
   const changes = useMemo(() => (state && draft ? launchChanges(state.saved, draft) : []), [state, draft])
@@ -95,12 +122,19 @@ export function LaunchSearchButton(props: {
   const setDraft = (fn: (d: LaunchParams) => LaunchParams) => {
     setPreview(null)
     setNotice(null)
+    setCheckError(null)
     setDraftState((d) => (d ? fn(d) : d))
   }
 
+  // The brief opens with focus on Start search (after the dialog is shown; autoFocus would run before that).
   useEffect(() => {
-    if (preview) briefRef.current?.scrollIntoView({ block: 'nearest' })
+    if (preview) requestAnimationFrame(() => startButton.current?.focus())
   }, [preview])
+
+  // The search has started: the preparation is over (the run itself reports on the page).
+  useEffect(() => {
+    if (starting && running) finish()
+  }, [starting, running])
 
   async function openDialog() {
     props.onResult(null)
@@ -120,6 +154,9 @@ export function LaunchSearchButton(props: {
       )
       setPreview(null)
       setError(null)
+      setCheckError(null)
+      setBriefError(null)
+      setStarting(false)
       setNotice(restored ? t('launch.restored') : null)
       setGeneration((g) => g + 1)
     } catch (e) {
@@ -141,35 +178,62 @@ export function LaunchSearchButton(props: {
       setConfirmClose(true)
       return
     }
+    finish()
+  }
+
+  /** Ends the preparation: both dialogs close and focus goes back to the page's button. */
+  function finish() {
     setDraftState(null)
     setPreview(null)
     setState(null)
+    setStarting(false)
+    setBriefError(null)
+    // The page button was disabled while the dialog loaded, so the dialog cannot restore focus by itself.
+    requestAnimationFrame(() => pageButton.current?.focus())
   }
 
   async function check() {
-    if (!draft || !state) return
+    if (!draft || !state || resumeMissing(draft)) return
     setChecking(true)
     setError(null)
+    setCheckError(null)
     try {
+      setBriefError(null)
       setPreview(await previewLaunch(draft, state.fingerprint))
     } catch (e) {
-      setError(translateError(t, e, locale))
+      // Stays on the parameters; the error is shown at its block when it has one. The draft is never replaced.
+      const text = translateError(t, e, locale)
+      const code = parseErrorMessage(e instanceof Error ? e.message : String(e))?.code
+      setCheckError({ block: (code && ERROR_BLOCK[code]) || null, text })
     } finally {
       setChecking(false)
     }
   }
 
-  async function start() {
-    if (!preview) return
-    const id = preview.id
-    setDraftState(null)
+  /**
+   * Sends exactly the checked snapshot, once. The dialog stays (busy) until the search has started; a refusal (an
+   * outdated check, another search running) is shown in the brief, where Back leads to the parameters.
+   */
+  function start() {
+    if (!preview || starting) return
+    setStarting(true)
+    setBriefError(null)
+    startLaunch(preview.id).then(
+      () => {
+        if (draftOpen.current) finish()
+      },
+      (e: unknown) => {
+        if (draftOpen.current) {
+          setBriefError(translateError(t, e, locale))
+          setStarting(false)
+        } else props.onResult(e)
+      }
+    )
+  }
+
+  function back() {
     setPreview(null)
-    setState(null)
-    try {
-      await startLaunch(id)
-    } catch (e) {
-      props.onResult(e)
-    }
+    setBriefError(null)
   }
 
   async function suggest() {
@@ -223,6 +287,7 @@ export function LaunchSearchButton(props: {
       title={t(`launch.block.${b}`)}
       summary={summary}
       changes={changesOf(edits, b)}
+      error={checkError?.block === b ? checkError.text : null}
       open={opts.open}
       onReset={() => reset(b)}
       onSave={opts.save ? () => void save(b as SavableBlock) : undefined}
@@ -235,9 +300,12 @@ export function LaunchSearchButton(props: {
   return (
     <>
       {running ? (
-        <button onClick={cancelSearch}>{t('search.stop')}</button>
+        <button ref={pageButton} onClick={cancelSearch}>
+          {t('search.stop')}
+        </button>
       ) : (
         <button
+          ref={pageButton}
           className="primary big"
           disabled={!props.canSearch || opening || ai.blocked}
           title={ai.reason}
@@ -247,19 +315,7 @@ export function LaunchSearchButton(props: {
         </button>
       )}
 
-      <dialog
-        ref={ref}
-        className="settings launch-dialog"
-        aria-labelledby="launch-title"
-        onClose={ownClose(() => close(true))}
-        onCancel={(e) => {
-          // Escape asks first when there are unsaved edits.
-          if (draft && (edits.length > 0 || directionTouched(draft))) {
-            e.preventDefault()
-            setConfirmClose(true)
-          }
-        }}
-      >
+      <dialog ref={ref} className="settings launch-dialog" aria-labelledby="launch-title">
         {draft && state && (
           <>
             <div className="launch-head">
@@ -294,9 +350,7 @@ export function LaunchSearchButton(props: {
               {block(
                 'resume',
                 draft.resume
-                  ? draft.resume.include
-                    ? t('launch.summary.resumeOn', { n: draft.resume.text.length.toLocaleString(locale) })
-                    : t('launch.brief.off')
+                  ? t('launch.summary.resumeOn', { n: draft.resume.text.length.toLocaleString(locale) })
                   : t('launch.summary.none'),
                 <ResumeFields draft={draft} set={setDraft} />,
                 { save: true, note: t('launch.resumeSaveNote') }
@@ -314,8 +368,7 @@ export function LaunchSearchButton(props: {
                 {block(
                   'rules',
                   t('launch.summary.rules', {
-                    n: Object.values(draft.criteria.hard).reduce((n, l) => n + l.length, 0),
-                    m: Object.values(draft.criteria.soft).reduce((n, l) => n + l.length, 0)
+                    n: Object.values(draft.criteria.hard).reduce((n, l) => n + l.length, 0)
                   }),
                   <RulesFields key={generation} draft={draft} set={setDraft} />,
                   { save: true }
@@ -362,15 +415,6 @@ export function LaunchSearchButton(props: {
                 t('launch.summary.history', { n: draft.seenJobs.include ? draft.seenJobs.items.length : 0 }),
                 <HistoryFields draft={draft} set={setDraft} />
               )}
-
-              {preview && (
-                <div ref={briefRef}>
-                  <LaunchBrief preview={preview} changes={changes} />
-                  <button className="link small" onClick={() => setShowPrompt(true)}>
-                    {t('launch.showPrompt')}
-                  </button>
-                </div>
-              )}
             </div>
 
             <div className="launch-foot">
@@ -407,6 +451,11 @@ export function LaunchSearchButton(props: {
               )}
               {notice && <div className="ok-box small">{notice}</div>}
               {error && <div className="error-box small">{error}</div>}
+              {checkError && (
+                <div className="error-box small" role="alert">
+                  {checkError.block ? t('launch.paramErrors') : checkError.text}
+                </div>
+              )}
               <div className="toolbar end">
                 <button
                   className="link"
@@ -419,20 +468,62 @@ export function LaunchSearchButton(props: {
                   {t('launch.resetAll')}
                 </button>
                 <button onClick={() => close()}>{t('prompt.cancel')}</button>
-                {preview ? (
-                  <button className="primary" autoFocus onClick={() => void start()}>
-                    {t('launch.start')}
-                  </button>
-                ) : (
-                  <button
-                    className="primary"
-                    disabled={checking || needsDirection(draft)}
-                    title={needsDirection(draft) ? t('launch.cold.text') : undefined}
-                    onClick={() => void check()}
-                  >
-                    {checking ? t('launch.checking') : t('launch.check')}
-                  </button>
-                )}
+                <button
+                  className="primary"
+                  disabled={checking || needsDirection(draft) || resumeMissing(draft)}
+                  title={
+                    needsDirection(draft)
+                      ? t('launch.cold.text')
+                      : resumeMissing(draft)
+                        ? t('launch.resumeEmpty')
+                        : undefined
+                  }
+                  onClick={() => void check()}
+                >
+                  {checking ? t('launch.checking') : t('launch.check')}
+                </button>
+              </div>
+            </div>
+          </>
+        )}
+      </dialog>
+
+      {/* Plan 7.11: the second step, a dialog of its own; the parameters dialog is closed meanwhile. */}
+      <dialog ref={briefDialog} className="settings launch-dialog launch-brief-dialog" aria-labelledby="brief-title">
+        {draft && preview && (
+          <>
+            <div className="launch-head">
+              <h3 id="brief-title">{t('launch.briefTitle')}</h3>
+            </div>
+            <div className="launch-body">
+              <LaunchBrief preview={preview} changes={changes} />
+              <button className="link small" onClick={() => setShowPrompt(true)}>
+                {t('launch.showPrompt')}
+              </button>
+            </div>
+            <div className="launch-foot">
+              {briefError && (
+                <div className="error-box small" role="alert">
+                  {briefError}
+                </div>
+              )}
+              {/* Strictly in this order, left to right: Cancel → Back → Start search. No reset here. */}
+              <div className="toolbar end">
+                <button disabled={starting} onClick={() => close()}>
+                  {t('prompt.cancel')}
+                </button>
+                <button disabled={starting} onClick={back}>
+                  {t('launch.back')}
+                </button>
+                <button
+                  ref={startButton}
+                  className="primary"
+                  disabled={starting || briefError !== null}
+                  aria-busy={starting}
+                  onClick={start}
+                >
+                  {starting ? t('launch.starting') : t('launch.start')}
+                </button>
               </div>
             </div>
           </>

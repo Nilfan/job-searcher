@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { MAX_AREA_SUGGESTIONS } from '@contract/search/interest-areas'
+import { MAX_AREA_SUGGESTIONS, interestAreaKey } from '@contract/search/interest-areas'
 import { useAiBusy } from '@/entities/ai-activity'
 import {
   cancelAreaSuggestions,
@@ -12,21 +12,26 @@ import { translateError, useI18n } from '@/shared/i18n'
 
 /**
  * "Suggest areas from my experience" (plan 4.2–4.3). Runs only on click, with web access off, from the stored
- * resume, wishes and soft rules. Suggestions come as unticked cards: only the ones the user ticks are saved (as
- * Generated, switched on). A rerun offers further suggestions; saved, switched-off and own areas are never touched.
+ * resume, wishes and target roles. Each suggestion has its own "Add to interests" button (plan 7.10): only that one is
+ * saved (as Generated, switched on) and then shown as added. A rerun offers further suggestions; saved, switched-off
+ * and own areas are never touched.
  */
-export function SuggestInterestAreas(props: { hasProfile: boolean }) {
+export function SuggestInterestAreas(props: {
+  hasProfile: boolean
+  /** Names of the saved areas: a suggestion already saved is shown as added (plan 7.10). */
+  areaNames: string[]
+}) {
   const { t } = useI18n()
   const state = useAreaSuggestions()
   const ai = useAiBusy('interest_areas')
-  const [ticked, setTicked] = useState<Set<number>>(new Set())
+  const [adding, setAdding] = useState<number | null>(null)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
   const [missing, setMissing] = useState<string[]>([])
+  const saved = new Set(props.areaNames.map(interestAreaKey))
 
   async function suggest() {
     setMessage(null)
     setMissing([])
-    setTicked(new Set())
     try {
       const result = await suggestInterestAreas()
       if (result.status === 'no_input') setMessage({ ok: false, text: t('areas.suggest.noInput') })
@@ -41,28 +46,19 @@ export function SuggestInterestAreas(props: { hasProfile: boolean }) {
     }
   }
 
-  async function pick() {
-    if (!state.at) return
+  /** Plan 7.10: "Add to interests" adds this one suggestion (switched on); the others stay suggestions. */
+  async function add(i: number) {
+    if (!state.at || adding !== null) return
     setMessage(null)
+    setAdding(i)
     try {
-      const { added, skipped } = await pickAreaSuggestions(state.at, [...ticked])
-      setTicked(new Set())
-      setMessage({
-        ok: true,
-        text: skipped ? t('areas.suggest.addedSkipped', { n: added, skipped }) : t('areas.suggest.added', { n: added })
-      })
+      await pickAreaSuggestions(state.at, [i])
     } catch (e) {
       setMessage({ ok: false, text: translateError(t, e) })
+    } finally {
+      setAdding(null)
     }
   }
-
-  const toggle = (i: number, on: boolean) =>
-    setTicked((cur) => {
-      const next = new Set(cur)
-      if (on) next.add(i)
-      else next.delete(i)
-      return next
-    })
 
   return (
     <div className="area-suggest">
@@ -96,38 +92,46 @@ export function SuggestInterestAreas(props: { hasProfile: boolean }) {
       )}
 
       {state.suggestions.length > 0 && (
-        <fieldset className="area-suggestions">
-          <legend>{t('areas.suggest.title', { n: state.suggestions.length })}</legend>
+        <section className="area-suggestions" aria-labelledby="area-suggestions-title">
+          <h4 id="area-suggestions-title">{t('areas.suggest.title', { n: state.suggestions.length })}</h4>
           <p className="muted small">{t('areas.suggest.pickHint')}</p>
           <ul className="interest-areas">
-            {state.suggestions.map((s, i) => (
-              <li key={`${state.at}:${i}`} className="interest-area">
-                <input
-                  id={`area-suggestion-${i}`}
-                  type="checkbox"
-                  className="preference-toggle"
-                  checked={ticked.has(i)}
-                  onChange={(e) => toggle(i, e.target.checked)}
-                />
-                <div className="preference-body">
-                  <div className="preference-head">
-                    <label htmlFor={`area-suggestion-${i}`}>
+            {state.suggestions.map((s, i) => {
+              const added = saved.has(interestAreaKey(s.name))
+              return (
+                <li key={`${state.at}:${i}`} className="interest-area suggestion">
+                  <div className="preference-body">
+                    <div className="preference-head">
                       <b className="interest-area-name">{s.name}</b>
-                    </label>
-                    <span className="origin-tag generated" title={t('areas.origin.generatedHint')}>
-                      {t('areas.origin.generated')}
-                    </span>
+                      <span className="origin-tag generated" title={t('areas.origin.generatedHint')}>
+                        {t('areas.origin.generated')}
+                      </span>
+                      <span className="preference-actions">
+                        {added ? (
+                          <span className="badge ok">{t('areas.added')}</span>
+                        ) : (
+                          <button
+                            className="small"
+                            disabled={adding !== null}
+                            aria-label={t('areas.addToInterestsAria', { name: s.name })}
+                            onClick={() => void add(i)}
+                          >
+                            {adding === i ? t('areas.adding') : t('areas.addToInterests')}
+                          </button>
+                        )}
+                      </span>
+                    </div>
+                    <p className="preference-text small">{s.basis}</p>
+                    {s.quote && <p className="small muted">{t('areas.suggest.quote', { quote: s.quote })}</p>}
+                    {s.examples.length > 0 && (
+                      <p className="small muted interest-area-examples">
+                        {t('areas.examples')}: {s.examples.join(', ')}
+                      </p>
+                    )}
                   </div>
-                  <p className="preference-text small">{s.basis}</p>
-                  {s.quote && <p className="small muted">{t('areas.suggest.quote', { quote: s.quote })}</p>}
-                  {s.examples.length > 0 && (
-                    <p className="small muted interest-area-examples">
-                      {t('areas.examples')}: {s.examples.join(', ')}
-                    </p>
-                  )}
-                </div>
-              </li>
-            ))}
+                </li>
+              )
+            })}
           </ul>
           <p className="muted small">{t('areas.hypothesis')}</p>
           {state.missing.length > 0 && (
@@ -136,14 +140,11 @@ export function SuggestInterestAreas(props: { hasProfile: boolean }) {
             </p>
           )}
           <div className="toolbar">
-            <button className="primary" disabled={ticked.size === 0} onClick={() => void pick()}>
-              {t('areas.suggest.addPicked', { n: ticked.size })}
-            </button>
-            <button className="link" onClick={() => void dismissAreaSuggestions().then(() => setTicked(new Set()))}>
+            <button className="link" onClick={() => void dismissAreaSuggestions()}>
               {t('areas.suggest.dismiss')}
             </button>
           </div>
-        </fieldset>
+        </section>
       )}
     </div>
   )

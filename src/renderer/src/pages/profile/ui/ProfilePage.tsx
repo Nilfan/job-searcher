@@ -17,10 +17,11 @@ import {
 import { ClearDataButton } from '@/features/clear-data'
 import { ResumeCard } from '@/features/edit-resume'
 import { PreferencesForm } from '@/features/edit-preferences'
-import { SearchRulesForm } from '@/features/edit-search-rules'
-import { translateError, useI18n } from '@/shared/i18n'
-import { useLeaveGuard } from '@/shared/lib'
-import { InterestAreasCard } from '@/widgets/interest-areas'
+import { CompanyRestrictionsFields, MustNotClaimField, RoleRulesFields } from '@/features/edit-search-rules'
+import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
+import { createStore, useLeaveGuard, useStore } from '@/shared/lib'
+import { CollapsibleCard } from '@/shared/ui'
+import { InterestAreasBadge, InterestAreasCard } from '@/widgets/interest-areas'
 
 /** Element to focus for each field when a save is refused. */
 const FIELD_IDS: Record<DraftField, string> = {
@@ -29,6 +30,27 @@ const FIELD_IDS: Record<DraftField, string> = {
   currency: 'profile-currency'
 }
 const PARTS: DraftPart[] = ['resume', 'preferences', 'criteria']
+
+/** The collapsible blocks of About me, in page order (plan 7.10). */
+export const PROFILE_BLOCKS = ['resume', 'wishes', 'areas', 'roleRules', 'companyRules', 'data'] as const
+export type ProfileBlock = (typeof PROFILE_BLOCKS)[number]
+/** The block that holds each field with a validation error. */
+const BLOCK_OF: Record<DraftField, ProfileBlock> = { resume: 'resume', minSalary: 'wishes', currency: 'wishes' }
+
+/** Open blocks; all start closed. Kept outside the page so a link from another page can open one. */
+const openBlocks = createStore<ReadonlySet<ProfileBlock>>(new Set())
+const setBlockOpen = (block: ProfileBlock, open: boolean) =>
+  openBlocks.set((cur) => {
+    const next = new Set(cur)
+    if (open) next.add(block)
+    else next.delete(block)
+    return next
+  })
+
+/** Opens a block of About me, e.g. for a link to the resume (plan 7.10); the caller then moves focus into it. */
+export function revealProfileBlock(block: ProfileBlock): void {
+  setBlockOpen(block, true)
+}
 
 export function ProfilePage() {
   const profile = useProfile()
@@ -53,6 +75,7 @@ function ProfileEditor(props: { profile: ProfileData }) {
   const [errors, setErrors] = useState<DraftErrors>({})
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+  const open = useStore(openBlocks)
 
   // A part saved elsewhere (resume upload, clearing data, another window) replaces that part of the draft; the
   // other parts keep their edits.
@@ -87,11 +110,12 @@ function ProfileEditor(props: { profile: ProfileData }) {
     setMessage(null)
   }
 
-  /** Shows the errors and moves focus to the first field with one. */
+  /** Shows the errors, opens the blocks that hold them and moves focus to the first field with one. */
   function showErrors(found: DraftErrors) {
     setErrors(found)
-    const first = (Object.keys(FIELD_IDS) as DraftField[]).find((f) => found[f])
-    if (first) requestAnimationFrame(() => document.getElementById(FIELD_IDS[first])?.focus())
+    const fields = (Object.keys(FIELD_IDS) as DraftField[]).filter((f) => found[f])
+    for (const f of fields) setBlockOpen(BLOCK_OF[f], true)
+    if (fields[0]) requestAnimationFrame(() => document.getElementById(FIELD_IDS[fields[0]])?.focus())
   }
 
   async function save() {
@@ -123,6 +147,25 @@ function ProfileEditor(props: { profile: ProfileData }) {
     }
   }
 
+  const block = (
+    id: ProfileBlock,
+    title: MessageKey,
+    hint: MessageKey,
+    body: React.ReactNode,
+    badge?: React.ReactNode
+  ) => (
+    <CollapsibleCard
+      id={`profile-block-${id}`}
+      title={t(title)}
+      description={t(hint)}
+      open={open.has(id)}
+      onToggle={(next) => setBlockOpen(id, next)}
+      badge={badge}
+    >
+      {body}
+    </CollapsibleCard>
+  )
+
   // An error belongs to the value it was found in: editing that field clears it.
   const errorText = (field: DraftField) => {
     const error = errors[field]
@@ -134,42 +177,78 @@ function ProfileEditor(props: { profile: ProfileData }) {
       <h2>{t('profile.title')}</h2>
       <p className="muted small">{t('profile.saveHint')}</p>
 
-      <ResumeCard
-        resume={profile.resume}
-        draft={draft.resume}
-        onDraft={(text) => {
-          edit('resume', text)
-          if (errors.resume) setErrors((e) => ({ ...e, resume: undefined }))
-        }}
-        error={errorText('resume')}
-        saving={saving}
-      />
-      <PreferencesForm
-        value={draft.preferences}
-        onChange={(preferences) => {
-          edit('preferences', preferences)
-          if (errors.minSalary || errors.currency)
-            setErrors((e) => ({ ...e, minSalary: undefined, currency: undefined }))
-        }}
-        errors={errors}
-      />
-      {/* Order (plan 7.5): wishes → interest areas → hard rules → soft preferences. */}
-      <SearchRulesForm
-        value={draft.criteria}
-        onChange={(criteria) => edit('criteria', criteria)}
-        beforeHard={<InterestAreasCard />}
-      />
-
+      {/* Plan 7.10: every block collapses; the description stays visible when it is closed. */}
+      {block(
+        'resume',
+        'profile.block.resume',
+        'profile.blockHint.resume',
+        <>
+          <ResumeCard
+            resume={profile.resume}
+            draft={draft.resume}
+            onDraft={(text) => {
+              edit('resume', text)
+              if (errors.resume) setErrors((e) => ({ ...e, resume: undefined }))
+            }}
+            error={errorText('resume')}
+            saving={saving}
+          />
+          <MustNotClaimField
+            value={draft.criteria}
+            onChange={(criteria) => edit('criteria', criteria)}
+            idPrefix="profile-rules"
+          />
+        </>
+      )}
+      {block(
+        'wishes',
+        'profile.block.wishes',
+        'profile.blockHint.wishes',
+        <PreferencesForm
+          value={draft.preferences}
+          onChange={(preferences) => {
+            edit('preferences', preferences)
+            if (errors.minSalary || errors.currency)
+              setErrors((e) => ({ ...e, minSalary: undefined, currency: undefined }))
+          }}
+          errors={errors}
+        />
+      )}
+      {block('areas', 'areas.title', 'profile.blockHint.areas', <InterestAreasCard />, <InterestAreasBadge />)}
+      {block(
+        'roleRules',
+        'rules.roleTitle',
+        'profile.blockHint.roleRules',
+        <RoleRulesFields
+          value={draft.criteria}
+          onChange={(criteria) => edit('criteria', criteria)}
+          idPrefix="profile-rules"
+        />
+      )}
+      {block(
+        'companyRules',
+        'rules.companyTitle',
+        'profile.blockHint.companyRules',
+        <CompanyRestrictionsFields
+          value={draft.criteria}
+          onChange={(criteria) => edit('criteria', criteria)}
+          idPrefix="profile-rules"
+        />
+      )}
       {/* Stage 3.9: each part is cleared on its own, after a confirmation. */}
-      <div className="card">
-        <h3>{t('data.profileTitle')}</h3>
-        <p className="muted small">{t('data.profileHint')}</p>
-        <div className="toolbar">
-          <ClearDataButton part="resume" />
-          <ClearDataButton part="wishes" />
-          <ClearDataButton part="rules" />
-        </div>
-      </div>
+      {block(
+        'data',
+        'data.profileTitle',
+        'profile.blockHint.data',
+        <>
+          <p className="muted small">{t('data.profileHint')}</p>
+          <div className="toolbar">
+            <ClearDataButton part="resume" />
+            <ClearDataButton part="wishes" />
+            <ClearDataButton part="rules" />
+          </div>
+        </>
+      )}
 
       {/* Plan 7.6: one Save for the page, kept in view at the bottom right while the page scrolls. */}
       <div className="save-bar" role="region" aria-label={t('profile.saveRegion')}>

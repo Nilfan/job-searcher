@@ -76,9 +76,7 @@ export function parseAreaSuggestions(raw: string, input: AreaSuggestInput, exist
       errors: parsed.error.issues.slice(0, 30).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`)
     }
 
-  const profile = loose(
-    [input.resume ?? '', input.wishes, ...input.preferredRoles, ...input.interestingDomains].join('\n')
-  )
+  const profile = loose([input.resume ?? '', input.wishes, ...input.targetRoles].join('\n'))
   const errors: string[] = []
   const names = new Map<string, number>()
   parsed.data.suggestions.forEach((s, i) => {

@@ -20,8 +20,12 @@ beforeEach(() => {
   db.setResume('cv.txt', 'Senior Frontend Engineer. React, TypeScript, data visualization.')
   db.savePreferences({ countries: ['DE'], minSalary: 90000, currency: 'EUR', wishes: 'Product teams' })
   db.saveCriteria({
-    hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['Gambling'], excludedCompanyCountries: ['UA'] },
-    soft: { ...EMPTY_CRITERIA.soft, preferredRoles: ['Senior Frontend Engineer'] }
+    hard: {
+      ...EMPTY_CRITERIA.hard,
+      targetRoles: ['Senior Frontend Engineer'],
+      excludedDomains: ['Gambling'],
+      excludedCompanyCountries: ['UA']
+    }
   })
 })
 afterEach(() => {
@@ -88,7 +92,8 @@ describe('Stage 5: saved parameters', () => {
       language: 'en',
       direction: { mode: 'auto', text: '' }
     })
-    expect(p.resume).toMatchObject({ include: true, fileName: 'cv.txt' })
+    expect(p.resume).toMatchObject({ fileName: 'cv.txt' })
+    expect(p.resume).not.toHaveProperty('include')
     expect(p.companyPreferences.items.map((x) => [x.origin, x.text])).toEqual([
       ['custom', 'Small teams'],
       ['generated', 'Prefers companies in observability']
@@ -113,7 +118,7 @@ describe('Stage 5: a draft for one run', () => {
     d.countries = ['PL']
     d.minSalary = 70000
     d.criteria.hard.excludedDomains = [] // rule removed for this run
-    d.criteria.soft.interestingDomains = ['Developer tools']
+    d.criteria.hard.targetRoles = ['Senior Frontend Engineer', 'Product Engineer'] // a target role added for this run
     d.companyPreferences.items[0].enabled = false // own preference off
     d.companyPreferences.items[1].text = 'Observability and tracing products' // generated text edited
     d.jobPreferences.items.push({
@@ -139,7 +144,7 @@ describe('Stage 5: a draft for one run', () => {
     expect(prompt).toContain('Poland')
     expect(prompt).toContain('70000 EUR')
     expect(prompt).not.toContain('Excluded product domains')
-    expect(prompt).toContain('Interesting product domains: Developer tools')
+    expect(prompt).toContain('must match at least one of: Senior Frontend Engineer; Product Engineer')
     expect(prompt).not.toContain('Small teams')
     expect(prompt).toContain('Observability and tracing products')
     expect(prompt).toContain('"origin": "user"') // the edited model text is not passed off as model output
@@ -232,24 +237,33 @@ describe('Stage 5: a draft for one run', () => {
     await expect(bad((d) => (d.maxJobs = 0))).rejects.toThrow(/E:badMaxJobs/)
     await expect(bad((d) => (d.maxJobs = 2.5))).rejects.toThrow(/E:badMaxJobs/)
     await expect(bad((d) => (d.countries = []))).rejects.toThrow(/E:needCountry/)
-    await expect(
-      bad((d) => {
-        d.resume!.include = false
-        d.wishes = ' '
-      })
-    ).rejects.toThrow(/E:needResumeOrWishes/)
+    // Plan 7.11: the resume is required in every run; wishes alone are not enough.
     await expect(bad((d) => (d.resume!.text = ''))).rejects.toThrow(/E:resumeEmpty/)
+    await expect(bad((d) => (d.resume!.text = '  \n\t '))).rejects.toThrow(/E:resumeEmpty/)
+    await expect(bad((d) => (d.resume = null))).rejects.toThrow(/E:needResume$/)
+    // The old way to leave it out is refused, not ignored.
+    await expect(bad((d) => Object.assign(d.resume!, { include: false }))).rejects.toThrow(/E:resumeRequired/)
     await expect(bad((d) => (d.direction.mode = 'custom'))).rejects.toThrow(/E:directionEmpty/)
     await expect(bad((d) => (d.direction.mode = 'choose'))).rejects.toThrow(/E:directionNotPicked/)
   })
 
-  it('without the resume the search runs on the wishes alone', async () => {
+  it('plan 7.11: the resume text edited for the run is what the prompt gets; the saved resume stays', async () => {
     const { s } = service()
     const d = clone(s.launchState().saved)
-    d.resume!.include = false
+    d.resume!.text = '  Edited: Angular and maps.  '
     const preview = await s.preview(d)
-    expect(preview.prompt).toContain('No resume uploaded')
+    expect(preview.prompt).toContain('<<<RESUME\nEdited: Angular and maps.\nRESUME>>>')
     expect(preview.prompt).not.toContain('data visualization')
+    expect(db.getResume()?.text).toContain('data visualization')
+  })
+
+  it('plan 7.11: the start checks the confirmed snapshot again, not only the preview', async () => {
+    const { s, adapter } = service()
+    const preview = await s.preview()
+    // A snapshot that lost its resume text after the check (e.g. a crafted or stale one) does not start.
+    ;(s as unknown as { preview_: { params: LaunchParams } }).preview_.params.resume!.text = ' '
+    await expect(s.run(() => {}, 'manual', preview.id)).rejects.toThrow(/E:resumeEmpty/)
+    expect(adapter.prompts).toHaveLength(0)
   })
 
   it('a scheduled run uses the saved settings, never a dialog draft', async () => {
@@ -359,10 +373,10 @@ describe('Stage 5: choose directions', () => {
     const { s } = service()
     const d = clone(s.launchState().saved)
     d.companyPreferences.use = false
-    d.resume!.include = false
     const prompt = buildDirectionPrompt(normalizeLaunchParams(d, s.launchState().saved, false))
     expect(prompt).not.toContain('observability')
-    expect(prompt).not.toContain('<<<RESUME')
+    // Plan 7.11: the resume is always part of the context.
+    expect(prompt).toContain('<<<RESUME')
   })
 })
 

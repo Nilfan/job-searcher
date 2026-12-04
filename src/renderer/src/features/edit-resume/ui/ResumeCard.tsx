@@ -7,7 +7,8 @@ import { formatDateTime } from '@/shared/lib'
 /**
  * Resume: upload a file (its text is extracted), then read and rewrite that text freely. The text is part of the
  * About me draft and is saved by the page's one Save button (plan 7.6); uploading a file is a separate action that
- * replaces the saved text at once. The saved text is exactly what the search prompt uses.
+ * replaces the saved text at once. The saved text is exactly what the search prompt uses. Plan 7.10: the page puts
+ * it in a collapsible block, so this renders the content only.
  */
 export function ResumeCard(props: {
   resume: ResumeInfo | null
@@ -71,9 +72,7 @@ export function ResumeCard(props: {
     : ''
 
   return (
-    <div className="card" id="profile-resume-card">
-      <h3>{t('profile.resume')}</h3>
-
+    <div id="profile-resume-card">
       {!resume && !writing ? (
         <>
           <p className="muted">{t('profile.resumeHint')}</p>

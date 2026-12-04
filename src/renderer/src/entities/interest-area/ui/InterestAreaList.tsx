@@ -1,13 +1,14 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import type { InterestArea } from '@contract/search/interest-areas'
 import { translateError, useI18n } from '@/shared/i18n'
-import { InlineDeleteButton } from '@/shared/ui'
+import { CloseIcon, ConfirmDialog, PencilIcon } from '@/shared/ui'
 import { deleteInterestArea, setInterestAreaActive, updateInterestArea } from '../model/interestAreas'
 import { InterestAreaForm } from './InterestAreaForm'
 
 /**
  * The saved interest areas (Stage 4): on/off checkbox, Custom/Generated tag (and Edited for a generated area the
- * user changed), edit and two-step delete. Switched-off areas stay visible, dimmed, and are not used by the search.
+ * user changed), a pencil to edit and a cross to delete after the shared confirmation (plans 7.7 and 7.10).
+ * Switched-off areas stay visible, dimmed, and are not used by the search.
  */
 export function InterestAreaList({ areas }: { areas: InterestArea[] }) {
   const { t } = useI18n()
@@ -73,15 +74,15 @@ function AreaItem({ area, run }: { area: InterestArea; run: (action: () => Promi
                 </span>
               )}
               <span className="preference-actions">
-                <button className="link small" onClick={() => setEditing(true)}>
-                  {t('prefs.edit')}
+                <button
+                  className="icon area-edit"
+                  aria-label={t('areas.editAria', { name: area.name })}
+                  title={t('areas.editHint')}
+                  onClick={() => setEditing(true)}
+                >
+                  <PencilIcon />
                 </button>
-                <InlineDeleteButton
-                  title={area.name}
-                  hint={t('areas.deleteHint')}
-                  labels={{ delete: t('prefs.delete'), confirm: t('prefs.deleteConfirm'), cancel: t('prefs.cancel') }}
-                  onDelete={() => run(() => deleteInterestArea(area.id))}
-                />
+                <DeleteAreaButton name={area.name} onDelete={() => deleteInterestArea(area.id)} />
               </span>
             </div>
             {area.description && <p className="preference-text">{area.description}</p>}
@@ -114,5 +115,65 @@ function SuggestionDetails({ area, edited }: { area: InterestArea; edited: boole
         </p>
       )}
     </details>
+  )
+}
+
+/** The cross of a saved area: opens the shared confirmation; nothing is deleted before "Delete" (plan 7.7). */
+function DeleteAreaButton(props: { name: string; onDelete: () => Promise<void> }) {
+  const { t } = useI18n()
+  const [open, setOpen] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const button = useRef<HTMLButtonElement>(null)
+
+  async function confirm() {
+    if (busy) return
+    const item = button.current?.closest('li')
+    const next = (item?.nextElementSibling ?? item?.previousElementSibling)?.querySelector<HTMLElement>('.area-delete')
+    setBusy(true)
+    setError(null)
+    try {
+      await props.onDelete()
+      setOpen(false)
+      requestAnimationFrame(() => next?.isConnected && next.focus())
+    } catch (e) {
+      setError(translateError(t, e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button
+        ref={button}
+        className="icon area-delete"
+        aria-label={t('areas.deleteAria', { name: props.name })}
+        title={t('areas.deleteHint')}
+        onClick={() => {
+          setError(null)
+          setOpen(true)
+        }}
+      >
+        <CloseIcon />
+      </button>
+      <ConfirmDialog
+        open={open}
+        title={t('areas.deleteTitle')}
+        description={
+          <>
+            <p className="confirm-subject">{props.name}</p>
+            <p className="muted small">{t('areas.deleteHint')}</p>
+          </>
+        }
+        confirmLabel={t('prefs.delete')}
+        busyLabel={t('prefs.deleting')}
+        cancelLabel={t('prefs.cancel')}
+        error={error}
+        busy={busy}
+        onConfirm={() => void confirm()}
+        onClose={() => setOpen(false)}
+      />
+    </>
   )
 }

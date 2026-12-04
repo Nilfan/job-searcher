@@ -39,12 +39,27 @@ try {
   check(await page.locator('main button.primary.big').isDisabled(), 'Start search is disabled without a saved resume')
   const link = page.locator('main button.need-resume')
   check(await link.isVisible(), 'the "fill in your resume" link is shown')
+  // Plan 7.11: a link-style action with an arrow; the arrow is hidden from screen readers.
+  check(
+    (await link.innerText()).includes('Go to “About me & resume” and fill in your resume to unlock the search'),
+    'link text names the page and the reason'
+  )
+  check((await link.locator('[aria-hidden=true]').innerText()).trim() === '→', 'the arrow is shown and aria-hidden')
+  const box = await link.boundingBox()
+  const main = await link.locator('xpath=..').boundingBox()
+  check(
+    Boolean(box && main && box.width > main.width * 0.9 && box.height >= 40),
+    `a long full-width button (${Math.round(box?.width ?? 0)} of ${Math.round(main?.width ?? 0)} px)`
+  )
+  check(!(await link.evaluate((el) => el.classList.contains('link'))), 'a button, not a link')
   check(await menu('Jobs').isDisabled(), 'Jobs is disabled while there are no jobs')
   check((await menu('Jobs').getAttribute('title')) === 'No jobs yet', 'Jobs explains why it is disabled')
   await shot(page, '01-search-no-resume')
 
-  // The link leads to the resume on About me; a typed resume is enough.
-  await link.click()
+  // The link leads to the resume on About me (opened with the keyboard); a typed resume is enough.
+  await link.focus()
+  await shot(page, '01b-search-link-focused')
+  await page.keyboard.press('Enter')
   await page.locator('#profile-resume-card').waitFor()
   check(
     await page
@@ -62,21 +77,31 @@ try {
     .first()
     .click()
   await page.waitForTimeout(400)
-
-  // ---- 4.6: suggestions → explicit pick (no ratings) ----
-  await page.locator('button', { hasText: 'Suggest areas from my experience' }).click()
-  const suggestions = page.locator('fieldset.area-suggestions')
-  await suggestions.waitFor({ timeout: 10_000 })
-  const boxes = suggestions.locator('input[type=checkbox]')
-  check((await boxes.count()) > 0 && (await boxes.count()) <= 5, 'up to five suggestions are shown')
   check(
-    (await boxes.evaluateAll((els) => els.filter((e) => (e as HTMLInputElement).checked).length)) === 0,
-    'suggestions start unticked'
+    (await page.locator('#profile-block-resume .collapsible-toggle').getAttribute('aria-expanded')) === 'true',
+    'the link opened the resume block'
   )
-  await boxes.first().check()
-  await suggestions.locator('button', { hasText: 'Add ticked (1)' }).click()
-  await page.waitForTimeout(300)
-  check((await page.locator('ul.interest-areas > li').count()) >= 1, 'the ticked suggestion is saved as an area')
+  await ui.open('Search')
+  check((await link.count()) === 0, 'after saving a resume the link is gone')
+  check(!(await page.locator('main button.primary.big').isDisabled()), 'and Start search is enabled')
+  await ui.open('About me & resume')
+
+  // ---- 4.6 / 7.10: suggestions → one "Add to interests" per suggestion (no ratings) ----
+  await page.locator('#profile-block-areas .collapsible-toggle').click()
+  await page.locator('button', { hasText: 'Suggest areas from my experience' }).click()
+  const suggestions = page.locator('section.area-suggestions')
+  await suggestions.waitFor({ timeout: 10_000 })
+  const adds = suggestions.locator('button', { hasText: 'Add to interests' })
+  const offered = await adds.count()
+  check(offered > 0 && offered <= 5, 'up to five suggestions are shown, each with its own Add button')
+  check((await suggestions.locator('input[type=checkbox]').count()) === 0, 'suggestions have no checkboxes')
+  await adds.first().click()
+  await suggestions.locator('.badge', { hasText: 'Added' }).first().waitFor()
+  check(
+    (await page.locator('#profile-block-areas .collapsible-body > ul.interest-areas > li').count()) === 1,
+    'only the one suggestion is saved as an area'
+  )
+  check((await adds.count()) === offered - 1, 'the added suggestion is marked added and cannot be added twice')
   await shot(page, '02-about-me-area-picked')
 
   // Companies: one of each status, via the app's own IPC (as the Companies page does).
@@ -172,28 +197,99 @@ try {
   check(Math.max(...mids) - Math.min(...mids) < 8, 'area row: checkbox, field and tag on one line')
   await shot(areas, '05-areas')
 
-  // Check → brief.
+  // ---- 7.11: Check → a separate brief dialog ----
   await dialog.locator('button', { hasText: 'Check parameters' }).click()
-  const brief = dialog.locator('.launch-brief')
-  await brief.waitFor()
-  const text = await brief.innerText()
-  check(text.includes('companies left out: 4 of 5'), 'brief: the unticked company is allowed, the others are left out')
-  // Acme was not banned in the settings either: the unticking is an edit of this dialog (block badge), and the
-  // footer lists only differences from the settings (the other companies left out).
+  const briefDialog = page.locator('dialog.launch-brief-dialog[open]')
+  await briefDialog.waitFor()
+  check(
+    (await page.locator('dialog.launch-dialog[open]:not(.launch-brief-dialog)').count()) === 0,
+    'the parameters dialog is closed while the brief is shown'
+  )
+  const text = await briefDialog.locator('.launch-brief').innerText()
+  check(/Companies left out:\s*4 of 5/.test(text), 'brief: the unticked company is allowed, the others are left out')
+  check(
+    text.includes('Resume:') && text.includes('Target roles:') && text.includes('Model:'),
+    'brief: resume, roles and model rows'
+  )
+  const footer = await briefDialog.locator('.launch-foot .toolbar button').allInnerTexts()
+  check(
+    JSON.stringify(footer) === JSON.stringify(['Cancel', 'Back', 'Start search']),
+    `brief buttons in order: ${footer.join(' → ')}`
+  )
+  check((await briefDialog.locator('button', { hasText: 'Reset all' }).count()) === 0, 'no Reset all in the brief')
+  check(
+    await briefDialog.locator('button', { hasText: 'Start search' }).evaluate((el) => el === document.activeElement),
+    'focus moves to Start search in the brief'
+  )
+  await shot(page, '06-brief')
+
+  // Back keeps the whole draft, without asking; an edit then needs a new check.
+  await briefDialog.locator('button', { hasText: 'Back' }).click()
+  const params = page.locator('dialog.launch-dialog[open]:not(.launch-brief-dialog)')
+  await params.waitFor()
+  check(
+    (await page.locator('dialog[open]').count()) === 1,
+    'Back: only the parameters dialog is open, no discard question'
+  )
   check(
     (await companies.locator('summary .badge.changed').innerText()).includes('1'),
-    'the companies block marks the unticked company as changed for this run'
+    'Back keeps the draft: the companies block still marks the unticked company'
   )
   check(
     ((await dialog.locator('.launch-changes').textContent()) ?? '').includes('Known companies left out of this run: 2'),
     'the footer counts the companies newly left out'
   )
-  await shot(dialog, '06-brief')
-  check(await dialog.locator('button', { hasText: 'Start search' }).isVisible(), 'Start search appears after the check')
+  // Resume required (7.11): no checkbox; an empty text blocks the check with an error at the field.
+  const resume = block('Resume')
+  await resume.locator('summary').click()
+  check((await resume.locator('input[type=checkbox]').count()) === 0, 'no "use the resume" checkbox')
+  const resumeText = await resume.locator('textarea').inputValue()
+  await resume.locator('textarea').fill('   ')
+  check(
+    await dialog.locator('button', { hasText: 'Check parameters' }).isDisabled(),
+    'an empty resume text disables the check'
+  )
+  check(await resume.locator('#launch-resume-error').isVisible(), 'the empty resume shows an error at the field')
+  await resume.locator('textarea').fill(resumeText)
+  // Placeholders (7.11).
+  check(
+    (await companies.locator('#launch-exclude-name').getAttribute('placeholder')) === 'Enter a name',
+    'blacklist field: "Enter a name"'
+  )
+  const compPrefs = block('Company preferences')
+  await compPrefs.locator('summary').click()
+  check(
+    (await compPrefs.locator('.toolbar input').first().getAttribute('placeholder')) === 'Enter a preference',
+    'preference field: "Enter a preference"'
+  )
+  // Radio buttons line up with the first line of their labels (measured with the block open).
+  await dir.evaluate((el) => ((el as HTMLDetailsElement).open = true))
+  await shot(dir, '06b-direction-radios')
+  const radios = await dir.locator('.launch-modes label').evaluateAll((labels) =>
+    labels.map((l) => {
+      const r = l.querySelector('input')!.getBoundingClientRect()
+      const b = l.querySelector('b')!.getBoundingClientRect()
+      return { dy: Math.abs(r.top + r.height / 2 - (b.top + b.height / 2)), gap: b.left - r.right }
+    })
+  )
+  check(
+    radios.every((r) => r.dy < 3),
+    `radios centred on the first line (${radios.map((r) => r.dy.toFixed(1)).join(', ')})`
+  )
+  check(new Set(radios.map((r) => Math.round(r.gap))).size === 1, 'the same gap between every radio and its label')
+  await dialog.locator('button', { hasText: 'Check parameters' }).click()
+  await briefDialog.waitFor()
+  check(true, 'after an edit, Check parameters leads to a new brief')
 
-  // Cancel never saves: the companies keep their statuses.
-  await dialog.locator('button', { hasText: 'Cancel' }).click()
+  // Cancel in the brief: asks before dropping the edits, never starts, never saves.
+  await briefDialog.locator('button', { hasText: 'Cancel' }).click()
   await page.locator('dialog[open] button', { hasText: 'Discard' }).click()
+  await page.waitForTimeout(200)
+  check((await page.locator('dialog[open]').count()) === 0, 'Cancel + Discard closes the preparation')
+  check(
+    await page.locator('main button.primary.big').evaluate((el) => el === document.activeElement),
+    'focus returns to the Start search button of the page'
+  )
   const statuses = await page.evaluate(async () =>
     (
       await (

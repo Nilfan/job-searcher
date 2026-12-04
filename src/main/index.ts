@@ -585,6 +585,16 @@ app.whenReady().then(() => {
     }
   }
   ipcMain.handle('interestAreas:list', () => db.listInterestAreas())
+  // Plan 7.10: retired "interesting product domains", offered one by one as interest areas.
+  ipcMain.handle('profile:adoptRetiredDomain', (_event, domain: unknown) => {
+    db.adoptRetiredDomain(String(domain ?? ''))
+    interestAreasChanged()
+    return db.getProfile()
+  })
+  ipcMain.handle('profile:dismissRetiredDomains', () => {
+    db.dismissRetiredDomains()
+    return db.getProfile()
+  })
   ipcMain.handle('interestAreas:add', (_event, input: unknown) => {
     db.addInterestArea(areaInput(input))
     return interestAreasChanged()

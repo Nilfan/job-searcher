@@ -161,6 +161,8 @@ try {
   await dialog.locator('button', { hasText: 'Check parameters' }).click()
   await dialog.locator('button', { hasText: 'Start search' }).click()
   await until(async () => (await api<unknown[]>('jobs.list')).length > 0, 20_000)
+  // Stage 6: jobs are saved after each batch, so wait for the whole run before clearing (no clearing while it runs).
+  await until(async () => !(await api<boolean>('search.isRunning')), 20_000)
   await api('data.clear', 'dropped')
   await settle()
   check((await api<unknown[]>('jobs.list')).length > 0, 'setup: found jobs only')

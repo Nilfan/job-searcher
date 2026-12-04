@@ -53,7 +53,9 @@ export const ERROR_CODES = [
   'badMaxJobs',
   'directionEmpty',
   'directionNotPicked',
-  'needResume'
+  'needResume',
+  'promptTooLong',
+  'resumeRequired'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]
@@ -74,4 +76,17 @@ export function parseErrorMessage(message: string): { code: ErrorCode; detail: s
 }
 
 /** Progress steps of a search run, translated in the renderer. */
-export type ProgressKey = 'sent' | 'repair' | 'done' | 'webSearch' | 'opened' | 'fake'
+export type ProgressKey =
+  | 'sent'
+  | 'repair'
+  | 'done'
+  | 'webSearch'
+  | 'opened'
+  | 'fake'
+  // Stage 6: batches. "plan": the planned directions; "batch": "n/max"; "candidates": processed so far;
+  // "accepted": "new/limit"; "stop": the stop reason key.
+  | 'plan'
+  | 'batch'
+  | 'candidates'
+  | 'accepted'
+  | 'stop'

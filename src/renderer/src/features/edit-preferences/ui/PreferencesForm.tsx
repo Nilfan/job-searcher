@@ -6,7 +6,7 @@ import { CountryMultiSelect, FieldInfo } from '@/shared/ui'
 
 /**
  * Countries, minimum salary, currency and free-form wishes used in the search prompt. Part of the About me draft:
- * saved by the page's one Save button (plan 7.6).
+ * saved by the page's one Save button (plan 7.6). Content only: the page puts it in a collapsible block (plan 7.10).
  */
 export function PreferencesForm(props: { value: Preferences; onChange(next: Preferences): void; errors: DraftErrors }) {
   const { t } = useI18n()
@@ -22,9 +22,7 @@ export function PreferencesForm(props: { value: Preferences; onChange(next: Pref
   }
 
   return (
-    <div className="card">
-      <h3>{t('profile.preferences')}</h3>
-
+    <>
       <CountryMultiSelect
         label={t('profile.countries')}
         info={t('info.countries')}
@@ -92,6 +90,6 @@ export function PreferencesForm(props: { value: Preferences; onChange(next: Pref
           placeholder={t('profile.wishesPlaceholder')}
         />
       </div>
-    </div>
+    </>
   )
 }

@@ -1,7 +1,8 @@
-import { useState, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { MAX_PREFERENCES } from '@contract/search/preference-constants'
 import {
   MAX_MAX_JOBS,
+  MAX_PROMPT_SEEN_JOBS,
   areaConflicts,
   directionConflicts,
   directionInputs,
@@ -14,7 +15,7 @@ import { CURRENCIES, isBlacklisted, type Currency } from '@contract/search/reque
 import { findModel, useModels } from '@/entities/codex-model'
 import { criteriaFromDraft, criteriaToDraft, type CriteriaDraft } from '@/entities/profile'
 import { SearchRulesForm } from '@/features/edit-search-rules'
-import { useI18n } from '@/shared/i18n'
+import { useI18n, type MessageKey } from '@/shared/i18n'
 import { CountryMultiSelect } from '@/shared/ui'
 
 type Set = (fn: (d: LaunchParams) => LaunchParams) => void
@@ -29,18 +30,37 @@ export function Block(props: {
   /** "Save to my settings" for blocks that have saved settings. */
   onSave?: () => void
   saveNote?: string
+  /** Plan 7.11: an error of the check that belongs to this block: the block opens and shows it, focus goes in. */
+  error?: string | null
   children: ReactNode
 }) {
   const { t } = useI18n()
   const n = props.changes.length
+  const ref = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const el = ref.current
+    if (!props.error || !el) return
+    el.open = true
+    requestAnimationFrame(() => {
+      el.scrollIntoView({ block: 'nearest' })
+      el.querySelector<HTMLElement>(
+        '[aria-invalid="true"], .launch-block-body input, .launch-block-body textarea'
+      )?.focus()
+    })
+  }, [props.error])
   return (
-    <details className="launch-block" open={props.open}>
+    <details className={`launch-block${props.error ? ' invalid' : ''}`} open={props.open} ref={ref}>
       <summary>
         <span className="launch-block-title">{props.title}</span>
         <span className="muted small launch-block-summary">{props.summary}</span>
         {n > 0 && <span className="badge changed">{t('launch.changedForRun', { n })}</span>}
       </summary>
       <div className="launch-block-body">
+        {props.error && (
+          <div className="error-box small" role="alert">
+            {props.error}
+          </div>
+        )}
         {props.children}
         {n > 0 && (
           <div className="toolbar launch-block-actions">
@@ -266,32 +286,38 @@ export function DirectionFields(props: {
   )
 }
 
+/** True when the run cannot start: the resume text of the draft is empty (plan 7.11; a saved resume is not enough). */
+export const resumeMissing = (draft: LaunchParams) => !draft.resume?.text.trim()
+
+/**
+ * The resume of this run (plan 7.11): always part of the search, never switched off; its text can be edited for this
+ * run. An empty text shows an error at the field, and the dialog cannot be checked until it is fixed.
+ */
 export function ResumeFields({ draft, set }: { draft: LaunchParams; set: Set }) {
   const { t } = useI18n()
   const r = draft.resume
-  if (!r) return <p className="muted small">{t('launch.noResume')}</p>
+  if (!r) return <p className="error small">{t('launch.noResume')}</p>
+  const empty = resumeMissing(draft)
   return (
     <>
-      <label className="checkbox">
-        <input
-          type="checkbox"
-          checked={r.include}
-          onChange={(e) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, include: e.target.checked } }))}
-        />
-        {t('launch.useResume')}
-      </label>
       <p className="muted small">
-        {r.fileName ? t('launch.resumeFrom', { file: r.fileName }) : t('launch.resumeTyped')}
+        {t('launch.resumeAlways')} {r.fileName ? t('launch.resumeFrom', { file: r.fileName }) : t('launch.resumeTyped')}
         {r.edited && ` ${t('launch.resumeEdited')}`}
       </p>
-      {r.include && (
-        <textarea
-          rows={10}
-          className="launch-resume"
-          aria-label={t('launch.block.resume')}
-          value={r.text}
-          onChange={(e) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, text: e.target.value } }))}
-        />
+      <textarea
+        id="launch-resume"
+        rows={10}
+        className="launch-resume"
+        aria-label={t('launch.block.resume')}
+        aria-invalid={empty || undefined}
+        aria-describedby={empty ? 'launch-resume-error' : undefined}
+        value={r.text}
+        onChange={(e) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, text: e.target.value } }))}
+      />
+      {empty && (
+        <small className="field-error" id="launch-resume-error" role="alert">
+          {t('launch.resumeEmpty')}
+        </small>
       )}
       <p className="muted small">{t('launch.resumeFileKept')}</p>
     </>
@@ -346,6 +372,7 @@ export function RulesFields({ draft, set }: { draft: LaunchParams; set: Set }) {
   const [form, setForm] = useState<CriteriaDraft>(() => criteriaToDraft(draft.criteria))
   return (
     <SearchRulesForm
+      idPrefix="launch-rules"
       value={form}
       onChange={(next) => {
         setForm(next)
@@ -449,11 +476,15 @@ export function CompaniesFields({
           </li>
         ))}
       </ul>
+      {/* Plan 7.11: a visible label, so the purpose is clear after typing starts. */}
+      <label className="field-label" htmlFor="launch-exclude-name">
+        {t('launch.excludeForRunLabel')}
+      </label>
       <div className="toolbar">
         <input
+          id="launch-exclude-name"
           value={name}
           placeholder={t('launch.excludeForRunPlaceholder')}
-          aria-label={t('launch.excludeForRunPlaceholder')}
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && add()}
         />
@@ -564,7 +595,7 @@ export function PreferenceFields(props: {
         <input
           value={text}
           placeholder={t('launch.addPreferencePlaceholder')}
-          aria-label={t('launch.addPreferencePlaceholder')}
+          aria-label={t('launch.addPreferenceLabel')}
           disabled={full}
           onChange={(e) => setText(e.target.value)}
         />
@@ -723,7 +754,11 @@ export function HistoryFields({ draft, set }: { draft: LaunchParams; set: Set })
         />
         {t('launch.sendSeenJobs', { n: draft.seenJobs.items.length })}
       </label>
-      <p className="muted small">{t('launch.seenJobsHint')}</p>
+      <p className="muted small">
+        {t('launch.seenJobsHint')}
+        {draft.seenJobs.items.length > MAX_PROMPT_SEEN_JOBS &&
+          ` ${t('launch.seenJobsCap', { n: MAX_PROMPT_SEEN_JOBS })}`}
+      </p>
       {draft.seenJobs.items.length > 0 && (
         <details className="small">
           <summary>{t('launch.showList')}</summary>
@@ -750,6 +785,18 @@ export function HistoryFields({ draft, set }: { draft: LaunchParams; set: Set })
             <li key={i}>
               {new Date(h.at).toLocaleDateString(locale)} · {t(`launch.mode.${h.mode}`)}
               {h.text && `: ${h.text}`}
+              {h.done && (
+                <div>
+                  {t('launch.historyDone', {
+                    directions:
+                      h.done.directions
+                        .map((d) => `${d.text} (${t(`run.outcome.${d.outcome}` as MessageKey)})`)
+                        .join('; ') || '—',
+                    queries: h.done.queries.length,
+                    employers: h.done.employers.length
+                  })}
+                </div>
+              )}
             </li>
           ))}
         </ul>

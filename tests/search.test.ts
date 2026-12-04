@@ -87,7 +87,7 @@ describe('buildSearchPrompt', () => {
       'Peak AI',
       'https://careers.wolt.com/x',
       NOW,
-      'at most 3 roles'
+      'report at most 3 matching'
     ]) {
       expect(prompt).toContain(s)
     }

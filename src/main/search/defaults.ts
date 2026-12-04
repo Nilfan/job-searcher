@@ -21,6 +21,11 @@ export const DEFAULT_PREFERENCES: Preferences = {
  */
 export const DEFAULT_CRITERIA: SearchCriteria = {
   hard: {
+    targetRoles: [
+      'Senior Frontend Engineer',
+      'Senior Software Engineer with a large frontend scope',
+      'Product Engineer or Fullstack Engineer with a substantial frontend share'
+    ],
     requiredFrameworksAnyOf: ['React', 'Angular'],
     excludedSeniority: ['Staff', 'Principal', 'Engineering Manager'],
     excludedRoleTypes: [
@@ -41,23 +46,5 @@ export const DEFAULT_CRITERIA: SearchCriteria = {
     ],
     excludedCompanyCountries: [],
     mustNotClaim: ['production ML experience', 'deep Python or Go', 'a completed university degree']
-  },
-  soft: {
-    preferredRoles: [
-      'Senior Frontend Engineer',
-      'Senior Software Engineer with a large frontend scope',
-      'Product Engineer or Fullstack Engineer with a substantial frontend share'
-    ],
-    interestingDomains: [
-      'observability, tracing, error tracking',
-      'LLM evaluation and experimentation',
-      'feature flags and A/B testing',
-      'databases and data tools',
-      'data quality',
-      'developer tools',
-      'AdTech / MarTech',
-      'complex B2B SaaS',
-      'visual editors'
-    ]
   }
 }

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import type { JobRow, RunLaunch, RunSummary } from '@contract/types'
+import type { JobRow, RunBatch, RunLaunch, RunPlan, RunSummary } from '@contract/types'
 import { useJobs } from '@/entities/job'
 import { nextScheduledRun, useSchedules } from '@/entities/schedule'
-import { PromptDialog, promptMeta, useSearchRun } from '@/entities/search-run'
+import { PromptDialog, liveTally, promptMeta, useSearchRun } from '@/entities/search-run'
 import { useProfile } from '@/entities/profile'
 import { useSession } from '@/entities/session'
 import { useAppInfo } from '@/shared/config'
@@ -12,10 +12,10 @@ import { JobsTable } from '@/widgets/jobs-table'
 import { LaunchSearchButton } from '@/widgets/launch-search'
 import { PageTitle } from '@/shared/ui'
 
-/** The run's jobs with their current status and dates; `change` (new / seen) stays as the run recorded it. */
+/** The run's jobs with their current status and dates; `change` and `updates` stay as the run recorded them. */
 function withCurrentState(run: RunSummary, jobs: JobRow[]): RunSummary {
   const byId = new Map(jobs.map((j) => [j.id, j]))
-  return { ...run, jobs: run.jobs.map((j) => ({ ...j, ...byId.get(j.id), change: j.change })) }
+  return { ...run, jobs: run.jobs.map((j) => ({ ...j, ...byId.get(j.id), change: j.change, updates: j.updates })) }
 }
 
 export function SearchPage(props: {
@@ -42,6 +42,8 @@ export function SearchPage(props: {
   }, [running])
 
   const run = useMemo(() => lastRun && withCurrentState(lastRun, jobs), [lastRun, jobs])
+  const tally = running ? liveTally(progress) : null
+  const updated = run?.jobs.filter((j) => j.updates.length > 0) ?? []
 
   return (
     <div className="section wide">
@@ -54,14 +56,19 @@ export function SearchPage(props: {
           onOpenPreferences={props.onOpenPreferences}
           onOpenProfile={props.onOpenProfile}
         />
-        {profile && !hasResume && (
-          <button className="link need-resume" onClick={() => props.onOpenProfile('resume')}>
-            {t('search.needResume')}
-          </button>
-        )}
         {!canSearch && <span className="muted">{t('search.needSignIn')}</span>}
         {demoMode && <span className="badge demo">{t('search.demo')}</span>}
       </div>
+      {profile && !hasResume && (
+        // Plan 7.11: a long, full-width button (not a warning and not a link) that leads to filling in the resume.
+        // The arrow is decorative, so screen readers get only the text.
+        <button type="button" className="need-resume" onClick={() => props.onOpenProfile('resume')}>
+          <span className="need-resume-text">{t('search.needResume')}</span>
+          <span className="need-resume-arrow" aria-hidden="true">
+            →
+          </span>
+        </button>
+      )}
       {nextScheduled && (
         <p className="muted small">{t('search.nextScheduled', { time: formatDateTime(nextScheduled, locale) })}</p>
       )}
@@ -72,6 +79,7 @@ export function SearchPage(props: {
         <div className="progress">
           {running === 'schedule' && <div className="pending">{t('search.scheduledRunning')}</div>}
           {running && <div className="pending">{t('search.running')}</div>}
+          {tally && <div className="live-tally">{t('run.live', tally)}</div>}
           {progress.map((p, i) => (
             <div key={i}>{t(p.key, { detail: p.detail ?? '' })}</div>
           ))}
@@ -94,8 +102,12 @@ export function SearchPage(props: {
               fresh: run.jobs.filter((j) => j.change === 'new').length,
               dropped: run.rejected.length
             })}
+            {run.stopReason && <div>{t(`run.stop.${run.stopReason}`)}</div>}
+            {run.partial && <div className="partial">{t('run.partial')}</div>}
             {run.error && <div className="error">{translateError(t, run.error, locale)}</div>}
             {run.launch && <RunLaunchLine launch={run.launch} />}
+            {run.plan && <RunPlanDetails plan={run.plan} />}
+            {run.batches.length > 0 && <RunBatches batches={run.batches} />}
             {run.notes && <div className="muted">{t('run.notes', { notes: run.notes })}</div>}
             {run.prompt && (
               <button className="link small" onClick={() => setShowRunPrompt(true)}>
@@ -109,10 +121,24 @@ export function SearchPage(props: {
             <div className="table-x">
               <JobsTable
                 jobs={run.jobs}
-                badge={(job) => (run.jobs.find((j) => j.id === job.id)?.change === 'new' ? 'badge.new' : 'badge.seen')}
+                badge={(job) => {
+                  const j = run.jobs.find((x) => x.id === job.id)
+                  return j?.change === 'new' ? 'badge.new' : j?.updates.length ? 'badge.updated' : 'badge.seen'
+                }}
                 onResult={setError}
               />
             </div>
+          )}
+          {updated.length > 0 && (
+            <details className="rejected">
+              <summary>{t('run.updates.title', { n: updated.length })}</summary>
+              {updated.map((j) => (
+                <div key={j.id}>
+                  <b>{j.company}</b> — {j.title}:{' '}
+                  {j.updates.map((u) => `${t(`run.update.${u.field}`)}: ${u.from} → ${u.to}`).join('; ')}
+                </div>
+              ))}
+            </details>
           )}
           {run.jobs.length > 0 && (
             <button className="link small" onClick={() => props.onOpenJobs('found')}>
@@ -166,5 +192,79 @@ function RunLaunchLine({ launch }: { launch: RunLaunch }) {
         </details>
       )}
     </div>
+  )
+}
+
+/** Stage 6: the short plan the run started with (what it intended; the batches show what was done). */
+function RunPlanDetails({ plan }: { plan: RunPlan }) {
+  const { t, locale } = useI18n()
+  return (
+    <details className="small">
+      <summary>{t('run.plan.title')}</summary>
+      <ul>
+        <li>{plan.automatic ? t('run.plan.auto') : t('run.plan.directions', { list: plan.directions.join('; ') })}</li>
+        <li>{t('run.plan.paths')}</li>
+        {plan.exampleQueries.length > 0 && <li>{t('run.plan.queries', { list: plan.exampleQueries.join('; ') })}</li>}
+        <li>{t('run.plan.sources')}</li>
+        <li>{t('run.plan.budget', { batches: plan.maxBatches, jobs: plan.maxJobs })}</li>
+        <li>
+          {plan.previous.some((p) => p.directions.length)
+            ? t('run.plan.previous', {
+                list: plan.previous
+                  .filter((p) => p.directions.length)
+                  .map(
+                    (p) =>
+                      t('run.plan.previousItem', {
+                        date: formatDateTime(p.at, locale),
+                        directions: p.directions.join('; ')
+                      }) + (p.exhausted.length ? t('run.plan.previousExhausted', { list: p.exhausted.join('; ') }) : '')
+                  )
+                  .join(' · ')
+              })
+            : t('run.plan.first')}
+        </li>
+      </ul>
+    </details>
+  )
+}
+
+/** Stage 6: what each batch did: directions with their outcome, queries, employers and what stayed unknown. */
+function RunBatches({ batches }: { batches: RunBatch[] }) {
+  const { t } = useI18n()
+  return (
+    <details className="small run-batches">
+      <summary>{t('run.batches.title', { n: batches.length })}</summary>
+      {batches.map((b) => (
+        <div key={b.n} className="run-batch">
+          <div>
+            {b.status === 'done'
+              ? t('run.batch.line', { n: b.n, candidates: b.candidates, accepted: b.accepted, stored: b.stored })
+              : b.status === 'running'
+                ? t('run.batch.running', { n: b.n })
+                : t('run.batch.failed', { n: b.n, error: b.error ?? '' })}
+          </div>
+          {b.directions.length > 0 && (
+            <ul>
+              {b.directions.map((d, i) => (
+                <li key={i}>
+                  {d.text} <span className="muted">({t(`run.path.${d.path}`)})</span> — {t(`run.outcome.${d.outcome}`)}
+                  {d.reason && <span className="muted">: {d.reason}</span>}
+                </li>
+              ))}
+            </ul>
+          )}
+          {b.queries.length > 0 && (
+            <div className="muted">{t('run.batch.queries', { list: b.queries.join('; ') })}</div>
+          )}
+          {b.employersReviewed.length > 0 && (
+            <div className="muted">{t('run.batch.employers', { list: b.employersReviewed.join(', ') })}</div>
+          )}
+          {b.unknowns.length > 0 && (
+            <div className="muted">{t('run.batch.unknowns', { list: b.unknowns.join('; ') })}</div>
+          )}
+          {b.next && <div className="muted">{t('run.batch.next', { next: b.next })}</div>}
+        </div>
+      ))}
+    </details>
   )
 }

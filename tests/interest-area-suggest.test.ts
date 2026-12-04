@@ -52,8 +52,7 @@ describe('plan 4.2: suggestions from the profile', () => {
   it('asks offline with the saved profile, keeps the answer waiting and saves nothing by itself', async () => {
     db.setResume('cv.txt', RESUME)
     db.saveCriteria({
-      hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['Gambling'] },
-      soft: { ...EMPTY_CRITERIA.soft, preferredRoles: ['Frontend lead'] }
+      hard: { ...EMPTY_CRITERIA.hard, excludedDomains: ['Gambling'], targetRoles: ['Frontend lead'] }
     })
     db.addInterestArea({ name: 'Observability', description: '', examples: [] })
     const { adapter, svc } = service(() => answer([card('Analytics tools')]))
@@ -70,7 +69,7 @@ describe('plan 4.2: suggestions from the profile', () => {
   })
 
   it('the strict schema allows at most five suggestions and no extra fields', () => {
-    const input = { resume: RESUME, wishes: '', preferredRoles: [], interestingDomains: [], excludedDomains: [] }
+    const input = { resume: RESUME, wishes: '', targetRoles: [], excludedDomains: [] }
     const six = answer(['A', 'B', 'C', 'D', 'E', 'F'].map((n) => card(n)))
     expect(parseAreaSuggestions(six, input, []).ok).toBe(false)
     const extra = JSON.stringify({ suggestions: [{ ...card('A'), hiring: 'lots' }], missing: [] })
@@ -155,7 +154,7 @@ describe('plan 4.2: suggestions from the profile', () => {
 })
 
 describe('plan 4.3: picking suggestions', () => {
-  it('only ticked suggestions are saved, as Generated and switched on, with the suggestion kept', async () => {
+  it('only chosen suggestions are saved, as Generated and switched on; added ones stay listed, never added twice', async () => {
     db.setResume('cv.txt', RESUME)
     const { svc } = service(() => answer([card('Analytics tools'), card('Data platforms'), card('BI')]))
     await svc.suggest()
@@ -166,8 +165,11 @@ describe('plan 4.3: picking suggestions', () => {
       ['BI', 'generated', true]
     ])
     expect(saved[0].suggestion).toEqual(card('Analytics tools'))
-    // The unpicked one stays waiting; the list is unchanged otherwise.
-    expect(svc.state().suggestions.map((s) => s.name)).toEqual(['Data platforms'])
+    // Plan 7.10: the list stays as it was (added ones are shown as added); adding one again is a skipped duplicate.
+    expect(svc.state().suggestions.map((s) => s.name)).toEqual(['Analytics tools', 'Data platforms', 'BI'])
+    expect(svc.pick(NOW, [0])).toEqual({ added: 0, skipped: 1 })
+    expect(svc.pick(NOW, [1])).toEqual({ added: 1, skipped: 0 })
+    expect(db.listInterestAreas()).toHaveLength(3)
   })
 
   it('a stale list is refused; a name saved meanwhile is skipped; dismiss forgets the rest', async () => {

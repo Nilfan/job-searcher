@@ -1,5 +1,5 @@
 import { normalizeCountryCodes } from '../../shared/search/countries'
-import { EMPTY_CRITERIA, HARD_RULE_LISTS, SOFT_CRITERIA_LISTS, type SearchCriteria } from '../../shared/search/request'
+import { EMPTY_CRITERIA, HARD_RULE_LISTS, type SearchCriteria } from '../../shared/search/request'
 
 const MAX_ITEMS = 50
 const MAX_ITEM_CHARS = 300
@@ -27,6 +27,10 @@ const obj = (x: unknown): Record<string, unknown> =>
 /**
  * Validates search rules from IPC or from the database. Unknown fields are dropped, missing ones get
  * the empty value: a missing rule means "no rule", never a hidden default.
+ *
+ * Plan 7.10: rules saved before it had a soft group. Its "Preferred roles" become the target roles when no target
+ * roles are set (the migration moves them too); its "Interesting product domains" are not rules any more and are
+ * not read here (see `retiredDomainsOf`).
  */
 export function normalizeCriteria(input: unknown): SearchCriteria {
   const hard = obj(obj(input).hard)
@@ -40,10 +44,17 @@ export function normalizeCriteria(input: unknown): SearchCriteria {
           hard.excludeUkraineLinkedCompanies === true
           ? ['UA']
           : []
-    },
-    soft: { ...EMPTY_CRITERIA.soft }
+    }
   }
   for (const key of HARD_RULE_LISTS) result.hard[key] = cleanList(hard[key])
-  for (const key of SOFT_CRITERIA_LISTS) result.soft[key] = cleanList(soft[key])
+  if (!Array.isArray(hard.targetRoles)) result.hard.targetRoles = cleanList(soft.preferredRoles)
   return result
 }
+
+/** Plan 7.10: "Interesting product domains" of rules saved before it (history only, never sent to a search). */
+export function retiredDomainsOf(input: unknown): string[] {
+  return cleanList(obj(obj(input).soft).interestingDomains)
+}
+
+/** A list of short texts from the database or IPC: trimmed, non-empty, unique, within limits. */
+export const cleanTexts = cleanList

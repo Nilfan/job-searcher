@@ -266,7 +266,15 @@ describe('ratings and feedback', () => {
       makeJob({ title: 'Senior Frontend Engineer II', liveness: { status: 'closed', reason: 'Filled', evidence: [] } }),
       false
     )
-    expect(again).toEqual({ jobId: id, change: 'seen' })
+    // Stage 6: the significant changes are named.
+    expect(again).toEqual({
+      jobId: id,
+      change: 'seen',
+      updates: [
+        { field: 'title', from: 'Senior Frontend Engineer', to: 'Senior Frontend Engineer II' },
+        { field: 'liveness', from: 'open_confirmed', to: 'closed' }
+      ]
+    })
     expect(db.listJobs()[0]).toMatchObject({
       rating: 4,
       note: 'great product',

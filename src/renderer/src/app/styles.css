@@ -445,6 +445,19 @@ textarea {
   font-size: 13px;
   margin: 10px 0;
 }
+.live-tally {
+  font-weight: 600;
+}
+.run-summary .partial {
+  font-weight: 600;
+}
+.run-batches .run-batch {
+  margin: 6px 0;
+}
+.run-batches ul {
+  margin: 2px 0;
+  padding-left: 18px;
+}
 .rejected summary {
   cursor: pointer;
   margin-bottom: 6px;
@@ -2633,7 +2646,169 @@ dialog.launch-dialog[open] {
 .launch-cold .toolbar {
   margin: 0;
 }
-.link.need-resume {
+/* Plan 7.11: the "fill in your resume" action on Search: one long button across the page, text left, arrow right. */
+button.need-resume {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 12px;
+  padding: 14px 20px;
+  border: 1px solid var(--accent);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  color: var(--accent);
+  font-size: 15px;
   font-weight: 600;
-  color: var(--bad);
+  text-align: left;
+}
+button.need-resume:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+}
+button.need-resume:active {
+  background: color-mix(in srgb, var(--accent) 24%, transparent);
+}
+button.need-resume:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.need-resume-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.need-resume-arrow {
+  flex: none;
+  font-size: 20px;
+  line-height: 1;
+  transition: transform 0.15s;
+}
+button.need-resume:hover .need-resume-arrow,
+button.need-resume:focus-visible .need-resume-arrow {
+  transform: translateX(4px);
+}
+
+/* Plan 7.10: collapsible blocks of About me. The description stays visible when a block is closed. */
+.card.collapsible {
+  padding: 10px 16px;
+}
+.collapsible-head h3 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 0;
+}
+.collapsible-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: none;
+  background: none;
+  padding: 2px 4px 2px 0;
+  font: inherit;
+  font-weight: 600;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+.collapsible-toggle:focus-visible {
+  outline: 2px solid var(--accent, #3b6fe0);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+.collapsible-chevron {
+  display: inline-flex;
+  transform: rotate(-90deg);
+  transition: transform 0.15s;
+}
+.card.collapsible.open .collapsible-chevron {
+  transform: none;
+}
+.collapsible-desc {
+  margin: 2px 0 0 24px;
+  overflow-wrap: anywhere;
+}
+.collapsible-body {
+  margin-top: 12px;
+}
+.rules-group {
+  margin: 14px 0 6px;
+}
+.rules-group:first-child {
+  margin-top: 0;
+}
+.retired-domains {
+  margin-top: 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+.retired-domains h4 {
+  margin: 0 0 4px;
+}
+.retired-domains ul {
+  list-style: none;
+  padding: 0;
+  margin: 6px 0;
+  display: grid;
+  gap: 4px;
+}
+.retired-domains li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.area-suggestions h4 {
+  margin: 10px 0 4px;
+}
+.badge.ok {
+  background: #2a8a3e22;
+}
+
+/* Plan 7.11: the brief as label/value rows. */
+.launch-brief-rows {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 6px 12px;
+  margin: 0;
+}
+.launch-brief-rows dt {
+  font-weight: 600;
+}
+.launch-brief-rows dd {
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.launch-brief-rows .launch-sources {
+  margin: 0;
+}
+@media (max-width: 700px) {
+  .launch-brief-rows {
+    grid-template-columns: 1fr;
+  }
+  .launch-brief-rows dd {
+    margin-bottom: 4px;
+  }
+}
+.launch-block.invalid > summary {
+  color: var(--danger, #c0392b);
+}
+
+/* Plan 7.11: each radio sits next to the first line of its label, with the same gap for every option. */
+.launch-modes .checkbox {
+  display: grid;
+  grid-template-columns: 16px 1fr;
+  column-gap: 8px;
+  align-items: start;
+  margin-left: 0;
+}
+.launch-modes .checkbox input {
+  margin: 0;
+  width: 16px;
+  height: 16px;
+  /* Centre of the radio on the centre of the first text line. */
+  margin-top: calc((1lh - 16px) / 2);
 }

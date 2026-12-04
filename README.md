@@ -91,6 +91,8 @@ npm run search:preview -- --schema  # print the answer JSON Schema
 npm run ui:shots                    # screenshots of every section and the search dialog (demo mode, no plan usage)
 npm run ui:check-launch             # end-to-end check of the search dialog in the real app (demo mode, no plan usage)
 npm run ui:check-readiness          # Jobs menu and resume readiness in the real app (demo mode, no plan usage)
+npm run ui:check-batches            # batched search: progress, stop reason, plan and batches (demo mode, no plan usage)
+npm run ui:check-profile            # About me: collapsible blocks, country search, role rules, areas (demo mode, no plan usage)
 npm run smoke                       # REAL Codex call (after signing in through the app)
 ```
 

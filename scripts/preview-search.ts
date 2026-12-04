@@ -4,7 +4,7 @@
  * Usage: npm run search:preview [-- --schema]
  */
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../src/main/search/defaults'
-import { buildSearchPrompt } from '../src/main/search/prompt'
+import { DEFAULT_MAX_BATCHES, buildSearchPrompt } from '../src/main/search/prompt'
 import { searchResultJsonSchema } from '../src/shared/search/result'
 
 if (process.argv.includes('--schema')) {
@@ -17,7 +17,14 @@ if (process.argv.includes('--schema')) {
       criteria: DEFAULT_CRITERIA,
       companies: [],
       seenJobs: [],
-      params: { now: new Date().toISOString(), timezone: 'Asia/Yerevan', maxJobs: 5, maxRejected: 15, language: 'en' }
+      params: {
+        now: new Date().toISOString(),
+        timezone: 'Asia/Yerevan',
+        maxJobs: 5,
+        maxRejected: 15,
+        language: 'en',
+        maxBatches: DEFAULT_MAX_BATCHES
+      }
     })
   )
 }

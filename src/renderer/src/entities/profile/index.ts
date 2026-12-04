@@ -13,6 +13,5 @@ export {
   type DraftField,
   type DraftPart,
   type HardList,
-  type ProfileDraft,
-  type SoftList
+  type ProfileDraft
 } from './model/draft'

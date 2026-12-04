@@ -1,1 +1,1 @@
-export { InterestAreasCard } from './ui/InterestAreasCard'
+export { InterestAreasBadge, InterestAreasCard } from './ui/InterestAreasCard'

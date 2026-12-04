@@ -39,7 +39,9 @@ const api: AppApi = {
     saveResumeText: (text) => ipcRenderer.invoke('profile:saveResumeText', text),
     savePreferences: (preferences) => ipcRenderer.invoke('profile:savePreferences', preferences),
     saveCriteria: (criteria) => ipcRenderer.invoke('profile:saveCriteria', criteria),
-    save: (changes) => ipcRenderer.invoke('profile:save', changes)
+    save: (changes) => ipcRenderer.invoke('profile:save', changes),
+    adoptRetiredDomain: (domain) => ipcRenderer.invoke('profile:adoptRetiredDomain', domain),
+    dismissRetiredDomains: () => ipcRenderer.invoke('profile:dismissRetiredDomains')
   },
   search: {
     launchState: () => ipcRenderer.invoke('search:launchState'),

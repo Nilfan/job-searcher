@@ -34,7 +34,7 @@ import {
   type ProfileKind,
   type ValiditySource
 } from '../../shared/search/records'
-import { JOB_STATUSES, type JobStatus, type RunStatus, type ScheduleKind } from '../../shared/types'
+import { JOB_STATUSES, type JobStatus, type RunStatus, type ScheduleKind, type StopReason } from '../../shared/types'
 import { PREFERENCE_DIRECTIONS, type PreferenceDirection } from '../../shared/search/preference-constants'
 
 /**
@@ -77,7 +77,11 @@ export const profile = sqliteTable(
     wishes: text('wishes').notNull(),
     updatedAt: text('updated_at').notNull(),
     resumeEditedAt: text('resume_edited_at'),
-    criteria: json<unknown>('criteria_json')
+    criteria: json<unknown>('criteria_json'),
+    /** Plan 7.10: "Interesting product domains" saved before the field was removed. History only, never sent. */
+    retiredDomains: json<string[]>('retired_domains_json').notNull().default([]),
+    /** Plan 7.10: retired domains still offered as interest areas (not yet added or dismissed by the user). */
+    domainsToOffer: json<string[]>('domains_to_offer_json').notNull().default([])
   },
   () => [check('profile_single_row', sql.raw('id = 1'))]
 )
@@ -147,7 +151,9 @@ export const searchRuns = sqliteTable('search_runs', {
   rawOutput: text('raw_output'),
   trigger: text('trigger').$type<'manual' | 'schedule'>().notNull().default('manual'),
   prompt: text('prompt'),
-  seriesId: integer('series_id').references(() => researchSeries.id)
+  seriesId: integer('series_id').references(() => researchSeries.id),
+  /** Stage 6: why the run stopped (StopReason); null for older runs. */
+  stopReason: text('stop_reason').$type<StopReason>()
 })
 
 export const jobs = sqliteTable(
@@ -203,7 +209,9 @@ export const runJobs = sqliteTable(
     jobId: integer('job_id')
       .notNull()
       .references(() => jobs.id),
-    change: text('change').$type<'new' | 'seen'>().notNull()
+    change: text('change').$type<'new' | 'seen'>().notNull(),
+    /** Stage 6: significant changes of a job found again (JobUpdate[]); empty when nothing changed. */
+    updates: json<unknown[]>('updates_json').notNull().default([])
   },
   (t) => [primaryKey({ columns: [t.runId, t.jobId] }), check('run_jobs_change_check', oneOf('change', ['new', 'seen']))]
 )

@@ -41,7 +41,7 @@ import type {
   StoredProfileContent
 } from './search/preferences'
 import type { ProfileKind } from './search/feedback'
-import type { JobFinding, RejectedCandidate } from './search/result'
+import type { BatchDirection, JobFinding, RejectedCandidate } from './search/result'
 
 export type AuthMode = 'chatgpt' | 'api_key' | 'unknown'
 
@@ -121,8 +121,12 @@ export interface ProfileChanges {
 export interface ProfileData {
   resume: ResumeInfo | null
   preferences: Preferences
-  /** Hard rules and soft preferences of the search, edited by the user. */
+  /** The search rules, edited by the user (plan 7.10: role rules, company restrictions, claims never made). */
   criteria: SearchCriteria
+  /** Plan 7.10: "Interesting product domains" saved before the field was removed; history only, never sent. */
+  retiredDomains: string[]
+  /** Plan 7.10: retired domains offered as interest areas, until the user adds or dismisses them. */
+  domainsToOffer: string[]
 }
 
 /** The user's own progress with a job. null = not set. */
@@ -264,6 +268,19 @@ export type PreferenceBuildResult =
 /** A job as seen in one run: new, or already stored before. */
 export interface RunJob extends JobRow {
   change: 'new' | 'seen'
+  /** Stage 6: for a job found again, the significant changes of its stored facts; empty = nothing changed. */
+  updates: JobUpdate[]
+}
+
+/** Facts of a stored job whose change counts as significant (plan 6.3). */
+export const JOB_UPDATE_FIELDS = ['title', 'liveness', 'locations', 'salary', 'techStack', 'workAuthorization'] as const
+export type JobUpdateField = (typeof JOB_UPDATE_FIELDS)[number]
+
+/** One significant change of a job found again: the stored value and the new one, as short text. */
+export interface JobUpdate {
+  field: JobUpdateField
+  from: string
+  to: string
 }
 
 /** A job a search dropped, with the reason. Kept across runs; can be added to the jobs list by hand. */
@@ -293,6 +310,51 @@ export interface DroppedJob {
 export type RunStatus = 'running' | 'completed' | 'failed' | 'cancelled' | 'interrupted'
 
 export type RunTrigger = 'manual' | 'schedule'
+
+/**
+ * Stage 6: why a run stopped. "limit", "exhausted" (nothing more within the rules) and "budget" (the batch limit)
+ * end a completed run; the others end it early, keeping what earlier batches saved.
+ */
+export const STOP_REASONS = ['limit', 'exhausted', 'budget', 'cancelled', 'timeout', 'error', 'interrupted'] as const
+export type StopReason = (typeof STOP_REASONS)[number]
+
+/** Stage 6: the short plan of a run, saved before the first batch. Planned, not done: batches record what was done. */
+export interface RunPlan {
+  /** Directions to explore; empty in automatic mode (the model chooses, the batches record what it chose). */
+  directions: string[]
+  automatic: boolean
+  /** Both discovery paths are part of one search. */
+  paths: ('jobs_to_employers' | 'companies_to_roles')[]
+  /** Example queries the app derived from the run's roles, areas and countries; the model picks its own. */
+  exampleQueries: string[]
+  /** The only source the run really has: the web search of the Codex thread. */
+  sources: 'web_search'[]
+  maxBatches: number
+  maxJobs: number
+  /** What the previous runs already did: directions and how many queries; empty for the first run. */
+  previous: { at: string; directions: string[]; exhausted: string[]; queries: number }[]
+}
+
+/** Stage 6: one research batch of a run, as saved after its answer. */
+export interface RunBatch {
+  n: number
+  status: 'running' | 'done' | 'failed' | 'cancelled'
+  directions: BatchDirection[]
+  queries: string[]
+  employersReviewed: string[]
+  unknowns: string[]
+  /** Candidates the batch reported (jobs and rejected). */
+  candidates: number
+  /** New jobs accepted from this batch (count towards the limit). */
+  accepted: number
+  /** Jobs stored from this batch, new or found again. */
+  stored: number
+  moreToSearch: boolean
+  next: string
+  error: string | null
+  startedAt: string
+  finishedAt: string | null
+}
 
 /** Repeat rule of a scheduled search, like a calendar event's "Repeat". */
 export type ScheduleKind = 'dates' | 'weekly' | 'biweekly'
@@ -361,6 +423,12 @@ export interface RunSummary {
   prompt: string | null
   jobs: RunJob[]
   rejected: RejectedCandidate[]
+  /** Stage 6: why the run stopped; null for older runs and a running one. */
+  stopReason: StopReason | null
+  /** Stage 6: the run ended early (error, stop, timeout, closed app) after at least one saved batch. */
+  partial: boolean
+  plan: RunPlan | null
+  batches: RunBatch[]
 }
 
 /** A prompt built for a manual search, shown to the user before it is sent. */
@@ -458,6 +526,10 @@ export interface AppApi {
     saveCriteria(criteria: SearchCriteria): Promise<ProfileData>
     /** One Save of About me (plan 7.6): all changed parts or, if one is refused, none of them. */
     save(changes: ProfileChanges): Promise<ProfileData>
+    /** Plan 7.10: adds one retired domain as an interest area (no duplicate) and stops offering it. */
+    adoptRetiredDomain(domain: string): Promise<ProfileData>
+    /** Plan 7.10: stops offering the retired domains; they stay as history. */
+    dismissRetiredDomains(): Promise<ProfileData>
   }
   search: {
     /** Stage 5: the saved parameters the "Search parameters" dialog opens with. */
