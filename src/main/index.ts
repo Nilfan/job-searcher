@@ -44,6 +44,10 @@ import { normalizeLaunchParams, saveLaunchBlock } from './search/launch'
 import { SAVABLE_BLOCKS, type SavableBlock } from '../shared/search/launch'
 import { demoAreaSuggestAnswer } from './interest-areas/demo'
 import { InterestAreaService } from './interest-areas/service'
+import { demoResumeSummaryAnswer } from './resume-summary/demo'
+import { ResumeSummaryService } from './resume-summary/service'
+import { demoRoleImportAnswer } from './resume-roles/demo'
+import { RoleImportService } from './resume-roles/service'
 import { DataService } from './data/service'
 import { DATA_PARTS, type DataPart } from '../shared/data'
 import { SearchService } from './search/service'
@@ -246,6 +250,25 @@ app.whenReady().then(() => {
     canUse: () => auth.canUse(),
     onChanged: () => broadcast({ type: 'interest_areas_changed' })
   })
+  // Plan 9.1: the resume summary for the search, offline, with the model chosen in its dialog.
+  const resumeSummary = new ResumeSummaryService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoResumeSummaryAnswer(prompt), 1500)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    canUse: () => auth.canUse(),
+    onChanged: () => broadcast({ type: 'profile_changed' })
+  })
+  // Plan 9.3: roles and stack from the original resume, offline, with the app's model; nothing is saved by it.
+  const roleImport = new RoleImportService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoRoleImportAnswer(prompt), 1200)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    canUse: () => auth.canUse()
+  })
   // Verifying one job the user added by hand: a web check of its own link, with the app's model.
   const jobVerify = new JobVerifyService({
     db,
@@ -417,9 +440,35 @@ app.whenReady().then(() => {
     const c = (changes && typeof changes === 'object' ? changes : {}) as ProfileChanges
     db.saveProfile({
       resumeText: typeof c.resumeText === 'string' ? c.resumeText : undefined,
+      resumeSummary: typeof c.resumeSummary === 'string' ? c.resumeSummary : undefined,
       preferences: c.preferences && typeof c.preferences === 'object' ? c.preferences : undefined,
       criteria: c.criteria && typeof c.criteria === 'object' ? c.criteria : undefined
     })
+    return db.getProfile()
+  })
+
+  // Plan 9.1: the resume summary. The result is saved by the service; a failure keeps the earlier summary.
+  ipcMain.handle('profile:summarizeResume', async (_event, choice: unknown) => {
+    const c = (choice && typeof choice === 'object' ? choice : {}) as { model?: unknown; effort?: unknown }
+    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 100) : null)
+    try {
+      return await resumeSummary.summarize({ model: text(c.model), effort: text(c.effort) })
+    } finally {
+      if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
+    }
+  })
+  ipcMain.handle('profile:cancelSummary', () => resumeSummary.cancel())
+  ipcMain.handle('profile:importRoles', async () => {
+    try {
+      return await roleImport.extract()
+    } finally {
+      if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
+    }
+  })
+  ipcMain.handle('profile:cancelImportRoles', () => roleImport.cancel())
+  ipcMain.handle('profile:markSummaryCurrent', () => {
+    db.markSummaryCurrent()
+    broadcast({ type: 'profile_changed' })
     return db.getProfile()
   })
 

@@ -26,12 +26,29 @@ export const DIRECTION_HISTORY = 5
  */
 export type LaunchDirectionMode = 'auto' | 'choose' | 'custom' | 'free'
 
-/** Plan 7.11: the resume is part of every run; its text may be edited for one run, never left out. */
+/** Plan 9.1: which resume text a run sends: the full resume or its summary. */
+export type ResumeVariant = 'full' | 'summary'
+
+/**
+ * Plan 7.11: the resume is part of every run; its text may be edited for one run, never left out. Plan 9.1: the run
+ * sends either the full text or the saved summary (`variant`); the full text stays required either way, and only
+ * the chosen text reaches the prompt.
+ */
 export interface LaunchResume {
+  /** The full resume text. */
   text: string
   fileName: string | null
   /** The text differs from the uploaded file (edited in the app before, or for this run). */
   edited: boolean
+  /** Not a saved setting: every dialog starts with "full". */
+  variant: ResumeVariant
+  /** The saved summary, its text editable for this run; null = none saved (the summary cannot be chosen). */
+  summary: { text: string; stale: boolean } | null
+}
+
+/** The resume text this run sends: the summary when chosen, else the full text. */
+export function sentResumeText(resume: LaunchResume): string {
+  return resume.variant === 'summary' ? (resume.summary?.text ?? '') : resume.text
 }
 
 /** One preference as this run will use it. */
@@ -224,6 +241,8 @@ export interface LaunchChange {
     | 'language'
     | 'resumeOff'
     | 'resumeEdited'
+    | 'resumeVariant'
+    | 'summaryEdited'
     | 'countries'
     | 'salary'
     | 'currency'
@@ -272,6 +291,14 @@ export function launchChanges(saved: LaunchParams, draft: LaunchParams): LaunchC
 
   if (saved.resume && draft.resume) {
     if (draft.resume.text.trim() !== saved.resume.text.trim()) push('resume', 'resumeEdited')
+    // Plan 9.1: the saved settings always mean the full resume; choosing the summary is a change of this run.
+    if (draft.resume.variant !== saved.resume.variant) push('resume', 'resumeVariant', draft.resume.variant)
+    if (
+      draft.resume.summary &&
+      saved.resume.summary &&
+      draft.resume.summary.text.trim() !== saved.resume.summary.text.trim()
+    )
+      push('resume', 'summaryEdited')
   }
 
   if (!same([...draft.countries].sort(), [...saved.countries].sort()))
@@ -349,7 +376,7 @@ export function usedAreas(params: Pick<LaunchParams, 'areas'>): LaunchArea[] {
  */
 export function directionInputs(p: LaunchParams): string {
   return JSON.stringify([
-    p.resume?.text ?? null,
+    p.resume ? sentResumeText(p.resume) : null,
     p.wishes,
     p.countries,
     p.criteria,

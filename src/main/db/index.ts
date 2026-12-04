@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { DatabaseSync } from 'node:sqlite'
 import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, or, sql } from 'drizzle-orm'
 import { drizzle, type NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
@@ -94,6 +95,7 @@ import {
   type ProfileChanges,
   type ProfileData,
   RESUME_MAX_CHARS,
+  RESUME_SUMMARY_MAX_CHARS,
   WISHES_MAX_CHARS,
   type JobUpdate,
   type RunBatch,
@@ -126,6 +128,7 @@ import { checkForeignKeys, runDrizzleMigrations, runLegacyMigrations } from './m
 import {
   directionText,
   runBlacklist,
+  sentResumeText,
   usedAreas,
   usedPreferences,
   type LaunchChange,
@@ -159,6 +162,21 @@ import {
 export { companyKey, droppedKey, normalizeCompany, normalizeUrl, today } from './normalize'
 
 export { RESUME_MAX_CHARS, WISHES_MAX_CHARS }
+
+/** Plan 9.1: which version of the resume text a summary belongs to. Line endings and outer spaces do not count. */
+export function resumeVersion(text: string): string {
+  return createHash('sha256').update(text.replace(/\r\n?/g, '\n').trim()).digest('hex').slice(0, 16)
+}
+
+/** Plan 9.1: every summary column, empty (no summary). */
+const NO_SUMMARY = {
+  resumeSummaryText: null,
+  resumeSummarySource: null,
+  resumeSummaryCreatedAt: null,
+  resumeSummaryEditedAt: null,
+  resumeSummaryModel: null,
+  resumeSummaryEffort: null
+} as const
 /** Longest company name accepted when added by hand. */
 export const COMPANY_NAME_MAX = 200
 
@@ -248,6 +266,17 @@ export class AppDb {
       resume: r.resumeText
         ? { fileName: r.resumeFileName, uploadedAt: r.resumeUploadedAt, editedAt: r.resumeEditedAt, text: r.resumeText }
         : null,
+      // Plan 9.1: outdated when the resume text is no longer the one the summary was made from or checked against.
+      resumeSummary: r.resumeSummaryText
+        ? {
+            text: r.resumeSummaryText,
+            createdAt: r.resumeSummaryCreatedAt,
+            editedAt: r.resumeSummaryEditedAt,
+            model: r.resumeSummaryModel,
+            effort: r.resumeSummaryEffort,
+            stale: r.resumeSummarySource !== resumeVersion(r.resumeText ?? '')
+          }
+        : null,
       preferences: {
         // Codes; names saved before the country picker are converted when clear, kept otherwise (plan 7.5).
         countries: normalizeGeography(r.countries),
@@ -328,8 +357,44 @@ export class AppDb {
     this.saveProfile({ resumeText: text }, now)
   }
 
+  /** The resume and its summary (plan 9.1: the summary is made from the resume and goes with it). */
   clearResume(): void {
-    this.updateProfile({ resumeFileName: null, resumeText: null, resumeUploadedAt: null, resumeEditedAt: null })
+    this.updateProfile({
+      resumeFileName: null,
+      resumeText: null,
+      resumeUploadedAt: null,
+      resumeEditedAt: null,
+      ...NO_SUMMARY
+    })
+  }
+
+  /**
+   * Plan 9.1: a summary the model made from the resume text `source`, in place of the earlier one (edits included).
+   * Linked to that text: when the resume changed meanwhile, the summary is outdated at once.
+   */
+  setResumeSummary(
+    summary: { text: string; source: string; model: string | null; effort: string | null },
+    now = new Date()
+  ): void {
+    const text = summary.text.replace(/\r\n?/g, '\n').trim()
+    if (!text) throw appError('summaryEmpty')
+    if (text.length > RESUME_SUMMARY_MAX_CHARS) throw appError('summaryTooLong', String(RESUME_SUMMARY_MAX_CHARS))
+    this.updateProfile({
+      resumeSummaryText: text,
+      resumeSummarySource: resumeVersion(summary.source),
+      resumeSummaryCreatedAt: now.toISOString(),
+      resumeSummaryEditedAt: null,
+      resumeSummaryModel: summary.model,
+      resumeSummaryEffort: summary.effort
+    })
+  }
+
+  /** Plan 9.1: the user checked the outdated summary against the current resume and keeps it: no longer outdated. */
+  markSummaryCurrent(): void {
+    const r = this.profileRow()
+    if (!r.resumeSummaryText) throw appError('notFound')
+    if (!r.resumeText) throw appError('summaryNeedsResume')
+    this.updateProfile({ resumeSummarySource: resumeVersion(r.resumeText) })
   }
 
   savePreferences(p: Preferences): void {
@@ -350,6 +415,26 @@ export class AppDb {
       if (!clean) throw appError('resumeEmpty')
       if (clean.length > RESUME_MAX_CHARS) throw appError('resumeTooLong', String(RESUME_MAX_CHARS))
       Object.assign(values, { resumeText: clean, resumeEditedAt: now.toISOString() })
+    }
+    if (changes.resumeSummary !== undefined) {
+      // Plan 9.1: the user's own text of the summary; '' removes it. Editing it keeps its link to the resume version
+      // it was made from, so a changed resume still marks it outdated. A summary written without one is linked to
+      // the resume saved with it.
+      const clean = String(changes.resumeSummary ?? '')
+        .replace(/\r\n?/g, '\n')
+        .trim()
+      if (clean.length > RESUME_SUMMARY_MAX_CHARS) throw appError('summaryTooLong', String(RESUME_SUMMARY_MAX_CHARS))
+      if (!clean) Object.assign(values, NO_SUMMARY)
+      else {
+        const r = this.profileRow()
+        const resume = values.resumeText ?? r.resumeText
+        if (!resume) throw appError('summaryNeedsResume')
+        Object.assign(values, {
+          resumeSummaryText: clean,
+          resumeSummaryEditedAt: now.toISOString(),
+          resumeSummarySource: r.resumeSummaryText ? r.resumeSummarySource : resumeVersion(resume)
+        })
+      }
     }
     if (changes.preferences !== undefined) {
       const p = changes.preferences
@@ -1221,6 +1306,10 @@ export class AppDb {
       effort: params.effort,
       language: params.language,
       resume: params.resume ? 'included' : 'none',
+      // Plan 9.1: which text was sent; the stored prompt holds the text itself.
+      ...(params.resume
+        ? { resumeVariant: params.resume.variant, resumeChars: sentResumeText(params.resume).length }
+        : {}),
       companyPreferences: usedPreferences(params.companyPreferences).length,
       jobPreferences: usedPreferences(params.jobPreferences).length,
       areas: usedAreas(params).map((a) => a.name),
@@ -1801,7 +1890,7 @@ export class AppDb {
         industries: n(o.select({ n: count() }).from(industries))
       },
       schedules: { total: n(o.select({ n: count() }).from(schedules)) },
-      resume: { present: Boolean(p.resumeText), fileName: p.resumeFileName },
+      resume: { present: Boolean(p.resumeText), fileName: p.resumeFileName, summary: Boolean(p.resumeSummaryText) },
       wishes: {
         set: (Array.isArray(p.countries) && p.countries.length > 0) || p.minSalary !== null || Boolean(p.wishes.trim())
       },
@@ -1963,6 +2052,7 @@ export class AppDb {
           resumeText: null,
           resumeUploadedAt: null,
           resumeEditedAt: null,
+          ...NO_SUMMARY,
           countries: [],
           minSalary: null,
           wishes: '',

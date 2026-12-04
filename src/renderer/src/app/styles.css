@@ -3033,3 +3033,51 @@ button.need-resume:focus-visible .need-resume-arrow {
   border-color: var(--ok);
   color: var(--ok);
 }
+
+/* Plan 9.1: the resume summary under the resume, and the choice of the text to send in the search dialog. */
+.resume-summary {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+.resume-summary h4 {
+  margin: 0 0 4px;
+}
+.resume-variant {
+  margin: 8px 0;
+}
+.resume-variant p {
+  margin: 4px 0;
+}
+
+/* Plan 9.3: import roles and stack. */
+.role-import {
+  margin-top: 12px;
+}
+.role-import-dialog {
+  max-width: 680px;
+}
+.role-import-group h4 {
+  margin: 12px 0 2px;
+}
+.role-import-list {
+  list-style: none;
+  padding: 0;
+  margin: 4px 0;
+  display: grid;
+  gap: 6px;
+}
+.role-import-list li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+.role-import-list input[type='text'] {
+  flex: 1 1 200px;
+  min-width: 0;
+}
+.role-import-quote {
+  flex-basis: 100%;
+  padding-left: 24px;
+}

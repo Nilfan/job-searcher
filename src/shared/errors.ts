@@ -56,7 +56,11 @@ export const ERROR_CODES = [
   'needResume',
   'promptTooLong',
   'resumeRequired',
-  'salaryBusy'
+  'salaryBusy',
+  // Plan 9.1: the resume summary.
+  'summaryEmpty',
+  'summaryTooLong',
+  'summaryNeedsResume'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

@@ -16,6 +16,8 @@ import {
 } from '@/entities/profile'
 import { ClearDataButton } from '@/features/clear-data'
 import { ResumeCard } from '@/features/edit-resume'
+import { ImportRolesButton } from '@/features/import-role-rules'
+import { ResumeSummaryCard } from '@/features/summarize-resume'
 import { PreferencesForm } from '@/features/edit-preferences'
 import { CompanyRestrictionsFields, MustNotClaimField, RoleRulesFields } from '@/features/edit-search-rules'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
@@ -26,16 +28,22 @@ import { InterestAreasBadge, InterestAreasCard } from '@/widgets/interest-areas'
 /** Element to focus for each field when a save is refused. */
 const FIELD_IDS: Record<DraftField, string> = {
   resume: 'profile-resume',
+  summary: 'profile-summary',
   minSalary: 'profile-salary',
   currency: 'profile-currency'
 }
-const PARTS: DraftPart[] = ['resume', 'preferences', 'criteria']
+const PARTS: DraftPart[] = ['resume', 'summary', 'preferences', 'criteria']
 
 /** The collapsible blocks of About me, in page order (plan 7.10). */
 export const PROFILE_BLOCKS = ['resume', 'wishes', 'areas', 'roleRules', 'companyRules', 'data'] as const
 export type ProfileBlock = (typeof PROFILE_BLOCKS)[number]
 /** The block that holds each field with a validation error. */
-const BLOCK_OF: Record<DraftField, ProfileBlock> = { resume: 'resume', minSalary: 'wishes', currency: 'wishes' }
+const BLOCK_OF: Record<DraftField, ProfileBlock> = {
+  resume: 'resume',
+  summary: 'resume',
+  minSalary: 'wishes',
+  currency: 'wishes'
+}
 
 /** Open blocks; all start closed. Kept outside the page so a link from another page can open one. */
 const openBlocks = createStore<ReadonlySet<ProfileBlock>>(new Set())
@@ -192,6 +200,32 @@ function ProfileEditor(props: { profile: ProfileData }) {
             }}
             error={errorText('resume')}
             saving={saving}
+          />
+          {/* Plan 9.1: the summary for the search, under the resume. */}
+          {profile.resume && (
+            <ResumeSummaryCard
+              profile={profile}
+              draft={draft.summary}
+              onDraft={(text) => {
+                edit('summary', text)
+                if (errors.summary) setErrors((e) => ({ ...e, summary: undefined }))
+              }}
+              resumeDirty={changes.resumeText !== undefined}
+              error={errorText('summary')}
+              saving={saving}
+            />
+          )}
+          {/* Plan 9.3: roles and stack from the resume into the role rules of this draft, after a review. */}
+          <ImportRolesButton
+            criteria={draft.criteria}
+            hasResume={Boolean(profile.resume?.text.trim())}
+            resumeDirty={changes.resumeText !== undefined}
+            saving={saving}
+            onApply={(criteria, added) => {
+              edit('criteria', criteria)
+              setBlockOpen('roleRules', true)
+              setMessage({ ok: true, text: t('roles.import.applied', added) })
+            }}
           />
           <MustNotClaimField
             value={draft.criteria}

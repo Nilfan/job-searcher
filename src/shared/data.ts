@@ -27,7 +27,8 @@ export interface DataSummary {
   history: { runs: number; directions: number; steps: number }
   preferences: { versions: number; custom: number; dismissed: number; industries: number }
   schedules: { total: number }
-  resume: { present: boolean; fileName: string | null }
+  /** Plan 9.1: `summary` = a resume summary is saved (it is cleared together with the resume). */
+  resume: { present: boolean; fileName: string | null; summary: boolean }
   wishes: { set: boolean }
   rules: { set: boolean }
 }
@@ -42,9 +43,18 @@ export const BLOCKED_BY: Record<DataPart, readonly AiKind[]> = {
   dropped: ['search'],
   history: ['search'],
   preferences: ['preferences', 'search', 'interest_areas'],
-  resume: ['search', 'job_verify'],
+  resume: ['search', 'job_verify', 'resume_summary', 'resume_roles'],
   wishes: ['search', 'job_verify', 'salary'],
   rules: ['search', 'job_verify'],
   schedules: ['search'],
-  all: ['search', 'preferences', 'company_info', 'job_verify', 'interest_areas', 'salary']
+  all: [
+    'search',
+    'preferences',
+    'company_info',
+    'job_verify',
+    'interest_areas',
+    'salary',
+    'resume_summary',
+    'resume_roles'
+  ]
 }

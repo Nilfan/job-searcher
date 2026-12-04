@@ -24,6 +24,8 @@ export interface Resume {
   /** True when the user edited the text after it was extracted. */
   edited: boolean
   text: string
+  /** Plan 9.1: "summary" = `text` is the candidate's checked summary of the resume, not the full text. */
+  kind?: 'full' | 'summary'
 }
 
 /**

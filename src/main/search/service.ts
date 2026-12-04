@@ -163,6 +163,8 @@ export class SearchService {
   private static checkParams(params: LaunchParams): void {
     // Plan 7.11: the resume text of the snapshot itself must not be empty (a saved resume is not enough).
     if (!params.resume?.text.trim()) throw appError(params.resume ? 'resumeEmpty' : 'needResume')
+    // Plan 9.1: a chosen summary must have text; the full text is never put in its place.
+    if (params.resume.variant === 'summary' && !params.resume.summary?.text.trim()) throw appError('summaryEmpty')
     if (params.countries.length === 0) throw appError('needCountry')
   }
 

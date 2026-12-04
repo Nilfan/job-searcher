@@ -1,4 +1,12 @@
-export { setProfile, useProfile } from './model/profile'
+export {
+  cancelImportRoles,
+  cancelSummary,
+  importRoles,
+  markSummaryCurrent,
+  setProfile,
+  summarizeResume,
+  useProfile
+} from './model/profile'
 export {
   criteriaFromDraft,
   criteriaToDraft,

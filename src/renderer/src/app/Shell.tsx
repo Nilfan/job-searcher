@@ -123,6 +123,14 @@ export function Shell(props: { onLanguage(language: Language): void }) {
                     card?.scrollIntoView({ block: 'start' })
                     ;(document.getElementById('profile-resume') ?? card?.querySelector('button'))?.focus()
                   })
+                } else if (part === 'summary') {
+                  // Plan 9.1: to the resume summary (from the search dialog): its text, else "Create summary".
+                  revealProfileBlock('resume')
+                  requestAnimationFrame(() => {
+                    const card = document.getElementById('profile-summary-card')
+                    card?.scrollIntoView({ block: 'start' })
+                    ;(document.getElementById('profile-summary') ?? card?.querySelector('button'))?.focus()
+                  })
                 }
               })
             }

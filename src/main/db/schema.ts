@@ -81,7 +81,16 @@ export const profile = sqliteTable(
     /** Plan 7.10: "Interesting product domains" saved before the field was removed. History only, never sent. */
     retiredDomains: json<string[]>('retired_domains_json').notNull().default([]),
     /** Plan 7.10: retired domains still offered as interest areas (not yet added or dismissed by the user). */
-    domainsToOffer: json<string[]>('domains_to_offer_json').notNull().default([])
+    domainsToOffer: json<string[]>('domains_to_offer_json').notNull().default([]),
+    /** Plan 9.1: the resume summary for the search, made by the model on request and edited by the user. */
+    resumeSummaryText: text('resume_summary_text'),
+    /** Hash of the resume text the summary was made from (or last marked current with); differs = outdated. */
+    resumeSummarySource: text('resume_summary_source'),
+    /** When the model made it; null = written by hand. */
+    resumeSummaryCreatedAt: text('resume_summary_created_at'),
+    resumeSummaryEditedAt: text('resume_summary_edited_at'),
+    resumeSummaryModel: text('resume_summary_model'),
+    resumeSummaryEffort: text('resume_summary_effort')
   },
   () => [check('profile_single_row', sql.raw('id = 1'))]
 )

@@ -58,7 +58,11 @@ export function describePart(
       }
     case 'resume':
       return {
-        deletes: [t('data.deletes.resume', { file: s.resume.fileName ?? '—' })],
+        deletes: [
+          t('data.deletes.resume', { file: s.resume.fileName ?? '—' }),
+          // Plan 9.1: the summary is made from the resume and goes with it.
+          ...(s.resume.summary ? [t('data.deletes.resumeSummary')] : [])
+        ],
         keeps: [t('data.keeps.resume')],
         warning: null,
         empty: !s.resume.present

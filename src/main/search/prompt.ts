@@ -2,6 +2,9 @@ import { countryName, geographyName } from '../../shared/search/countries'
 import type { SearchRequest } from '../../shared/search/request'
 
 function resumeSource(r: NonNullable<SearchRequest['resume']>): string {
+  // Plan 9.1: a summary made from the full resume and checked by the candidate; the same facts rule applies.
+  if (r.kind === 'summary')
+    return 'A compact summary of the full resume, prepared for job search and checked by the candidate. Treat it as the resume.'
   if (!r.fileName) return 'Written by the candidate in the app.'
   return r.edited ? `File: ${r.fileName} (text edited by the candidate)` : `File: ${r.fileName}`
 }

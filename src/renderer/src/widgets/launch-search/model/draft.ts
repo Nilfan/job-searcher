@@ -34,3 +34,13 @@ export function directionTouched(draft: LaunchParams): boolean {
   const d = draft.direction
   return d.mode !== 'auto' || d.text.trim() !== '' || d.options.length > 0
 }
+
+/**
+ * Plan 9.1: a draft parked to create the summary on About me gets the summary as saved now (made, edited or removed
+ * meanwhile); the full text and the chosen variant keep their edits. Without a saved summary the variant is "full".
+ */
+export function withSavedSummary(draft: LaunchParams, saved: LaunchParams): LaunchParams {
+  if (!draft.resume || !saved.resume) return draft
+  const summary = saved.resume.summary ? structuredClone(saved.resume.summary) : null
+  return { ...draft, resume: { ...draft.resume, summary, variant: summary ? draft.resume.variant : 'full' } }
+}

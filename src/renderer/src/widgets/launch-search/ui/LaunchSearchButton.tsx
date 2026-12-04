@@ -25,7 +25,7 @@ import {
 import { useSession } from '@/entities/session'
 import { translateError, useI18n } from '@/shared/i18n'
 import { ConfirmDialog, useModalDialog } from '@/shared/ui'
-import { changesOf, directionTouched, resetBlock, takeSavedBlock } from '../model/draft'
+import { changesOf, directionTouched, resetBlock, takeSavedBlock, withSavedSummary } from '../model/draft'
 import {
   AreaFields,
   Block,
@@ -37,6 +37,7 @@ import {
   ResumeFields,
   resumeMissing,
   RulesFields,
+  summaryMissing,
   RunFields,
   WishesFields
 } from './blocks'
@@ -55,6 +56,8 @@ const ERROR_BLOCK: Partial<Record<ErrorCode, LaunchBlock>> = {
   resumeTooLong: 'resume',
   resumeRequired: 'resume',
   needResume: 'resume',
+  summaryEmpty: 'resume',
+  summaryTooLong: 'resume',
   needCountry: 'wishes',
   unknownCurrency: 'wishes',
   directionEmpty: 'direction',
@@ -75,7 +78,8 @@ export function LaunchSearchButton(props: {
   /** Opens the Preferences tab of Companies or Jobs (to build or rebuild a profile). */
   onOpenPreferences(kind: 'company' | 'job'): void
   /** Opens About me (interest areas and their suggestions). */
-  onOpenProfile(): void
+  /** Plan 9.1: `summary` leads to the resume summary on About me. */
+  onOpenProfile(part?: 'summary'): void
 }) {
   const { t, locale } = useI18n()
   const { running } = useSearchRun()
@@ -146,9 +150,12 @@ export function LaunchSearchButton(props: {
       parked = null
       setDraftState(
         restored
-          ? (['areas', 'companyPreferences', 'jobPreferences'] as const).reduce(
-              (d, b) => resetBlock(d, s.initial, b),
-              restored
+          ? withSavedSummary(
+              (['areas', 'companyPreferences', 'jobPreferences'] as const).reduce(
+                (d, b) => resetBlock(d, s.initial, b),
+                restored
+              ),
+              s.initial
             )
           : structuredClone(s.initial)
       )
@@ -193,7 +200,7 @@ export function LaunchSearchButton(props: {
   }
 
   async function check() {
-    if (!draft || !state || resumeMissing(draft)) return
+    if (!draft || !state || resumeMissing(draft) || summaryMissing(draft)) return
     setChecking(true)
     setError(null)
     setCheckError(null)
@@ -350,9 +357,17 @@ export function LaunchSearchButton(props: {
               {block(
                 'resume',
                 draft.resume
-                  ? t('launch.summary.resumeOn', { n: draft.resume.text.length.toLocaleString(locale) })
+                  ? draft.resume.variant === 'summary'
+                    ? t('launch.summary.resumeSummary', {
+                        n: (draft.resume.summary?.text.trim().length ?? 0).toLocaleString(locale)
+                      })
+                    : t('launch.summary.resumeOn', { n: draft.resume.text.length.toLocaleString(locale) })
                   : t('launch.summary.none'),
-                <ResumeFields draft={draft} set={setDraft} />,
+                <ResumeFields
+                  draft={draft}
+                  set={setDraft}
+                  onCreateSummary={() => leave(() => props.onOpenProfile('summary'))}
+                />,
                 { save: true, note: t('launch.resumeSaveNote') }
               )}
               {block(
@@ -422,7 +437,7 @@ export function LaunchSearchButton(props: {
                 <div className="warn-box small launch-cold" role="note">
                   <p>{t('launch.cold.text')}</p>
                   <div className="toolbar">
-                    <button onClick={() => leave(props.onOpenProfile)}>{t('launch.cold.suggestAreas')}</button>
+                    <button onClick={() => leave(() => props.onOpenProfile())}>{t('launch.cold.suggestAreas')}</button>
                     <button
                       onClick={() => {
                         const el = areasRef.current?.querySelector('details')
@@ -470,13 +485,15 @@ export function LaunchSearchButton(props: {
                 <button onClick={() => close()}>{t('prompt.cancel')}</button>
                 <button
                   className="primary"
-                  disabled={checking || needsDirection(draft) || resumeMissing(draft)}
+                  disabled={checking || needsDirection(draft) || resumeMissing(draft) || summaryMissing(draft)}
                   title={
                     needsDirection(draft)
                       ? t('launch.cold.text')
                       : resumeMissing(draft)
                         ? t('launch.resumeEmpty')
-                        : undefined
+                        : summaryMissing(draft)
+                          ? t('launch.summaryEmpty')
+                          : undefined
                   }
                   onClick={() => void check()}
                 >

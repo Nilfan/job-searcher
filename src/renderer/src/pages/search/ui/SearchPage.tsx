@@ -45,7 +45,7 @@ export function SearchPage(props: {
   onOpenJobs(tab: 'found' | 'dropped'): void
   onOpenCompanies(): void
   onOpenPreferences(kind: 'company' | 'job'): void
-  onOpenProfile(part?: 'resume'): void
+  onOpenProfile(part?: 'resume' | 'summary'): void
 }) {
   const { t, locale } = useI18n()
   const { signedIn } = useSession()
@@ -417,11 +417,20 @@ function RunFeedback(props: { onOpenPreferences(kind: 'company' | 'job'): void }
 
 /** Stage 5: what the run was confirmed with, and how it differed from the saved settings. */
 function RunLaunchLine({ launch }: { launch: RunLaunch }) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
   return (
     <div className="small">
       {t('run.launch', { n: launch.maxJobs, mode: t(`launch.mode.${launch.mode}`) })}
       {launch.direction && <span className="muted"> — {launch.direction.split('\n').join('; ')}</span>}
+      {/* Plan 9.1: the run sent the resume summary instead of the full text. */}
+      {launch.resumeVariant === 'summary' && (
+        <span className="muted">
+          {' '}
+          · {t('history.resumeSummary')}
+          {launch.resumeChars !== undefined &&
+            ` (${t('profile.chars', { n: launch.resumeChars.toLocaleString(locale) })})`}
+        </span>
+      )}
       {launch.changes.length > 0 && (
         <details>
           <summary>{t('launch.changesTitle', { n: launch.changes.length })}</summary>

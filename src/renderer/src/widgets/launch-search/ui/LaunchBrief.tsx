@@ -4,6 +4,7 @@ import {
   directionConflicts,
   directionText,
   runBlacklist,
+  sentResumeText,
   usedAreas,
   usedPreferences,
   type LaunchChange,
@@ -42,6 +43,7 @@ export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; chan
   const areas = usedAreas(p)
   const excluded = runBlacklist(p)
   const resumeEdited = changes.some((c) => c.kind === 'resumeEdited')
+  const summaryEdited = changes.some((c) => c.kind === 'summaryEdited')
   const source = (on: boolean, label: string, n?: number) => (
     <li className={on ? undefined : 'muted'}>
       {label}: {on ? (n === undefined ? t('launch.brief.on') : t('launch.brief.onN', { n })) : t('launch.brief.off')}
@@ -94,10 +96,15 @@ export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; chan
         )}
         {row(
           t('launch.brief.resume'),
+          // Plan 9.1: which text is sent, and its exact length.
           p.resume
-            ? t(resumeEdited ? 'launch.brief.resumeEdited' : 'launch.brief.resumeSaved', {
-                n: p.resume.text.length.toLocaleString(locale)
-              })
+            ? p.resume.variant === 'summary'
+              ? t(summaryEdited ? 'launch.brief.resumeSummaryEdited' : 'launch.brief.resumeSummary', {
+                  n: sentResumeText(p.resume).length.toLocaleString(locale)
+                })
+              : t(resumeEdited ? 'launch.brief.resumeEdited' : 'launch.brief.resumeSaved', {
+                  n: p.resume.text.length.toLocaleString(locale)
+                })
             : t('launch.brief.none')
         )}
         {row(

@@ -10,6 +10,7 @@ import {
   MAX_PROMPT_SEEN_JOBS,
   directionText,
   runBlacklist,
+  sentResumeText,
   usedAreas,
   usedPreferences,
   type DirectionOption,
@@ -19,6 +20,7 @@ import {
   type LaunchParams,
   type LaunchPreference,
   type LaunchPreferenceBlock,
+  type LaunchResume,
   type SavableBlock
 } from '../../shared/search/launch'
 import {
@@ -36,7 +38,7 @@ import {
   type CompanyListEntry,
   type SearchRequest
 } from '../../shared/search/request'
-import { RESUME_MAX_CHARS, WISHES_MAX_CHARS } from '../../shared/types'
+import { RESUME_MAX_CHARS, RESUME_SUMMARY_MAX_CHARS, WISHES_MAX_CHARS } from '../../shared/types'
 import { companyKey, type AppDb } from '../db'
 import { normalizeCriteria } from './criteria'
 
@@ -90,9 +92,19 @@ function preferenceBlock(db: AppDb, kind: ProfileKind): LaunchPreferenceBlock {
 export function savedLaunchParams(db: AppDb, defaults: LaunchDefaults): LaunchParams {
   const profile = db.getProfile()
   const resume = db.getResume()
+  const summary = db.getProfile().resumeSummary
   return {
     maxJobs: DEFAULT_MAX_JOBS,
-    resume: resume ? { text: resume.text, fileName: resume.fileName, edited: resume.edited } : null,
+    // Plan 9.1: every dialog (and every scheduled run) starts with the full resume.
+    resume: resume
+      ? {
+          text: resume.text,
+          fileName: resume.fileName,
+          edited: resume.edited,
+          variant: 'full',
+          summary: summary ? { text: summary.text, stale: summary.stale } : null
+        }
+      : null,
     countries: profile.preferences.countries,
     minSalary: profile.preferences.minSalary,
     currency: profile.preferences.currency,
@@ -232,18 +244,33 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
   // it out ("include": false) is refused, not ignored.
   const r = obj(v.resume)
   if (r.include === false) throw appError('resumeRequired')
-  const resume =
+  // Plan 9.1: the summary can be chosen only when one is saved; its text may be edited for this run. The staleness
+  // mark comes from the saved summary, never from the draft.
+  const rs = obj(r.summary)
+  const savedSummary = saved.resume?.summary ?? null
+  const resume: LaunchResume | null =
     v.resume && typeof v.resume === 'object'
       ? {
           text: typeof r.text === 'string' ? r.text.replace(/\r\n?/g, '\n').trim() : '',
           fileName: saved.resume?.fileName ?? null,
-          edited: false
+          edited: false,
+          variant: r.variant === 'summary' ? 'summary' : 'full',
+          summary: savedSummary
+            ? {
+                text: typeof rs.text === 'string' ? rs.text.replace(/\r\n?/g, '\n').trim() : savedSummary.text,
+                stale: savedSummary.stale
+              }
+            : null
         }
       : null
   if (resume) resume.edited = Boolean(saved.resume?.edited) || resume.text !== (saved.resume?.text.trim() ?? '')
   if (forRun && !resume) throw appError('needResume')
+  // Plan 9.1: choosing the summary does not lift the requirement of a filled-in full resume (plan 7.11).
   if (forRun && resume && !resume.text) throw appError('resumeEmpty')
   if (resume && resume.text.length > RESUME_MAX_CHARS) throw appError('resumeTooLong', String(RESUME_MAX_CHARS))
+  if (forRun && resume?.variant === 'summary' && !resume.summary?.text) throw appError('summaryEmpty')
+  if (resume?.summary && resume.summary.text.length > RESUME_SUMMARY_MAX_CHARS)
+    throw appError('summaryTooLong', String(RESUME_SUMMARY_MAX_CHARS))
 
   const currency = CURRENCIES.find((c) => c === v.currency)
   if (!currency) throw appError('unknownCurrency')
@@ -354,8 +381,14 @@ export function launchRequest(params: LaunchParams, now: string, timezone: strin
       tentative: p.origin === 'generated' && p.tentative
     }))
   return {
+    // Plan 9.1: only the chosen text is sent; the full text never goes along with a chosen summary.
     resume: params.resume
-      ? { fileName: params.resume.fileName, edited: params.resume.edited, text: params.resume.text }
+      ? {
+          fileName: params.resume.fileName,
+          edited: params.resume.edited,
+          text: sentResumeText(params.resume),
+          kind: params.resume.variant
+        }
       : null,
     preferences: {
       countries: params.countries,
@@ -409,10 +442,15 @@ export function saveLaunchBlock(
 ): BlockSaveResult {
   const result: BlockSaveResult = { saved: 0, notSaved: [] }
   if (block === 'resume') {
-    // Only an edited text is saved.
+    // Only an edited text is saved. Plan 9.1: an edited summary too; the choice of the variant is never saved.
     if (params.resume && params.resume.text !== db.getResume()?.text) {
       db.saveResumeText(params.resume.text, now)
-      result.saved = 1
+      result.saved++
+    }
+    const summary = params.resume?.summary
+    if (summary && summary.text && summary.text !== db.getProfile().resumeSummary?.text) {
+      db.saveProfile({ resumeSummary: summary.text }, now)
+      result.saved++
     }
   } else if (block === 'wishes') {
     db.savePreferences({

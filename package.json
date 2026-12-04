@@ -10,6 +10,7 @@
     "smoke": "tsx scripts/smoke.ts",
     "postinstall": "node node_modules/electron/install.js",
     "search:preview": "tsx scripts/preview-search.ts",
+    "search:prompt-size": "tsx scripts/prompt-size.ts",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "dev:demo": "JOB_SEARCHER_FAKE_CODEX=1 electron-vite dev --watch",
@@ -22,7 +23,9 @@
     "ui:check-salary": "electron-vite build && tsx scripts/ui-check-salary.ts",
     "ui:check-company-prefs": "electron-vite build && tsx scripts/ui-check-company-prefs.ts",
     "ui:check-ranking": "electron-vite build && tsx scripts/ui-check-ranking.ts",
-    "ui:check-search-page": "electron-vite build && tsx scripts/ui-check-search-page.ts"
+    "ui:check-search-page": "electron-vite build && tsx scripts/ui-check-search-page.ts",
+    "ui:check-summary": "electron-vite build && tsx scripts/ui-check-summary.ts",
+    "ui:check-role-import": "electron-vite build && tsx scripts/ui-check-role-import.ts"
   },
   "type": "module",
   "private": true,

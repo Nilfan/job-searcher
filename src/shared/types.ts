@@ -34,6 +34,7 @@ import type {
 } from './search/interest-areas'
 import type { DataPart, DataSummary } from './data'
 import type { AiActivity } from './ai-activity'
+import type { RoleImport } from './search/resume-roles'
 import type { BasicValues, FillPlan, FillRunState } from './search/company-info-constants'
 import type {
   CompanyInput,
@@ -110,18 +111,53 @@ export interface ResumeInfo {
 
 /** Longest resume text kept (also the limit for extracted text). */
 export const RESUME_MAX_CHARS = 60_000
+
+/**
+ * Plan 9.1: the resume summary for the search, made by the model on request and edited by the user. Stored apart
+ * from the full resume, which stays required. `stale`: the resume changed after the summary was made (or last marked
+ * current); the summary is never rewritten on its own.
+ */
+export interface ResumeSummaryInfo {
+  text: string
+  /** When the model made it; null when the user wrote it by hand. */
+  createdAt: string | null
+  /** When the user last edited the text. */
+  editedAt: string | null
+  /** Model and effort that made it (null = the app's default, or written by hand). */
+  model: string | null
+  effort: string | null
+  stale: boolean
+}
+
+/** Longest resume summary kept. */
+export const RESUME_SUMMARY_MAX_CHARS = 12_000
+
+/** Plan 9.1: what one summary generation produced (the summary itself is saved in the profile). */
+export interface ResumeSummaryResult {
+  profile: ProfileData
+  /** What the model says it left out on purpose, for the user's review. */
+  omitted: string[]
+  /** Numbers in the summary that the resume does not contain: shown so the user checks them. */
+  unmatchedNumbers: string[]
+  /** Plan 9.3: format rules the summary still breaks after one fix (dates, an intro section), for the user's review. */
+  formatIssues: string[]
+}
 /** Longest free-form wishes text kept. */
 export const WISHES_MAX_CHARS = 20_000
 
 /** The changed parts of About me, saved together by one Save (plan 7.6); a missing part stays as it is. */
 export interface ProfileChanges {
   resumeText?: string
+  /** Plan 9.1: the summary as edited by the user; '' removes it. */
+  resumeSummary?: string
   preferences?: Preferences
   criteria?: SearchCriteria
 }
 
 export interface ProfileData {
   resume: ResumeInfo | null
+  /** Plan 9.1: null = no summary saved. */
+  resumeSummary: ResumeSummaryInfo | null
   preferences: Preferences
   /** The search rules, edited by the user (plan 7.10: role rules, company restrictions, claims never made). */
   criteria: SearchCriteria
@@ -425,6 +461,9 @@ export interface RunLaunch {
   effort: string | null
   language: 'en' | 'ru'
   resume: 'included' | 'excluded' | 'none'
+  /** Plan 9.1: which resume text was sent and its length; missing for older runs (= the full resume). */
+  resumeVariant?: 'full' | 'summary'
+  resumeChars?: number
   companyPreferences: number
   jobPreferences: number
   areas: string[]
@@ -560,6 +599,17 @@ export interface AppApi {
     adoptRetiredDomain(domain: string): Promise<ProfileData>
     /** Plan 7.10: stops offering the retired domains; they stay as history. */
     dismissRetiredDomains(): Promise<ProfileData>
+    /**
+     * Plan 9.1: makes the resume summary from the saved resume (offline: no web search), with the model and effort
+     * chosen in the dialog, and saves it in place of the earlier one. A failure or cancel keeps the earlier summary.
+     */
+    summarizeResume(choice: { model: string | null; effort: string | null }): Promise<ResumeSummaryResult>
+    cancelSummary(): Promise<void>
+    /** Plan 9.1: the user checked an outdated summary against the changed resume and keeps it as it is. */
+    markSummaryCurrent(): Promise<ProfileData>
+    /** Plan 9.3: roles and technologies found in the saved original resume (offline). Nothing is saved. */
+    importRoles(): Promise<RoleImport>
+    cancelImportRoles(): Promise<void>
   }
   search: {
     /** Stage 5: the saved parameters the "Search parameters" dialog opens with. */

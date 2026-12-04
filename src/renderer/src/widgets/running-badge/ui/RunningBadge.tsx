@@ -59,6 +59,8 @@ export function RunningBadge(props: { onOpen(target: BadgeTarget): void }) {
           salary: { section: 'jobs', tab: 'found' },
           chat: { section: 'chat' },
           interest_areas: { section: 'profile' },
+          resume_summary: { section: 'profile' },
+          resume_roles: { section: 'profile' },
           directions: { section: 'search' }
         }
         props.onOpen(targets[activity.kind])

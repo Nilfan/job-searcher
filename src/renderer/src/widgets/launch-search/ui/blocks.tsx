@@ -9,7 +9,8 @@ import {
   type LaunchChange,
   type LaunchParams,
   type LaunchPreference,
-  type LaunchPreferenceBlock
+  type LaunchPreferenceBlock,
+  type ResumeVariant
 } from '@contract/search/launch'
 import { CURRENCIES, isBlacklisted, type Currency } from '@contract/search/request'
 import { findModel, useModels } from '@/entities/codex-model'
@@ -290,37 +291,150 @@ export function DirectionFields(props: {
 /** True when the run cannot start: the resume text of the draft is empty (plan 7.11; a saved resume is not enough). */
 export const resumeMissing = (draft: LaunchParams) => !draft.resume?.text.trim()
 
+/** Plan 9.1: the summary is chosen but has no text: the run cannot start (the full text is never put in its place). */
+export const summaryMissing = (draft: LaunchParams) =>
+  draft.resume?.variant === 'summary' && !draft.resume.summary?.text.trim()
+
+const pct = (short: number, full: number) => (full > 0 ? Math.max(1, Math.round((short / full) * 100)) : 0)
+
 /**
  * The resume of this run (plan 7.11): always part of the search, never switched off; its text can be edited for this
- * run. An empty text shows an error at the field, and the dialog cannot be checked until it is fixed.
+ * run. An empty text shows an error at the field, and the dialog cannot be checked until it is fixed. Plan 9.1: a
+ * radio group picks what is sent, the full resume (default) or the saved summary; only the chosen text is shown for
+ * editing and sent. Without a saved summary the choice is disabled, with a way to create one.
  */
-export function ResumeFields({ draft, set }: { draft: LaunchParams; set: Set }) {
-  const { t } = useI18n()
+export function ResumeFields({
+  draft,
+  set,
+  onCreateSummary
+}: {
+  draft: LaunchParams
+  set: Set
+  /** Leaves the dialog (the draft is kept) for About me, where the summary is made. */
+  onCreateSummary(): void
+}) {
+  const { t, locale } = useI18n()
   const r = draft.resume
   if (!r) return <p className="error small">{t('launch.noResume')}</p>
   const empty = resumeMissing(draft)
+  const summaryEmpty = summaryMissing(draft)
+  const fullChars = r.text.trim().length
+  const summaryChars = r.summary?.text.trim().length ?? 0
+  const setVariant = (variant: ResumeVariant) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, variant } }))
   return (
     <>
       <p className="muted small">
         {t('launch.resumeAlways')} {r.fileName ? t('launch.resumeFrom', { file: r.fileName }) : t('launch.resumeTyped')}
         {r.edited && ` ${t('launch.resumeEdited')}`}
       </p>
-      <textarea
-        id="launch-resume"
-        rows={10}
-        className="launch-resume"
-        aria-label={t('launch.block.resume')}
-        aria-invalid={empty || undefined}
-        aria-describedby={empty ? 'launch-resume-error' : undefined}
-        value={r.text}
-        onChange={(e) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, text: e.target.value } }))}
-      />
-      {empty && (
-        <small className="field-error" id="launch-resume-error" role="alert">
-          {t('launch.resumeEmpty')}
-        </small>
+      <div className="resume-variant">
+        <span className="small" id="launch-resume-variant-label">
+          {t('launch.resumeVariant')}
+        </span>
+        <div role="radiogroup" aria-labelledby="launch-resume-variant-label" className="launch-modes">
+          <label className="checkbox">
+            <input
+              type="radio"
+              name="launch-resume-variant"
+              checked={r.variant === 'full'}
+              onChange={() => setVariant('full')}
+            />
+            <span>
+              <b>{t('launch.resumeVariant.full')}</b>{' '}
+              <span className="muted small">
+                {t('launch.resumeVariant.fullHint', { n: fullChars.toLocaleString(locale) })}
+              </span>
+            </span>
+          </label>
+          <label className="checkbox">
+            <input
+              type="radio"
+              name="launch-resume-variant"
+              checked={r.variant === 'summary'}
+              disabled={!r.summary}
+              aria-describedby={r.summary ? undefined : 'launch-no-summary'}
+              onChange={() => setVariant('summary')}
+            />
+            <span>
+              <b>{t('launch.resumeVariant.summary')}</b>{' '}
+              <span className="muted small">
+                {r.summary
+                  ? t('launch.resumeVariant.summaryHint', {
+                      n: summaryChars.toLocaleString(locale),
+                      pct: pct(summaryChars, fullChars)
+                    })
+                  : t('launch.resumeVariant.noSummary')}
+              </span>
+            </span>
+          </label>
+        </div>
+        {!r.summary && (
+          <p className="small" id="launch-no-summary">
+            <button className="link small" onClick={onCreateSummary}>
+              {t('launch.resumeVariant.createSummary')} →
+            </button>
+          </p>
+        )}
+        <p className="muted small">{t('launch.resumeVariant.onlyChosen')}</p>
+      </div>
+
+      {r.variant === 'summary' && r.summary ? (
+        <>
+          {r.summary.stale && <div className="warn-box small">{t('launch.summaryStale')}</div>}
+          <textarea
+            id="launch-resume-summary"
+            rows={10}
+            className="launch-resume"
+            aria-label={t('launch.resumeVariant.summary')}
+            aria-invalid={summaryEmpty || undefined}
+            aria-describedby={summaryEmpty ? 'launch-summary-error' : undefined}
+            value={r.summary.text}
+            onChange={(e) =>
+              set((d) => ({
+                ...d,
+                resume: d.resume && {
+                  ...d.resume,
+                  summary: d.resume.summary && { ...d.resume.summary, text: e.target.value }
+                }
+              }))
+            }
+          />
+          {summaryEmpty && (
+            <small className="field-error" id="launch-summary-error" role="alert">
+              {t('launch.summaryEmpty')}
+            </small>
+          )}
+          {empty ? (
+            <small className="field-error" id="launch-resume-error" role="alert">
+              {t('launch.resumeEmpty')}
+            </small>
+          ) : (
+            <p className="muted small">
+              {t('launch.resumeVariant.fullStillRequired', { n: fullChars.toLocaleString(locale) })}
+            </p>
+          )}
+          <p className="muted small">{t('launch.summaryFileKept')}</p>
+        </>
+      ) : (
+        <>
+          <textarea
+            id="launch-resume"
+            rows={10}
+            className="launch-resume"
+            aria-label={t('launch.block.resume')}
+            aria-invalid={empty || undefined}
+            aria-describedby={empty ? 'launch-resume-error' : undefined}
+            value={r.text}
+            onChange={(e) => set((d) => ({ ...d, resume: d.resume && { ...d.resume, text: e.target.value } }))}
+          />
+          {empty && (
+            <small className="field-error" id="launch-resume-error" role="alert">
+              {t('launch.resumeEmpty')}
+            </small>
+          )}
+          <p className="muted small">{t('launch.resumeFileKept')}</p>
+        </>
       )}
-      <p className="muted small">{t('launch.resumeFileKept')}</p>
     </>
   )
 }

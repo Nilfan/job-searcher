@@ -5,6 +5,7 @@ import {
   MAX_DIRECTION_OPTIONS,
   directionConflicts,
   directionInputs,
+  sentResumeText,
   usedAreas,
   usedPreferences,
   type DirectionOption,
@@ -48,7 +49,8 @@ const block = (label: string, value: unknown) =>
  */
 export function buildDirectionPrompt(params: LaunchParams): string {
   const sections = [
-    params.resume ? block('RESUME', params.resume.text) : null,
+    // Plan 9.1: the resume text this run would send (the summary when chosen).
+    params.resume && sentResumeText(params.resume) ? block('RESUME', sentResumeText(params.resume)) : null,
     params.wishes.trim() ? block('WISHES', params.wishes.trim()) : null,
     block('COUNTRIES', params.countries.map(geographyName).join(', ')),
     block('HARD_RULES', params.criteria.hard),
