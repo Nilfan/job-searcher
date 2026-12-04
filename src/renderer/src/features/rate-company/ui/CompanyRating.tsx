@@ -20,16 +20,19 @@ export function CompanyRatingStars(props: { company: CompanyRecord; onResult(err
   )
 }
 
-/** The 1–4 scale in words, shown next to the stars. */
+/**
+ * The 1–4 scale in words, the same labels the stars have. Plan 7.14: shown in the tooltip of the (i) next to
+ * "My interest", so it is built of inline elements (one line each) that may sit inside a heading.
+ */
 export function CompanyRatingScale() {
   const { t } = useI18n()
   return (
-    <ul className="scale muted small">
+    <span className="scale-lines">
       {COMPANY_RATINGS.map((n) => (
-        <li key={n}>{t(`companyRating.${n}` as MessageKey)}</li>
+        <span key={n}>{t(`companyRating.${n}` as MessageKey)}</span>
       ))}
-      <li>{t('companyRating.notBlacklist')}</li>
-    </ul>
+      <span>{t('companyRating.notBlacklist')}</span>
+    </span>
   )
 }
 

@@ -668,11 +668,11 @@ app.whenReady().then(() => {
     }
   }
   const jobIds = (x: unknown) => (Array.isArray(x) ? x.map(id) : [])
-  ipcMain.handle('salary:plan', (_event, ids: unknown) => salary.plan(jobIds(ids)))
+  ipcMain.handle('salary:plan', (_event, ids: unknown, refresh: unknown) => salary.plan(jobIds(ids), refresh === true))
   ipcMain.handle('salary:state', () => salary.current())
   ipcMain.handle('salary:cancel', () => salary.cancel())
-  ipcMain.handle('salary:fill', async (_event, ids: unknown, model: unknown, effort: unknown) => {
-    const state = await salary.fill(jobIds(ids), modelChoice(model, effort))
+  ipcMain.handle('salary:fill', async (_event, ids: unknown, model: unknown, effort: unknown, refresh: unknown) => {
+    const state = await salary.fill(jobIds(ids), modelChoice(model, effort), refresh === true)
     if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // spends plan usage
     return state
   })

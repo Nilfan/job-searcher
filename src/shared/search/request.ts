@@ -173,8 +173,11 @@ export interface SearchRequest {
   signals?: { company: PromptSignal[]; job: PromptSignal[] }
   /** Stage 5: switched-on interest areas. */
   areas?: { name: string; description: string; examples: string[] }[]
-  /** Stage 5: "auto" (text empty: the model chooses), "choose" (picked options) or "custom" (the user's text). */
-  direction?: { mode: 'auto' | 'choose' | 'custom'; text: string }
+  /**
+   * Stage 5: "auto" (text empty: the model chooses), "choose" (picked options) or "custom" (the user's text).
+   * Plan 7.14: "free" (text empty: no direction for this run).
+   */
+  direction?: { mode: 'auto' | 'choose' | 'custom' | 'free'; text: string }
   /** Stage 5: recent directions, to try something different. */
   history?: {
     at: string

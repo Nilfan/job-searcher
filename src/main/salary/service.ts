@@ -39,7 +39,12 @@ export interface SalaryServiceDeps {
 
 const IDLE: SalaryRunState = { running: false, model: null, effort: null, startedAt: null, finishedAt: null, items: [] }
 
-const target = (job: JobRow): SalaryTarget => ({ id: job.id, title: job.title, company: job.company })
+const target = (job: JobRow): SalaryTarget => ({
+  id: job.id,
+  title: job.title,
+  company: job.company,
+  known: job.salaries.length > 0
+})
 
 /** The ISO codes an amount may apply to: the job's own countries, else the candidate's countries. */
 export function salaryCountries(job: JobRow, candidate: readonly string[]): string[] {
@@ -55,7 +60,8 @@ export function salaryCountries(job: JobRow, candidate: readonly string[]): stri
  * Researches the expected salary of selected jobs (Stage 7), on the user's request only. A short web lookup per
  * job, with the model and effort the user chose, at most SALARY_CONCURRENCY at a time. Jobs that already have
  * salary information (from their posting or earlier research) are skipped without a model call. Each job is
- * validated and saved on its own: an error, a cancel or a usage limit keeps what was already saved. Never runs a
+ * validated and saved on its own: an error, a cancel or a usage limit keeps what was already saved. With `refresh`
+ * (plan 7.14) known salaries are looked up again; their amounts are only replaced by a new "found" answer. Never runs a
  * job search or a company fill.
  */
 export class SalaryService {
@@ -76,13 +82,16 @@ export class SalaryService {
     return this.state
   }
 
-  /** Which of these jobs would be researched and which skipped. No model call. */
-  plan(ids: number[]): SalaryPlan {
+  /**
+   * Which of these jobs would be researched and which skipped. No model call. Known salaries are skipped unless
+   * `refresh` (plan 7.14: the user explicitly asked to look them up again).
+   */
+  plan(ids: number[], refresh = false): SalaryPlan {
     const plan: SalaryPlan = { targets: [], skipped: [] }
     for (const id of [...new Set(ids)]) {
       const job = this.deps.db.getJob(id)
       if (!job) continue
-      if (job.salaries.length > 0) plan.skipped.push(target(job))
+      if (job.salaries.length > 0 && !refresh) plan.skipped.push(target(job))
       else plan.targets.push(target(job))
     }
     return plan
@@ -105,10 +114,14 @@ export class SalaryService {
    * Runs the research. Returns the final state; all jobs skipped = no model call. Throws only before the run
    * starts (busy, too many jobs, not signed in).
    */
-  async fill(ids: number[], choice: { model: string | null; effort: string | null }): Promise<SalaryRunState> {
+  async fill(
+    ids: number[],
+    choice: { model: string | null; effort: string | null },
+    refresh = false
+  ): Promise<SalaryRunState> {
     const { adapter } = this.deps
     if (this.state.running) throw appError('salaryBusy')
-    const plan = this.plan(ids)
+    const plan = this.plan(ids, refresh)
     if (plan.targets.length > SALARY_MAX_JOBS) throw appError('badId', `at most ${SALARY_MAX_JOBS}`)
     const started = this.now().toISOString()
     const skipped: SalaryItem[] = plan.skipped.map((s) => ({ ...s, state: 'skipped', message: null }))
@@ -140,7 +153,7 @@ export class SalaryService {
     const worker = async () => {
       for (let next = queue.shift(); next; next = queue.shift()) {
         if (controller.signal.aborted) break
-        await this.fillOne(next.id, choice, controller)
+        await this.fillOne(next.id, choice, controller, refresh)
       }
     }
     try {
@@ -163,13 +176,14 @@ export class SalaryService {
   private async fillOne(
     id: number,
     choice: { model: string | null; effort: string | null },
-    run: AbortController
+    run: AbortController,
+    refresh: boolean
   ): Promise<void> {
     const { db, adapter } = this.deps
     // Read again: a search may have found the salary in the posting since the plan.
     const job = db.getJob(id)
     if (!job) return this.setItem(id, { state: 'error', message: errorMessage('notFound') })
-    if (job.salaries.length > 0) return this.setItem(id, { state: 'skipped', message: null })
+    if (job.salaries.length > 0 && !refresh) return this.setItem(id, { state: 'skipped', message: null })
 
     this.setItem(id, { state: 'running' })
     const controller = new AbortController()
@@ -207,7 +221,7 @@ export class SalaryService {
           countries
         )
       if (!outcome.ok) throw appError('schemaFailedTwice', outcome.errors.slice(0, 5).join('; '))
-      const saved = db.applySalaryResearch(id, outcome.answer, choice.model, this.now())
+      const saved = db.applySalaryResearch(id, outcome.answer, choice.model, this.now(), refresh)
       this.setItem(id, { state: saved, message: saved === 'skipped' ? null : outcome.answer.explanation || null })
       if (saved !== 'skipped') this.deps.onJobChanged?.()
     } catch (error) {

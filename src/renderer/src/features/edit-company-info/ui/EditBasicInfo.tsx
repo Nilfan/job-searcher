@@ -25,7 +25,7 @@ export function EditBasicInfo(props: { company: CompanyRecord }) {
   if (!values)
     return (
       <button
-        className="link"
+        type="button"
         onClick={() => {
           setError(null)
           setValues(toForm(props.company))

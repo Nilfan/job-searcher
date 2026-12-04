@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState, type ReactNode } from 'react'
 import { useI18n } from '../i18n'
 import { InfoIcon } from './icons'
 
@@ -8,7 +8,7 @@ import { InfoIcon } from './icons'
  * Escape or a click outside closes it. It is a button of its own next to the label, never inside a <label>, so a
  * click on the label still goes to the field. Screen readers get the text as the button's description.
  */
-export function FieldInfo(props: { field: string; text: string }) {
+export function FieldInfo(props: { field: string; text: ReactNode }) {
   const { t } = useI18n()
   const id = useId()
   const box = useRef<HTMLSpanElement>(null)

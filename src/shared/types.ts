@@ -345,6 +345,8 @@ export interface RunPlan {
   /** Directions to explore; empty in automatic mode (the model chooses, the batches record what it chose). */
   directions: string[]
   automatic: boolean
+  /** Plan 7.14: a free search — no direction for this run (absent in older plans). */
+  free?: boolean
   /** Both discovery paths are part of one search. */
   paths: ('jobs_to_employers' | 'companies_to_roles')[]
   /** Example queries the app derived from the run's roles, areas and countries; the model picks its own. */
@@ -694,12 +696,18 @@ export interface AppApi {
     state(): Promise<FillRunState>
     cancel(): Promise<void>
   }
-  /** Stage 7: expected salary of selected jobs. */
+  /** Stage 7: expected salary of queued jobs (plan 7.14: the salary lookup queue). */
   salary: {
-    /** Which selected jobs would be researched and which skipped (salary already known); no model call. */
-    plan(ids: number[]): Promise<SalaryPlan>
-    /** Researches published pay for the selected jobs without salary information, one web lookup each. */
-    fill(ids: number[], model: string | null, effort: string | null): Promise<SalaryRunState>
+    /**
+     * Which queued jobs would be researched and which skipped (salary already known, unless `refresh`); no model
+     * call.
+     */
+    plan(ids: number[], refresh: boolean): Promise<SalaryPlan>
+    /**
+     * Researches published pay for the queued jobs without salary information, one web lookup each; with `refresh`
+     * also those whose salary is known (kept until a new answer finds amounts).
+     */
+    fill(ids: number[], model: string | null, effort: string | null, refresh: boolean): Promise<SalaryRunState>
     state(): Promise<SalaryRunState>
     cancel(): Promise<void>
   }

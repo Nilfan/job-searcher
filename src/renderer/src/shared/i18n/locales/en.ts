@@ -109,14 +109,19 @@ export const en = {
   'badge.knownCompany': 'company already known',
 
   'jobs.title': 'Jobs',
-  'jobs.tab.found': 'Found jobs',
+  'jobs.tab.found': 'Found jobs ({n})',
+  'jobs.tab.unsuitable': 'Unsuitable ({n})',
+  'jobs.tab.closed': 'Closed ({n})',
+  'jobs.emptyTab.found': 'No open jobs here: every found job is unsuitable or closed. See the other tabs.',
+  'jobs.emptyTab.unsuitable': 'No jobs marked unsuitable.',
+  'jobs.emptyTab.closed': 'No closed or non-existent jobs.',
+  'jobs.noneForFilter': 'No jobs with this status here.',
+  'jobs.filterLabel': 'Filter by application status',
   'jobs.intro':
-    'Jobs from your searches. Found jobs: the ones that fit, with your statuses and dates. Dropped jobs: the ones searches rejected, with the reason; any of them can be added to Found jobs. Preferences: what your job ratings say you like.',
+    'Jobs from your searches. Found jobs: the ones that fit, with your statuses and dates. Unsuitable and Closed: jobs you marked unsuitable, and closed or non-existent ones. Dropped jobs: the ones searches rejected, with the reason; any of them can be added to Found jobs. Preferences: what your job ratings say you like.',
   'jobs.filterAll': 'All ({n})',
   'jobs.filterNone': 'New ({n})',
-  'jobs.showUnsuitable': 'Show unsuitable jobs ({n})',
   'jobs.empty': 'No found jobs yet. Run a search, or add a job from Dropped jobs.',
-  'jobs.allHidden': 'All jobs here are hidden by the filters above. Tick the boxes to see them.',
   'col.job': 'Job',
   'col.stack': 'Stack',
   'col.status': 'Status',
@@ -472,6 +477,11 @@ export const en = {
   'completeness.basic': 'Basic information',
   'completeness.basicHint': 'Website, product, industry, product type and description are known.',
   'fill.button': 'Fill Basic Information',
+  'fill.queue.add': 'Queue basic info',
+  'fill.queue.remove': 'Remove from queue',
+  'fill.queue.addHint':
+    'Tick {name} in the company list for “Fill Basic Information”. Nothing is looked up until you start the fill.',
+  'fill.queue.removeHint': 'Untick {name} in the company list: take it out of the basic information fill queue.',
   'fill.title': 'Fill basic information',
   'fill.what':
     'A short web lookup per company: official website, product and about pages, one extra source if needed. No jobs, salaries or hiring countries. By default only empty fields are filled and your values are kept. Uses your ChatGPT plan.',
@@ -556,10 +566,15 @@ export const en = {
   'prefs.tabTip.company':
     'Company preferences are a summary of what kind of companies interest you, built by AI from two things: the basic information about companies (what they make, industry, product) and your star ratings. To prepare: open the company list, tick companies with the checkboxes and click “Fill Basic Information”. Then rate the companies that have basic information with stars: more stars for those you like, fewer for those that interest you less. After that, build company preferences here.',
   'prefs.prepare.company.fill':
-    'Go to the company list, tick companies and click “Fill Basic Information”. Then rate the companies with basic information with stars to show what interests you and what does not. After that you can build company preferences.',
+    'No company has basic information yet, so there is nothing to build company preferences from.',
   'prefs.prepare.company.rate':
-    '{n} companies already have basic information. Rate them with stars in the company list to show what interests you and what does not. After that you can build company preferences.',
+    '{n} companies already have basic information, but none of them is rated with stars yet, so there is nothing to build company preferences from.',
   'prefs.prepare.openList': 'Open the company list',
+  'prefs.prepare.stepsTitle': 'How to prepare',
+  'prefs.prepare.step1': 'Go to the company list.',
+  'prefs.prepare.step2': 'Tick the companies you are interested in.',
+  'prefs.prepare.step3': 'Click “Fill Basic Information”.',
+  'prefs.prepare.step4': 'Rate the companies with stars to show your interest in them.',
   'prefs.noInput.company':
     'No rated companies yet. Rate companies 1–4 stars (or leave notes) on the Companies page, then build.',
   'prefs.noInput.job': 'No rated jobs yet. Rate jobs 1–5 stars (or leave notes) on Found jobs, then build.',
@@ -769,7 +784,6 @@ export const en = {
   'errors.preferencesBusy': 'A preference profile is already being built. Wait for it or cancel it.',
 
   'validity.not_found': 'does not exist',
-  'jobs.showDead': 'Show closed and non-existent jobs ({n})',
   'companyStatus.applied': 'Applied',
   'companyStatus.interview': 'Interview',
   'companyStatus.appliedHint': 'I applied to a job here.',
@@ -844,6 +858,9 @@ export const en = {
   'launch.mode.chooseHint': 'Get up to 5 options and tick the ones to search.',
   'launch.mode.custom': 'My own direction',
   'launch.mode.customHint': 'Describe it yourself for this run.',
+  'launch.mode.free': 'Free search',
+  'launch.mode.freeHint':
+    'No direction for this run. The search rests on your resume, your company and job ratings and the other chosen parameters.',
   'launch.ownDirection': 'Direction for this run',
   'launch.ownDirectionPlaceholder': 'e.g. Observability products: tracing and log UIs, senior frontend roles',
   'launch.ownDirectionHint': 'Used for this run only; your saved preferences are not changed.',
@@ -927,6 +944,7 @@ export const en = {
   'launch.brief.title': 'Brief',
   'launch.brief.what': 'What:',
   'launch.brief.auto': 'directions chosen automatically from the sources below',
+  'launch.brief.free': 'no direction: a free search based on the resume, ratings and the sources below',
   'launch.brief.where': 'Where:',
   'launch.brief.roles': 'roles: {roles}',
   'launch.brief.salary': 'from {n} {currency}',
@@ -985,6 +1003,7 @@ export const en = {
   'launch.companiesNoMatch': 'No company matches the search. Marks of hidden companies do not change.',
   'launch.change.companiesExcluded': 'Known companies left out of this run: {detail}',
   'launch.dirSummary.auto': 'Automatic',
+  'launch.dirSummary.free': 'Free search (no direction)',
   'launch.dirSummary.custom': 'My Own Direction (Custom)',
   'launch.dirSummary.nonePicked': 'No directions chosen',
   'launch.areaConflicts':
@@ -998,6 +1017,7 @@ export const en = {
   // Stage 6: batches
   'progress.plan': 'Plan: {detail}',
   'progress.planAuto': 'Plan: the model chooses the directions; both discovery paths',
+  'progress.planFree': 'Plan: free search without a direction; both discovery paths',
   'progress.batch': 'Batch {detail}: searching…',
   'progress.candidates': 'Candidates processed: {detail}',
   'progress.accepted': 'New jobs accepted: {detail}',
@@ -1014,6 +1034,7 @@ export const en = {
   'run.plan.title': 'Plan of this run',
   'run.plan.directions': 'Directions: {list}',
   'run.plan.auto': 'Directions: chosen by the model (the batches below show which)',
+  'run.plan.free': 'Directions: none, a free search (resume, ratings and the other parameters)',
   'run.plan.paths':
     'Two discovery paths: job posts → their employers, and companies with a matching product → their open roles',
   'run.plan.queries': 'Example queries (the model picks its own): {list}',
@@ -1164,12 +1185,24 @@ export const en = {
   'salary.research.found': 'Salary research {date}:',
   'salary.research.insufficient': 'Salary research {date}: no usable published data.',
   'salary.research.error': 'Salary research {date} failed:',
-  'jobs.selected': 'Selected: {n}',
-  'jobs.clearSelection': 'Clear selection',
-  'jobs.selectAll': 'Select all jobs in this list',
-  'jobs.selectOne': 'Select {name}',
   'salaryFill.button': 'Fill Expected Salary',
-  'salaryFill.selectFirst': 'Tick the jobs to look up in the table first.',
+  'salaryFill.queueFirst': 'Add jobs to the salary lookup queue first: use the button at the bottom right of a job.',
+  'salaryFill.refresh': 'Look up salary again for jobs where it is already known',
+  'salaryFill.refreshHint':
+    'Queued jobs with a known salary: {n}. Off: they are skipped. On: they are looked up again; the current amounts and sources stay until the new lookup finds amounts.',
+  'salaryFill.refreshNone': 'No queued job has a known salary yet.',
+  'salaryFill.again': 'again',
+  'salaryFill.againHint':
+    'For jobs looked up again, an error or "not enough data" keeps the known salary; only new amounts found replace earlier research.',
+  'salaryQueue.add': 'Add to salary lookup queue',
+  'salaryQueue.addAgain': 'Queue salary re-check',
+  'salaryQueue.queued': 'In the queue',
+  'salaryQueue.addHint': 'Add {name} to the salary lookup queue. Nothing is looked up until you start the lookup.',
+  'salaryQueue.addAgainHint':
+    'The salary of {name} is known. Queue it to look it up again (only with the re-check option in the lookup dialog).',
+  'salaryQueue.removeHint': '{name} is in the salary lookup queue. Click to remove it.',
+  'salaryQueue.count': 'In salary queue: {n}',
+  'salaryQueue.clear': 'Clear queue',
   'salaryFill.title': 'Fill expected salary',
   'salaryFill.what':
     'A short web lookup for each job with unknown salary: first its own posting, then published pay of comparable roles at the same company, then published regional data. Every amount comes with its source; with no usable data the job stays “salary unknown”. Uses your ChatGPT plan.',

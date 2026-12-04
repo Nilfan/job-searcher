@@ -95,6 +95,10 @@ ${d.text}
 DIRECTION>>>
 Search in this direction first. It never overrides a hard rule: a role that breaks one is still rejected.
 `)
+  else if (d?.mode === 'free')
+    out.push(`# Direction of this run: none (free search)
+The candidate chose no direction for this run. Do not narrow the search to a few directions of your own: look broadly for roles that fit the resume, the preferences and interest areas above (if any) and the rules. Name what you searched in "notes".
+`)
   else if (d)
     out.push(`# Direction of this run: automatic
 Choose one to three concrete directions yourself (products, tasks, roles) from the candidate's resume, wishes, preferences and interest areas above. Name them at the start of "notes".

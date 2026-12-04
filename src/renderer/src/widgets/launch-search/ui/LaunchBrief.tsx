@@ -68,7 +68,16 @@ export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; chan
   return (
     <section className="launch-brief" aria-label={t('launch.brief.title')}>
       <dl className="launch-brief-rows">
-        {row(t('launch.brief.what'), dir ? <span className="pre-line">{dir}</span> : t('launch.brief.auto'))}
+        {row(
+          t('launch.brief.what'),
+          dir ? (
+            <span className="pre-line">{dir}</span>
+          ) : p.direction.mode === 'free' ? (
+            t('launch.brief.free')
+          ) : (
+            t('launch.brief.auto')
+          )
+        )}
         {row(t('launch.brief.where'), p.countries.map((c) => place(c, language)).join(', '))}
         {row(
           t('launch.brief.salaryLabel'),

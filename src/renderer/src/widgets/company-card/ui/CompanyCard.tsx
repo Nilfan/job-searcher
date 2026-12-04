@@ -4,11 +4,13 @@ import { CompletenessBadge } from '@/entities/company'
 import { useJobs } from '@/entities/job'
 import { DeleteCompanyButton } from '@/features/delete-record'
 import { EditBasicInfo } from '@/features/edit-company-info'
+import { QueueBasicInfoButton } from '@/features/fill-company-info'
 import { CompanyNoteEditor, CompanyRatingScale, CompanyRatingStars } from '@/features/rate-company'
 import { JobRatingStars } from '@/features/rate-job'
 import { CompanyListStatusEditor } from '@/features/set-company-list-status'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
+import { FieldInfo } from '@/shared/ui'
 
 /**
  * One company: my rating and note, what is known (with sources) and what is not, its status,
@@ -61,9 +63,12 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
       )}
 
       <section>
-        <h4>{t('companyRating.title')}</h4>
+        {/* Plan 7.14: the meaning of every star is behind the (i) right of the label, not always on screen. */}
+        <h4 className="label-with-info">
+          {t('companyRating.title')}
+          <FieldInfo field={t('companyRating.title')} text={<CompanyRatingScale />} />
+        </h4>
         <CompanyRatingStars company={c} onResult={props.onResult} />
-        <CompanyRatingScale />
         <CompanyNoteEditor key={c.id} company={c} onResult={props.onResult} />
       </section>
 
@@ -177,7 +182,11 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
             ))}
           </ul>
         )}
-        <EditBasicInfo key={c.id} company={c} />
+        {/* Plan 7.14: editing by hand, and below it the queue for the batch fill (the list checkbox of this company). */}
+        <div className="basic-info-actions">
+          <EditBasicInfo key={c.id} company={c} />
+          <QueueBasicInfoButton company={c} />
+        </div>
       </section>
 
       <section>

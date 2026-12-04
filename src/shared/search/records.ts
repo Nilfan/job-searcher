@@ -100,7 +100,7 @@ export const CONFIDENCE = ['high', 'medium', 'low'] as const
 
 // ---- preference profiles, industries, directions, research steps ----
 
-export const DIRECTION_MODES = ['auto', 'choose', 'custom'] as const
+export const DIRECTION_MODES = ['auto', 'choose', 'custom', 'free'] as const
 export const RESEARCH_STAGES = ['plan', 'discovery', 'verification', 'salary', 'ranking'] as const
 export const STEP_STATUSES = ['running', 'done', 'failed', 'cancelled'] as const
 

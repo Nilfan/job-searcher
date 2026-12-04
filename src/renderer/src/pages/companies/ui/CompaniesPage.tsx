@@ -3,7 +3,13 @@ import { COMPANY_LIST_STATUSES, type CompanyListStatus } from '@contract/search/
 import type { CompanyRecord } from '@contract/types'
 import { CompletenessBadge, useCompanies, useCompanyFocus } from '@/entities/company'
 import { AddCompanyForm } from '@/features/add-company'
-import { FillBasicInfo, FillProgress } from '@/features/fill-company-info'
+import {
+  clearFillSelection,
+  FillBasicInfo,
+  FillProgress,
+  setFillSelected,
+  useFillSelection
+} from '@/features/fill-company-info'
 import { CompanyRatingStars } from '@/features/rate-company'
 import { CompanyListStatusSelect } from '@/features/set-company-list-status'
 import { translateError, useI18n } from '@/shared/i18n'
@@ -39,8 +45,11 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
   const [statusFilter, setStatusFilter] = useState<CompanyListStatus | null>(null)
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState<number | null>(null)
-  /** Rows ticked for a group action; independent of stars and list statuses. */
-  const [checked, setChecked] = useState<Set<number>>(new Set())
+  /**
+   * Rows ticked for a group action; independent of stars and list statuses. Shared with the card's "Queue basic
+   * info" button (plan 7.14).
+   */
+  const checked = useFillSelection()
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
 
@@ -70,19 +79,12 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
   // Only companies that still exist count (a card may disappear in another window).
   const checkedIds = companies.filter((c) => checked.has(c.id)).map((c) => c.id)
   const allVisibleChecked = visible.length > 0 && visible.every((c) => checked.has(c.id))
-  const toggle = (id: number, on: boolean) =>
-    setChecked((cur) => {
-      const next = new Set(cur)
-      if (on) next.add(id)
-      else next.delete(id)
-      return next
-    })
+  const toggle = (id: number, on: boolean) => setFillSelected([id], on)
   const toggleVisible = (on: boolean) =>
-    setChecked((cur) => {
-      const next = new Set(cur)
-      for (const c of visible) on ? next.add(c.id) : next.delete(c.id)
-      return next
-    })
+    setFillSelected(
+      visible.map((c) => c.id),
+      on
+    )
 
   return (
     <div className="section wide list-page companies-page">
@@ -92,7 +94,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
         idPrefix="companies"
         tabs={[
           { id: 'list', label: t('nav.companies') },
-          { id: 'preferences', label: t('tabs.preferences'), tip: t('prefs.tabTip.company') }
+          { id: 'preferences', label: t('tabs.preferences'), info: t('prefs.tabTip.company') }
         ]}
         value={props.tab}
         onChange={props.onTab}
@@ -120,7 +122,7 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
             <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
               {t('companies.selected', { n: checkedIds.length })}
             </span>
-            <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
+            <button className="link" disabled={checkedIds.length === 0} onClick={() => clearFillSelection()}>
               {t('companies.clearSelection')}
             </button>
             <FillBasicInfo ids={checkedIds} />

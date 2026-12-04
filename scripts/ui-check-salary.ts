@@ -1,8 +1,9 @@
 /**
  * End-to-end check of Stage 7 in the real app (demo mode: fake Codex, no plan usage, throwaway data).
- * A demo search stores two jobs without salary. Then on Jobs → Found jobs: ticking rows shows the counter and
- * Fill Expected Salary; the dialog lists what will be researched; the run fills a similar-role reference; a second
- * run with the same job skips it as known. Then the details in Russian, in a compact window.
+ * A demo search stores two jobs without salary. Then on Jobs → Found jobs (plan 7.14): the queue button on a row
+ * adds it to the salary queue and shows "In the queue"; switching tabs keeps the queue; the dialog lists what will
+ * be researched; the run fills a similar-role reference; a second run skips the known one unless the re-check
+ * option is on. Unsuitable / Closed tabs with counters. Then the details in Russian, in a compact window.
  * Screenshots go to out/ui-check-salary/ (ignored by git).
  *
  * Usage: npm run ui:check-salary
@@ -59,43 +60,57 @@ try {
   const table = panel.locator('table.jobs-table').first()
   await table.waitFor()
   check((await panel.locator('.job-salary', { hasText: 'Salary unknown' }).count()) === 2, 'both jobs: salary unknown')
+  const fillButton = panel.locator('button', { hasText: 'Fill Expected Salary' })
+  check(await fillButton.isDisabled(), 'button disabled with an empty queue')
   check(
-    await panel.locator('button', { hasText: 'Fill Expected Salary' }).isDisabled(),
-    'button disabled without a selection'
+    (await page.locator('[role="tab"]', { hasText: /^Unsuitable \(0\)$/ }).count()) === 1 &&
+      (await page.locator('[role="tab"]', { hasText: /^Closed \(0\)$/ }).count()) === 1,
+    'tabs: Unsuitable (0) and Closed (0)'
   )
+  check((await panel.locator('input[type="checkbox"]').count()) === 0, 'no checkboxes in the job list')
 
-  // ---- tick one job and research it ----
-  await table.locator('tbody tr.row').first().locator('td.check-col input').check()
-  check(await panel.locator('.selection-actions', { hasText: 'Selected: 1' }).isVisible(), 'counter shows 1 selected')
-  await panel.locator('button', { hasText: 'Fill Expected Salary' }).click()
+  // ---- queue one job; the queue survives switching tabs ----
+  const first = table.locator('tbody tr.row').first()
+  await first.locator('button.queue-button', { hasText: 'Add to salary lookup queue' }).click()
+  check(await first.locator('button.queue-button.queued', { hasText: 'In the queue' }).isVisible(), 'row: in the queue')
+  check(await panel.locator('.selection-actions', { hasText: 'In salary queue: 1' }).isVisible(), 'counter shows 1')
+  await page.locator('[role="tab"]', { hasText: 'Closed' }).click()
+  await page.locator('[role="tab"]', { hasText: 'Found jobs' }).click()
+  check(await panel.locator('.selection-actions', { hasText: 'In salary queue: 1' }).isVisible(), 'queue kept')
+  await fillButton.click()
   const dialog = page.locator('dialog.fill-dialog[open]')
   await dialog.waitFor()
   const dialogText = await dialog.innerText()
   check(dialogText.includes('Will be researched (1)'), 'dialog: one job to research')
+  check(!(await dialog.locator('input[type="checkbox"]').isChecked()), 'dialog: re-check option off by default')
   await shot(page, '01-dialog')
   await dialog.locator('button.primary', { hasText: 'Look up 1' }).click()
   await panel.locator('.fill-progress', { hasText: 'Expected salary: 1 found' }).waitFor({ timeout: 15_000 })
   check(true, 'progress: one found')
-  const first = table.locator('tbody tr.row').first()
   check((await first.locator('.job-salary').innerText()).includes('Similar-role reference'), 'row: basis shown')
+  check(await panel.locator('.selection-actions', { hasText: 'In salary queue: 0' }).isVisible(), 'sent job left queue')
   await shot(page, '02-found')
 
-  // ---- both ticked: the researched one is skipped as known ----
-  await table.locator('thead th.check-col input').check()
-  check(await panel.locator('.selection-actions', { hasText: 'Selected: 2' }).isVisible(), 'select all: 2 selected')
-  await panel.locator('button', { hasText: 'Fill Expected Salary' }).click()
+  // ---- both queued: the known one is skipped unless re-checked ----
+  await first.locator('button.queue-button', { hasText: 'Queue salary re-check' }).click()
+  await table.locator('tbody tr.row').nth(1).locator('button.queue-button').click()
+  check(await panel.locator('.selection-actions', { hasText: 'In salary queue: 2' }).isVisible(), 'counter shows 2')
+  await fillButton.click()
   await dialog.waitFor()
   const second = await dialog.innerText()
   check(
     second.includes('Will be researched (1)') && second.includes('Salary already known, skipped (1)'),
     'dialog: one researched, one skipped as known'
   )
+  await dialog.locator('label.checkbox input').check()
+  await dialog.locator('h4', { hasText: 'Will be researched (2)' }).waitFor()
+  check(true, 'dialog: re-check option researches both')
+  await shot(page, '02b-recheck')
   await dialog.locator('button', { hasText: 'Cancel' }).click()
-  await panel.locator('button.link', { hasText: 'Clear selection' }).click()
+  await panel.locator('button.link', { hasText: 'Clear queue' }).click()
   check(
-    (await panel.locator('button', { hasText: 'Fill Expected Salary' }).isDisabled()) &&
-      (await panel.locator('button.link', { hasText: 'Clear selection' }).isDisabled()),
-    'clear selection disables the controls again'
+    (await fillButton.isDisabled()) && (await panel.locator('button.link', { hasText: 'Clear queue' }).isDisabled()),
+    'clear queue disables the controls again'
   )
 
   // ---- details ----
@@ -123,6 +138,22 @@ try {
     await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth),
     'compact window: no sideways page scroll'
   )
+  // Plan 7.14: the queue button sits in the bottom right corner of the row and covers nothing there.
+  const row = table.locator('tbody tr.row').nth(1)
+  await row.locator('button.queue-button').scrollIntoViewIfNeeded()
+  const rowBox = await row.boundingBox()
+  const btnBox = await row.locator('button.queue-button').boundingBox()
+  const textBox = await row.locator('td.job-cell > div.muted.small').last().boundingBox()
+  check(
+    !!rowBox &&
+      !!btnBox &&
+      !!textBox &&
+      rowBox.x + rowBox.width - (btnBox.x + btnBox.width) < 20 &&
+      rowBox.y + rowBox.height - (btnBox.y + btnBox.height) < 20 &&
+      textBox.y + textBox.height <= btnBox.y + 1,
+    'compact: queue button in the bottom right corner, below the job text'
+  )
+  await shot(page, '04b-ru-compact-row')
   await shot(page, '04-ru-compact')
 } finally {
   await ui.close()

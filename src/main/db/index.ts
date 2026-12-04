@@ -2301,18 +2301,27 @@ export class AppDb {
    * information meanwhile (a search found it in the posting) is left as it is ("skipped"). Each amount keeps its
    * basis, source, quote, date and confidence; "insufficient" stores no amount. The brief, stars, note, status,
    * dates and validity are never touched.
+   *
+   * Plan 7.14, `refresh`: a job with known salary is researched again. Only a new "found" answer replaces the
+   * amounts of earlier research (amounts from the posting stay); "insufficient" keeps every stored amount and its
+   * sources, and only records the outcome of the lookup.
    */
   applySalaryResearch(
     jobId: number,
     answer: SalaryResearchAnswer,
     model: string | null,
-    now = new Date()
+    now = new Date(),
+    refresh = false
   ): SalaryOutcome | 'skipped' {
     const at = now.toISOString()
     return this.orm.transaction((tx) => {
       if (!tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).get()) throw appError('notFound')
-      if (this.hasSalary(jobId, tx)) return 'skipped'
+      if (!refresh && this.hasSalary(jobId, tx)) return 'skipped'
       const outcome = answer.outcome === 'found' && answer.amounts.length > 0 ? 'found' : 'insufficient'
+      if (outcome === 'found' && refresh)
+        tx.delete(salaryFacts)
+          .where(and(eq(salaryFacts.jobId, jobId), eq(salaryFacts.origin, 'research')))
+          .run()
       if (outcome === 'found')
         tx.insert(salaryFacts)
           .values(

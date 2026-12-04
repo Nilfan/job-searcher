@@ -87,6 +87,7 @@ export function Block(props: {
 export function DirectionSummary({ direction }: { direction: LaunchParams['direction'] }) {
   const { t } = useI18n()
   if (direction.mode === 'auto') return <>{t('launch.dirSummary.auto')}</>
+  if (direction.mode === 'free') return <>{t('launch.dirSummary.free')}</>
   if (direction.mode === 'custom') {
     const text = direction.text.trim()
     return (
@@ -191,7 +192,7 @@ export function DirectionFields(props: {
   return (
     <div className="launch-direction">
       <div role="radiogroup" aria-label={t('launch.block.direction')} className="launch-modes">
-        {(['auto', 'choose', 'custom'] as const).map((mode) => (
+        {(['auto', 'choose', 'custom', 'free'] as const).map((mode) => (
           <label key={mode} className="checkbox">
             <input type="radio" name="launch-mode" checked={d.mode === mode} onChange={() => setDir({ mode })} />
             <span>

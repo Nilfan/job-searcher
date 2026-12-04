@@ -19,6 +19,8 @@ interface SearchRunState {
 function progressLine(key: ProgressKey, detail: string | null): ProgressLine {
   if (key === 'stop') return { key: `run.stop.${detail}` as MessageKey, detail: null }
   if (key === 'plan' && !detail) return { key: 'progress.planAuto', detail: null }
+  // Plan 7.14: a free search has no direction at all.
+  if (key === 'plan' && detail === 'free|') return { key: 'progress.planFree', detail: null }
   if (key === 'focus') {
     // "direction|text", "next|text" or "auto|": what the current batch is asked to check.
     const [kind, ...rest] = (detail ?? 'auto|').split('|')

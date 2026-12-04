@@ -1,19 +1,19 @@
 import { useRef, type KeyboardEvent } from 'react'
+import { FieldInfo } from './FieldInfo'
 
 export interface TabItem<T extends string> {
   id: T
   label: string
   /**
-   * Plan 7.13: an explanation of the tab, shown on hover and on keyboard focus (not after a click, so it does not
-   * stay over the page). Screen readers get it as the tab's description.
+   * Plan 7.14: an explanation of the tab behind an (i) icon right of its label. It opens on hovering or focusing
+   * the icon only, not the tab itself; the icon is named after the tab.
    */
-  tip?: string
+  info?: string
 }
 
 /** DOM ids that tie a tab to its panel: the panel uses `tabPanelId`, and `aria-labelledby={tabId(...)}`. */
 export const tabId = (prefix: string, id: string) => `${prefix}-tab-${id}`
 export const tabPanelId = (prefix: string, id: string) => `${prefix}-panel-${id}`
-const tabTipId = (prefix: string, id: string) => `${prefix}-tip-${id}`
 
 /**
  * Tabs of a whole page section (WAI-ARIA tabs): one Tab stop, arrow keys / Home / End move and select.
@@ -67,7 +67,6 @@ export function Tabs<T extends string>(props: {
             type="button"
             aria-selected={selected}
             aria-controls={tabPanelId(props.idPrefix, tab.id)}
-            aria-describedby={tab.tip ? tabTipId(props.idPrefix, tab.id) : undefined}
             tabIndex={selected ? 0 : -1}
             className={selected ? 'active' : undefined}
             onClick={() => props.onChange(tab.id)}
@@ -76,13 +75,11 @@ export function Tabs<T extends string>(props: {
             {tab.label}
           </button>
         )
-        if (!tab.tip) return button
+        if (!tab.info) return button
         return (
-          <span key={tab.id} role="presentation" className="tab-tip">
+          <span key={tab.id} role="presentation" className="tab-with-info">
             {button}
-            <span role="tooltip" id={tabTipId(props.idPrefix, tab.id)} className="info-tip-text">
-              {tab.tip}
-            </span>
+            <FieldInfo field={tab.label} text={tab.info} />
           </span>
         )
       })}

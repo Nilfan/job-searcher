@@ -443,7 +443,13 @@ function RunPlanDetails({ plan }: { plan: RunPlan }) {
     <details className="small">
       <summary>{t('run.plan.title')}</summary>
       <ul>
-        <li>{plan.automatic ? t('run.plan.auto') : t('run.plan.directions', { list: plan.directions.join('; ') })}</li>
+        <li>
+          {plan.free
+            ? t('run.plan.free')
+            : plan.automatic
+              ? t('run.plan.auto')
+              : t('run.plan.directions', { list: plan.directions.join('; ') })}
+        </li>
         <li>{t('run.plan.paths')}</li>
         {plan.exampleQueries.length > 0 && <li>{t('run.plan.queries', { list: plan.exampleQueries.join('; ') })}</li>}
         <li>{t('run.plan.sources')}</li>

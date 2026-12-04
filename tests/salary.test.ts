@@ -182,6 +182,55 @@ describe('salary research of selected jobs', () => {
     })
   })
 
+  it('plan 7.14: known salaries are skipped unless the re-check option is on', () => {
+    const unknown = addJob(1)
+    const known = db.upsertJob(null, makeJob(), true).jobId
+    const s = service(new FakeResearchAdapter(() => answer()))
+    expect(s.plan([unknown, known, unknown]).targets).toEqual([expect.objectContaining({ id: unknown, known: false })])
+    const again = s.plan([unknown, known], true)
+    expect(again.targets.map((x) => [x.id, x.known])).toEqual([
+      [unknown, false],
+      [known, true]
+    ])
+    expect(again.skipped).toEqual([])
+  })
+
+  it('plan 7.14: a re-check replaces earlier research only with new amounts; the posting salary stays', async () => {
+    const id = addJob(1)
+    await service(new FakeResearchAdapter(() => answer())).fill([id], { model: null, effort: null })
+    const first = db.getJob(id)!.salaries
+    expect(first).toHaveLength(1)
+
+    // No usable data now: the known amount and its source stay; only the outcome is recorded.
+    await service(new FakeResearchAdapter(() => answer([]))).fill([id], { model: null, effort: null }, true)
+    expect(db.getJob(id)!.salaries).toEqual(first)
+    expect(db.getJob(id)!.salaryResearch?.outcome).toBe('insufficient')
+
+    // New amounts: earlier research is replaced.
+    const state = await service(new FakeResearchAdapter(() => answer([amount({ min: 90000, max: 95000 })]))).fill(
+      [id],
+      { model: null, effort: null },
+      true
+    )
+    expect(state.items[0].state).toBe('found')
+    expect(db.getJob(id)!.salaries.map((x) => [x.origin, x.min])).toEqual([['research', 90000]])
+
+    // A job with a posting salary keeps it next to the new research.
+    const known = db.upsertJob(null, makeJob(), true).jobId
+    await service(new FakeResearchAdapter(() => answer())).fill([known], { model: null, effort: null }, true)
+    expect(db.getJob(known)!.salaries.map((x) => x.origin)).toEqual(['finding', 'research'])
+  })
+
+  it('plan 7.14: a failed re-check keeps the known salary', async () => {
+    const known = db.upsertJob(null, makeJob(), true).jobId
+    const before = db.getJob(known)!.salaries
+    const adapter = new FakeResearchAdapter(() => 'not json at all')
+    const state = await service(adapter).fill([known], { model: null, effort: null }, true)
+    expect(state.items[0].state).toBe('error')
+    expect(db.getJob(known)!.salaries).toEqual(before)
+    expect(db.getJob(known)!.salaryResearch?.outcome).toBe('error')
+  })
+
   it('a salary that appeared during the request is not overwritten', async () => {
     const id = addJob(1)
     const adapter = new FakeResearchAdapter(() => {

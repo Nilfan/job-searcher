@@ -127,8 +127,8 @@ const api: AppApi = {
     cancel: () => ipcRenderer.invoke('companyInfo:cancel')
   },
   salary: {
-    plan: (ids) => ipcRenderer.invoke('salary:plan', ids),
-    fill: (ids, model, effort) => ipcRenderer.invoke('salary:fill', ids, model, effort),
+    plan: (ids, refresh) => ipcRenderer.invoke('salary:plan', ids, refresh),
+    fill: (ids, model, effort, refresh) => ipcRenderer.invoke('salary:fill', ids, model, effort, refresh),
     state: () => ipcRenderer.invoke('salary:state'),
     cancel: () => ipcRenderer.invoke('salary:cancel')
   },

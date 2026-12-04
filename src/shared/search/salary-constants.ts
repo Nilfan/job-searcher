@@ -69,6 +69,8 @@ export interface SalaryTarget {
   id: number
   title: string
   company: string
+  /** Plan 7.14: the job already has salary information (posting or earlier research). */
+  known: boolean
 }
 
 export interface SalaryItem extends SalaryTarget {
@@ -87,9 +89,12 @@ export interface SalaryRunState {
 
 /** What a run would do, without calling the model. */
 export interface SalaryPlan {
-  /** Selected jobs with no salary information yet: researched. */
+  /**
+   * Queued jobs to research: those with no salary information yet, plus (plan 7.14, only when the user asked to
+   * look up known salaries again) those that already have it (`known`).
+   */
   targets: SalaryTarget[]
-  /** Selected jobs that already have salary information (posting or earlier research): left out. */
+  /** Queued jobs that already have salary information and are left out (the re-check option is off). */
   skipped: SalaryTarget[]
 }
 

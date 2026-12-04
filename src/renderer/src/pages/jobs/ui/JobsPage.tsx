@@ -3,7 +3,7 @@ import type { JobRow } from '@contract/types'
 import { DEAD_VALIDITY } from '@contract/search/feedback'
 import { rankJobs } from '@contract/search/assessment'
 import { useJobs } from '@/entities/job'
-import { FillSalary, SalaryProgress } from '@/features/fill-salary'
+import { clearSalaryQueue, FillSalary, SalaryProgress, useSalaryQueue } from '@/features/fill-salary'
 import { translateError, useI18n } from '@/shared/i18n'
 import { DroppedJobsList } from '@/widgets/dropped-jobs'
 import { JobsTable } from '@/widgets/jobs-table'
@@ -17,55 +17,53 @@ type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
 const PAGE = 50
 
 /**
- * The tabs of Jobs (plan 7.4 and its addendum), in this order: found jobs, jobs searches dropped, and the job
- * preference profile built from the ratings.
+ * The tabs of Jobs (plan 7.4 and its addendum, plan 7.14), in this order: found jobs, unsuitable jobs, closed and
+ * non-existent jobs, jobs searches dropped, and the job preference profile built from the ratings. The three job
+ * lists never overlap: a closed or non-existent job is under "Closed" even when it is also marked unsuitable.
+ * "Dropped" is a different thing: jobs a search left out, not stored found jobs.
  */
-export type JobsTab = 'found' | 'dropped' | 'preferences'
+export type JobsTab = 'found' | 'unsuitable' | 'closed' | 'dropped' | 'preferences'
+type ListTab = Extract<JobsTab, 'found' | 'unsuitable' | 'closed'>
+const LIST_TABS: readonly JobsTab[] = ['found', 'unsuitable', 'closed']
+const isListTab = (tab: JobsTab): tab is ListTab => LIST_TABS.includes(tab)
+
+const isDead = (j: JobRow) => (DEAD_VALIDITY as readonly string[]).includes(j.validity)
+/** Which job list a found job belongs to. */
+const groupOf = (j: JobRow): ListTab => (isDead(j) ? 'closed' : j.status === 'not_suitable' ? 'unsuitable' : 'found')
 
 /**
- * Jobs: found jobs with statuses and dates, dropped jobs with the reason and "add to Found jobs", and job
- * preferences. All tabs stay mounted, so switching keeps filters, opened rows and running work.
+ * Jobs: found jobs with statuses and dates, unsuitable and closed jobs in tabs of their own, dropped jobs with the
+ * reason and "add to Found jobs", and job preferences. All tabs stay mounted, so switching keeps filters, opened
+ * rows and running work; the salary lookup queue lives outside the page and survives every switch.
  */
 export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const { t } = useI18n()
   const { jobs, error: loadError } = useJobs()
   const [filter, setFilter] = useState<Filter>('all')
-  /** Unsuitable jobs are hidden by default; this is separate from the status filter. */
-  const [showUnsuitable, setShowUnsuitable] = useState(false)
-  /** Closed and non-existent jobs are hidden by default too (their validity, not the application status). */
-  const [showDead, setShowDead] = useState(false)
   const [sort, setSort] = useState<'newest' | 'best'>('newest')
-  /** Stage 7: rows ticked for a group action (expected salary); independent of stars, validity and statuses. */
-  const [checked, setChecked] = useState<Set<number>>(new Set())
+  /** Plan 7.14: jobs queued for the salary lookup; independent of stars, validity and statuses. */
+  const queue = useSalaryQueue()
   /** Error of the last status or date change made here. */
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
 
-  const isDead = (j: JobRow) => (DEAD_VALIDITY as readonly string[]).includes(j.validity)
-  const unsuitable = jobs.filter((j) => j.status === 'not_suitable').length
-  const dead = jobs.filter(isDead).length
-  const pool = jobs.filter((j) => (showUnsuitable || j.status !== 'not_suitable') && (showDead || !isDead(j)))
+  /** The job list shown: the current tab, or the last list tab while Dropped or Preferences is open. */
+  const [lastList, setLastList] = useState<ListTab>('found')
+  const listTab = isListTab(props.tab) ? props.tab : lastList
+  if (isListTab(props.tab) && props.tab !== lastList) setLastList(props.tab)
+
+  const counts = { found: 0, unsuitable: 0, closed: 0 }
+  for (const j of jobs) counts[groupOf(j)]++
+  const pool = jobs.filter((j) => groupOf(j) === listTab)
+  // In "Unsuitable" every job has that status, so the status filter is not shown or applied there.
+  const statusFilter = listTab === 'unsuitable' ? 'all' : filter
   const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
-  const filtered = pool.filter((j) => matches(j, filter))
+  const filtered = pool.filter((j) => matches(j, statusFilter))
   // Stage 8: "Best match" orders by rule fit, then the model's interest estimate, then confirmation.
   const visible = sort === 'best' ? rankJobs(filtered) : filtered
-  const list = useIncrementalList(visible, PAGE, `${filter}|${showUnsuitable}|${showDead}|${sort}`)
+  const list = useIncrementalList(visible, PAGE, `${listTab}|${statusFilter}|${sort}`)
   // Only jobs that still exist count (a job may be deleted in another window).
-  const checkedIds = jobs.filter((j) => checked.has(j.id)).map((j) => j.id)
-  const allVisibleChecked = visible.length > 0 && visible.every((j) => checked.has(j.id))
-  const toggle = (id: number, on: boolean) =>
-    setChecked((cur) => {
-      const next = new Set(cur)
-      if (on) next.add(id)
-      else next.delete(id)
-      return next
-    })
-  const toggleVisible = (on: boolean) =>
-    setChecked((cur) => {
-      const next = new Set(cur)
-      for (const j of visible) on ? next.add(j.id) : next.delete(j.id)
-      return next
-    })
+  const queuedIds = jobs.filter((j) => queue.has(j.id)).map((j) => j.id)
   const label = (f: Filter) => {
     const n = pool.filter((j) => matches(j, f)).length
     if (f === 'all') return t('jobs.filterAll', { n })
@@ -80,7 +78,9 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
         label={t('tabs.label.jobs')}
         idPrefix="jobs"
         tabs={[
-          { id: 'found', label: t('jobs.tab.found') },
+          { id: 'found', label: t('jobs.tab.found', { n: counts.found }) },
+          { id: 'unsuitable', label: t('jobs.tab.unsuitable', { n: counts.unsuitable }) },
+          { id: 'closed', label: t('jobs.tab.closed', { n: counts.closed }) },
           { id: 'dropped', label: t('dropped.title') },
           { id: 'preferences', label: t('tabs.preferences') }
         ]}
@@ -91,18 +91,25 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
       <div
         className="tab-panel"
         role="tabpanel"
-        id={tabPanelId('jobs', 'found')}
-        aria-labelledby={tabId('jobs', 'found')}
-        hidden={props.tab !== 'found'}
+        id={tabPanelId('jobs', listTab)}
+        aria-labelledby={tabId('jobs', listTab)}
+        hidden={!isListTab(props.tab)}
       >
         <div className="toolbar">
-          <div className="tabs">
-            {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
-              <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-                {label(f)}
-              </button>
-            ))}
-          </div>
+          {listTab !== 'unsuitable' && (
+            <div className="tabs" role="group" aria-label={t('jobs.filterLabel')}>
+              {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
+                <button
+                  key={f}
+                  className={filter === f ? 'active' : ''}
+                  aria-pressed={filter === f}
+                  onClick={() => setFilter(f)}
+                >
+                  {label(f)}
+                </button>
+              ))}
+            </div>
+          )}
           <select
             aria-label={t('jobs.sort.label')}
             value={sort}
@@ -111,24 +118,16 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
             <option value="newest">{t('jobs.sort.newest')}</option>
             <option value="best">{t('jobs.sort.best')}</option>
           </select>
-          <label className="checkbox">
-            <input type="checkbox" checked={showUnsuitable} onChange={(e) => setShowUnsuitable(e.target.checked)} />
-            {t('jobs.showUnsuitable', { n: unsuitable })}
-          </label>
-          <label className="checkbox">
-            <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
-            {t('jobs.showDead', { n: dead })}
-          </label>
-          {/* Stage 7: group action for the ticked rows, right of the filters. Always shown, so it is easy to find;
-              disabled until a row is ticked. */}
+          {/* Plan 7.14: the salary lookup queue, filled from the rows; it is the same on every job tab. Always shown,
+              so it is easy to find; the button is disabled until a job is queued. */}
           <div className="selection-actions">
-            <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
-              {t('jobs.selected', { n: checkedIds.length })}
+            <span className={`small${queuedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
+              {t('salaryQueue.count', { n: queuedIds.length })}
             </span>
-            <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
-              {t('jobs.clearSelection')}
+            <button className="link" disabled={queuedIds.length === 0} onClick={() => clearSalaryQueue()}>
+              {t('salaryQueue.clear')}
             </button>
-            <FillSalary ids={checkedIds} />
+            <FillSalary ids={queuedIds} />
           </div>
         </div>
 
@@ -136,7 +135,8 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
 
         {error ? <div className="error-box">{translateError(t, error)}</div> : null}
         {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
-        {jobs.length > 0 && pool.length === 0 && <p className="muted">{t('jobs.allHidden')}</p>}
+        {jobs.length > 0 && pool.length === 0 && <p className="muted">{t(`jobs.emptyTab.${listTab}`)}</p>}
+        {pool.length > 0 && visible.length === 0 && <p className="muted">{t('jobs.noneForFilter')}</p>}
 
         {visible.length > 0 && (
           <div className="list-scroll jobs-scroll" ref={list.rootRef}>
@@ -144,16 +144,11 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
               jobs={list.shown}
               showDates
               onResult={setActionError}
-              selection={{
-                checked,
-                onToggle: toggle,
-                allChecked: allVisibleChecked,
-                onToggleAll: toggleVisible
-              }}
+              salaryQueue
               footer={
                 list.hasMore && (
                   <tr ref={list.sentinelRef} className="list-sentinel">
-                    <td colSpan={6} className="muted small">
+                    <td colSpan={5} className="muted small">
                       {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
                     </td>
                   </tr>

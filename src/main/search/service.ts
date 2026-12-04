@@ -289,7 +289,7 @@ export class SearchService {
     const plan = runPlan(params, maxBatches)
     db.setRunPlan(directionId, plan)
     this.deps.onStarted?.(runId, trigger)
-    onProgress('plan', plan.automatic ? '' : plan.directions.join('; '))
+    onProgress('plan', plan.free ? 'free|' : plan.automatic ? '' : plan.directions.join('; '))
 
     // Totals of the whole run.
     const rejectedAll: RejectedCandidate[] = []

@@ -172,6 +172,6 @@ describe('error codes and translations', () => {
     )
     expect(translateError(en, 'plain text from Codex')).toBe('plain text from Codex')
     expect(ru('status.not_suitable')).toBe('Неподходящая вакансия')
-    expect(en('jobs.showUnsuitable', { n: 3 })).toBe('Show unsuitable jobs (3)')
+    expect(en('jobs.tab.unsuitable', { n: 3 })).toBe('Unsuitable (3)')
   })
 })

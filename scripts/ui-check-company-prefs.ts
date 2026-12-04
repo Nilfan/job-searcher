@@ -1,8 +1,10 @@
 /**
- * Check of plan 7.13 in the real app (demo mode: fake Codex, no plan usage, throwaway data). Companies →
- * Preferences: the tab's tooltip on hover and on keyboard focus, and the red hint next to the disabled "Build
- * company preferences", which follows the actual reason: fill basic information → rate the companies → enabled.
- * Then Russian in a compact window. Screenshots go to out/ui-check-company-prefs/ (ignored by git).
+ * Check of plans 7.13–7.14 in the real app (demo mode: fake Codex, no plan usage, throwaway data). Companies →
+ * Preferences: the (i) next to the tab label opens the explanation on hover and keyboard focus (the tab itself does
+ * not); the red hint next to the disabled "Build company preferences" follows the actual reason, with the four
+ * numbered steps apart from it: fill basic information → rate the companies → enabled. The company card: the star
+ * scale behind the (i) next to "My interest", "Edit basic information" as a button and "Queue basic info" sharing
+ * its state with the list checkbox. Then Russian in a compact window. Screenshots go to out/ui-check-company-prefs/ (ignored by git).
  *
  * Usage: npm run ui:check-company-prefs
  */
@@ -37,43 +39,51 @@ page.on('console', (m) => m.type() === 'error' && errors.push(m.text()))
 
 const panel = page.locator('#companies-panel-preferences')
 const tab = page.locator('#companies-tab-preferences')
-const tip = page.locator('#companies-tip-preferences')
+const infoButton = page.locator('.tab-with-info .field-info button')
+const tip = page.locator('.tab-with-info .info-tip-text')
+const steps = panel.locator('.prepare-steps ol > li')
 const build = panel.locator('button.primary', { hasText: /company preferences|предпочтения компаний/ })
 const hint = panel.locator('.blocked-hint')
 
 try {
   await ui.open('Companies')
 
-  // ---- tooltip: mouse, then keyboard ----
+  // ---- tooltip: on the (i) icon only, by mouse and by keyboard ----
   check(!(await tip.isVisible()), 'tooltip hidden by default')
   await tab.hover()
+  await page.waitForTimeout(400)
+  check(!(await tip.isVisible()), 'hovering the tab label does not show the tooltip')
+  await infoButton.hover()
   await tip.waitFor({ state: 'visible' })
-  check((await tip.innerText()).includes('Fill Basic Information'), 'tooltip on hover explains the steps')
+  check((await tip.innerText()).includes('Fill Basic Information'), 'tooltip on the icon explains the steps')
+  check((await infoButton.getAttribute('aria-label')) === 'About “Preferences”', 'icon has an accessible name')
   await page.waitForTimeout(400) // the tooltip fades in
   await shot(page, '01-tooltip-hover')
   await page.mouse.move(5, 700)
   await tip.waitFor({ state: 'hidden' })
   await page.locator('#companies-tab-list').focus()
   await page.keyboard.press('ArrowRight') // keyboard: moves to and opens Preferences
+  await page.waitForTimeout(300)
+  check(!(await tip.isVisible()), 'focusing the tab does not show the tooltip')
+  await page.keyboard.press('Tab') // the icon is the next stop
   await tip.waitFor({ state: 'visible' })
-  check(true, 'tooltip on keyboard focus')
-  check((await tab.getAttribute('aria-describedby')) === 'companies-tip-preferences', 'tab is described by the tooltip')
-  // Focus leaves the tab; then a mouse click on it must not leave the tooltip open.
+  check(true, 'tooltip on keyboard focus of the icon')
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await tip.waitFor({ state: 'hidden' })
-  await tab.click()
-  await page.mouse.move(5, 700)
-  check(
-    await tip.waitFor({ state: 'hidden', timeout: 2000 }).then(
-      () => true,
-      () => false
-    ),
-    'tooltip does not stay open after a click'
-  )
 
   // ---- nothing yet: fill, then rate ----
   check(await build.isDisabled(), 'build disabled without data')
-  check((await hint.innerText()).includes('click “Fill Basic Information”'), 'hint: fill basic information first')
+  check((await hint.innerText()).includes('No company has basic information yet'), 'hint: no basic information yet')
+  check(
+    (await steps.allInnerTexts()).map((x) => x.trim().replace(/\s*Open the company list$/, '')).join('|') ===
+      [
+        'Go to the company list.',
+        'Tick the companies you are interested in.',
+        'Click “Fill Basic Information”.',
+        'Rate the companies with stars to show your interest in them.'
+      ].join('|'),
+    'four numbered steps, apart from the warning'
+  )
   await shot(page, '02-hint-fill')
 
   const ids = await page.evaluate(async () => {
@@ -89,8 +99,37 @@ try {
   await shot(page, '03-hint-rate')
 
   // ---- the link opens the list ----
-  await hint.locator('button.link', { hasText: 'Open the company list' }).click()
+  check((await hint.isVisible()) && (await steps.count()) === 4, 'warning and steps visible together')
+  await panel.locator('.prepare-steps button.link', { hasText: 'Open the company list' }).click()
   check(await page.locator('#companies-panel-list').isVisible(), 'link opens the company list')
+
+  // ---- company card: star scale tooltip, edit button, queue shared with the list checkbox ----
+  const list = page.locator('#companies-panel-list')
+  await list.locator('button.company-name', { hasText: 'Acme Tracing' }).click()
+  const card = list.locator('.company-card')
+  check((await card.locator('.scale-lines').isVisible()) === false, 'card: star scale not shown permanently')
+  await card.locator('.label-with-info .field-info button').hover()
+  await card.locator('.label-with-info .info-tip-text').waitFor({ state: 'visible' })
+  check(
+    (await card.locator('.label-with-info .info-tip-text').innerText()).includes('4 — very interested'),
+    'card: star scale in the tooltip of My interest'
+  )
+  await page.mouse.move(5, 700)
+  check(
+    (await card.locator('button:not(.link)', { hasText: 'Edit basic information' }).count()) === 1,
+    'card: Edit basic information is a button'
+  )
+  const acmeBox = list.locator('tr', { hasText: 'Acme Tracing' }).locator('input[type="checkbox"]')
+  await card.locator('button', { hasText: 'Queue basic info' }).click()
+  check(await acmeBox.isChecked(), 'queue button ticks the list checkbox')
+  await card.locator('button', { hasText: 'Remove from queue' }).focus()
+  await page.keyboard.press('Enter')
+  check(!(await acmeBox.isChecked()), 'remove from queue (keyboard) unticks it')
+  await list.locator('thead input[type="checkbox"]').check()
+  check((await card.locator('button', { hasText: 'Remove from queue' }).count()) === 1, 'select all shows in the card')
+  await list.locator('thead input[type="checkbox"]').uncheck()
+  check((await card.locator('button', { hasText: 'Queue basic info' }).count()) === 1, 'unselect all shows in card')
+  await shot(page, '03b-card')
   await tab.click()
 
   await page.evaluate(async (ids) => {
@@ -114,8 +153,9 @@ try {
   await ui.open('Компании')
   await tab.click()
   await hint.waitFor()
-  check((await hint.innerText()).includes('Поставьте им оценки звёздами'), 'RU: hint')
-  await tab.hover()
+  check((await hint.innerText()).includes('ни одна из них ещё не оценена звёздами'), 'RU: hint')
+  check((await steps.nth(2).innerText()).includes('Нажмите «Заполнить базовую информацию».'), 'RU: steps')
+  await infoButton.hover()
   await tip.waitFor({ state: 'visible' })
   check((await tip.innerText()).includes('«Заполнить базовую информацию»'), 'RU: tooltip')
   const box = await tip.boundingBox()

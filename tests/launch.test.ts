@@ -396,6 +396,32 @@ describe('plan 4.5: cold start', () => {
   })
 })
 
+describe('plan 7.14: free search', () => {
+  it('runs without a direction, even on a cold start; picked options and own text are never sent', async () => {
+    const { needsDirection } = await import('../src/shared/search/launch')
+    const { s, adapter } = service()
+    const d = clone(s.launchState().saved)
+    const option = { title: 'Betting apps', what: 'odds UIs', roles: '', basis: 'b', conflicts: [] }
+    d.direction = { mode: 'free', text: 'Tracing UIs', options: [option], picked: [0], optionsFor: null }
+    expect(needsDirection(d)).toBe(false) // a cold start is allowed
+
+    const preview = await s.preview(d)
+    expect(preview.prompt).toContain('# Direction of this run: none (free search)')
+    expect(preview.prompt).not.toContain('Tracing UIs')
+    expect(preview.prompt).not.toContain('Betting apps')
+    expect(preview.prompt).not.toContain('Choose one to three concrete directions yourself')
+    // The resume and the rules stay part of the run.
+    expect(preview.prompt).toContain('<<<RESUME')
+    expect(preview.prompt).toContain('Gambling')
+
+    const run = await s.run(() => {}, 'manual', preview.id)
+    expect(run.launch).toMatchObject({ mode: 'free', direction: '' })
+    expect(adapter.prompts.at(-1)).not.toContain('Tracing UIs')
+    // The saved settings keep their own direction mode.
+    expect(s.launchState().saved.direction.mode).toBe('auto')
+  })
+})
+
 describe('plan 4.7: every known company in the run blacklist', () => {
   it('a new dialog draft leaves every known company out; saved settings (and schedules) ban only Rejected me / Excluded', async () => {
     const { initialDraft, runBlacklist } = await import('../src/shared/search/launch')

@@ -283,7 +283,7 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
   }
 
   const d = obj(v.direction)
-  const mode: LaunchDirectionMode = d.mode === 'choose' || d.mode === 'custom' ? d.mode : 'auto'
+  const mode: LaunchDirectionMode = d.mode === 'choose' || d.mode === 'custom' || d.mode === 'free' ? d.mode : 'auto'
   const options = arr(d.options).slice(0, MAX_DIRECTION_OPTIONS).map(optionFrom)
   const picked = [
     ...new Set(

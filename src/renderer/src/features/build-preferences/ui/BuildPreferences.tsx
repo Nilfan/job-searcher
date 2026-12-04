@@ -79,21 +79,45 @@ export function BuildPreferences(props: {
         {props.actions}
       </div>
       {blocked ? (
-        // Says why the button is disabled: shown as an error, not as a muted hint.
-        <p className="blocked-hint error small" role="note">
-          <AlertIcon />
-          <span>
-            {reason}
-            {!noRoom && props.onOpenList && (
-              <>
-                {' '}
-                <button className="link small" onClick={props.onOpenList}>
-                  {t('prefs.prepare.openList')}
-                </button>
-              </>
-            )}
-          </span>
-        </p>
+        <>
+          {/* Says why the button is disabled: shown as an error, not as a muted hint. */}
+          <p className="blocked-hint error small" role="note">
+            <AlertIcon />
+            <span>
+              {reason}
+              {!noRoom && kind !== 'company' && props.onOpenList && (
+                <>
+                  {' '}
+                  <button className="link small" onClick={props.onOpenList}>
+                    {t('prefs.prepare.openList')}
+                  </button>
+                </>
+              )}
+            </span>
+          </p>
+          {/* Plan 7.14: for companies, the order of steps is a numbered list of its own, apart from the reason. */}
+          {!noRoom && kind === 'company' && (
+            <div className="prepare-steps small">
+              <h4>{t('prefs.prepare.stepsTitle')}</h4>
+              <ol>
+                <li>
+                  {t('prefs.prepare.step1')}
+                  {props.onOpenList && (
+                    <>
+                      {' '}
+                      <button className="link small" onClick={props.onOpenList}>
+                        {t('prefs.prepare.openList')}
+                      </button>
+                    </>
+                  )}
+                </li>
+                <li>{t('prefs.prepare.step2')}</li>
+                <li>{t('prefs.prepare.step3')}</li>
+                <li>{t('prefs.prepare.step4')}</li>
+              </ol>
+            </div>
+          )}
+        </>
       ) : (
         <small className="muted">
           {inputCount < PRELIMINARY_BELOW

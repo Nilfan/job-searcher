@@ -12,6 +12,8 @@ const MAX_PREVIOUS = 3
  */
 export function runPlan(params: LaunchParams, maxBatches: number): RunPlan {
   const automatic = params.direction.mode === 'auto'
+  // Plan 7.14: no direction for this run; the plan names none and does not claim the model picks some.
+  const free = params.direction.mode === 'free'
   const directions =
     params.direction.mode === 'custom'
       ? [params.direction.text.trim()].filter(Boolean)
@@ -43,6 +45,7 @@ export function runPlan(params: LaunchParams, maxBatches: number): RunPlan {
   return {
     directions,
     automatic,
+    ...(free ? { free: true } : {}),
     paths: ['jobs_to_employers', 'companies_to_roles'],
     exampleQueries: [...new Set(exampleQueries)],
     sources: ['web_search'],

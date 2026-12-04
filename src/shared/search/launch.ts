@@ -19,7 +19,12 @@ export const MAX_DIRECTION_TEXT = 1000
 /** Recent directions shown (and, when switched on, sent) as history. */
 export const DIRECTION_HISTORY = 5
 
-export type LaunchDirectionMode = 'auto' | 'choose' | 'custom'
+/**
+ * Plan 7.14 adds "free": no direction for this run at all. The model neither gets nor picks one; the search rests on
+ * the resume, the ratings and the preferences built from them, and the other parameters. Picked options and the own
+ * text stay in the draft (switching back restores them) but are never sent.
+ */
+export type LaunchDirectionMode = 'auto' | 'choose' | 'custom' | 'free'
 
 /** Plan 7.11: the resume is part of every run; its text may be edited for one run, never left out. */
 export interface LaunchResume {
@@ -376,7 +381,7 @@ export function areaConflicts(
   return directionConflicts([area.name, area.description, ...area.examples].join(' '), hard)
 }
 
-/** The direction text this run uses, or '' for "automatic". */
+/** The direction text this run uses, or '' for "automatic" and "free". */
 export function directionText(d: LaunchDirection): string {
   if (d.mode === 'custom') return d.text.trim()
   if (d.mode === 'choose')

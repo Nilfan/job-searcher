@@ -16,13 +16,19 @@ export function useSalaryRun(): SalaryRunState {
   return useStore(store)
 }
 
-export function planSalary(ids: number[]): Promise<SalaryPlan> {
-  return window.api.salary.plan(ids)
+/** Plan 7.14: `refresh` also plans the jobs whose salary is already known (looked up again). */
+export function planSalary(ids: number[], refresh: boolean): Promise<SalaryPlan> {
+  return window.api.salary.plan(ids, refresh)
 }
 
 /** Starts the research; resolves when every job is done. Progress arrives as `salary_state` events. */
-export async function startSalary(ids: number[], model: string | null, effort: string | null): Promise<void> {
-  store.set(await window.api.salary.fill(ids, model, effort))
+export async function startSalary(
+  ids: number[],
+  model: string | null,
+  effort: string | null,
+  refresh: boolean
+): Promise<void> {
+  store.set(await window.api.salary.fill(ids, model, effort, refresh))
 }
 
 export function cancelSalary(): Promise<void> {

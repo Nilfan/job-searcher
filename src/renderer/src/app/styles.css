@@ -1132,10 +1132,6 @@ button.icon.small {
 .stars .star:disabled {
   cursor: default;
 }
-.scale {
-  margin: 4px 0 8px;
-  padding-left: 18px;
-}
 
 /* validity is shown apart from interest and application status */
 .badge.validity.open {
@@ -1307,6 +1303,20 @@ button.icon.small {
 .blocked-hint .alert-icon {
   flex: none;
   margin-top: 2px;
+}
+/* Plan 7.14: the steps to prepare company preferences, apart from the reason the build is disabled */
+.prepare-steps {
+  margin: 8px 0 0;
+}
+.prepare-steps h4 {
+  margin: 0 0 4px;
+}
+.prepare-steps ol {
+  margin: 0;
+  padding-left: 22px;
+}
+.prepare-steps li {
+  margin: 2px 0;
 }
 .insights {
   list-style: none;
@@ -1696,6 +1706,30 @@ button.link.danger-text {
 .jobs-table input[type='date'] {
   width: 132px;
 }
+/* Plan 7.14: the salary queue button sits in the bottom right corner of the whole row. The cells right of the job
+   keep room for it at the bottom, so it never covers a status or a date; the job cell's last line sits beside it. */
+.jobs-table tr.row.with-queue {
+  position: relative;
+}
+.jobs-table tr.row.with-queue > td:not(.job-cell) {
+  padding-bottom: 40px;
+}
+.queue-corner {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+}
+.queue-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+.queue-button.queued {
+  border-color: var(--ok);
+  color: var(--ok);
+  font-weight: 600;
+}
 
 /* companies: selection and basic information (Stage 3.6) */
 .check-col {
@@ -1902,26 +1936,13 @@ dialog.fill-dialog h4 {
   opacity: 1;
   background: var(--soft);
 }
-/* Plan 7.13: a tab with an explanation; it shows on hover and on keyboard focus, not after a click. */
-.tab-tip {
-  position: relative;
+/* Plan 7.14: a tab with an (i) icon right of its label; only the icon opens the explanation. */
+.tab-with-info {
   display: inline-flex;
+  align-items: center;
 }
-.tab-tip .info-tip-text {
-  white-space: normal;
-  max-width: min(420px, calc(100vw - 48px));
-}
-.tab-tip:hover .info-tip-text,
-.tab-tip:has([role='tab']:focus-visible) .info-tip-text {
-  display: block;
-  opacity: 1;
-  transition-delay: 0.15s;
-}
-@starting-style {
-  .tab-tip:hover .info-tip-text,
-  .tab-tip:has([role='tab']:focus-visible) .info-tip-text {
-    opacity: 0;
-  }
+.tab-with-info .field-info {
+  margin-left: -8px;
 }
 .section-tabs [role='tab'].active {
   opacity: 1;
@@ -2023,6 +2044,10 @@ dialog.fill-dialog h4 {
   .jobs-table .dates-inline label {
     display: grid;
     gap: 1px;
+  } /* Narrow list: the job column is too narrow for its last line and the queue button side by side, so the
+     button gets its own line at the bottom of the row. */
+  .jobs-table tr.row.with-queue > td.job-cell {
+    padding-bottom: 40px;
   }
 }
 
@@ -2984,4 +3009,27 @@ button.need-resume:focus-visible .need-resume-arrow {
   height: 16px;
   /* Centre of the radio on the centre of the first text line. */
   margin-top: calc((1lh - 16px) / 2);
+}
+
+/* Plan 7.14: company card — the (i) with the star scale next to "My interest"; edit and queue buttons stacked */
+.label-with-info {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+.scale-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.basic-info-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+}
+.basic-info-actions > button.queued {
+  border-color: var(--ok);
+  color: var(--ok);
 }
