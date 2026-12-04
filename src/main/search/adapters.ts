@@ -158,6 +158,13 @@ export function demoResult(now: string): SearchResult {
     frontendShare: { level: 'dominant', frameworks: stack.filter((s) => /react|angular/i.test(s)), evidence: [] },
     productFit: { domain: 'demo', userScenario: null, evidence: [] },
     experienceMatch: { matches: [], gaps: ['Demo data: match was not checked'] },
+    posting: {
+      level: 'Senior (demo)',
+      team: null,
+      responsibilities: ['Demo: build the product UI'],
+      conditions: [],
+      unknowns: ['team', 'salary']
+    },
     countryTies: [],
     suggestedBucket: 'liveness_unconfirmed',
     summary: 'Test record for checking the UI and the database. Not a real job.'

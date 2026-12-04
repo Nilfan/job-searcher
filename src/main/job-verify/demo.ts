@@ -42,6 +42,13 @@ export function demoJobVerifyAnswer(prompt: string): string {
       matches: [{ requirement: 'DEMO: React', candidateExperience: 'DEMO: not checked' }],
       gaps: ['DEMO: match was not checked']
     },
+    posting: {
+      level: 'Senior (DEMO)',
+      team: 'DEMO team',
+      responsibilities: ['DEMO: build the product UI'],
+      conditions: ['DEMO: hybrid, 2 days in the office'],
+      unknowns: ['salary']
+    },
     countryTies: [],
     suggestedBucket: 'watch',
     summary: 'DEMO: verified by the test adapter. Not real information.'

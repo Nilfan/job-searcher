@@ -18,7 +18,8 @@
     "ui:check-launch": "electron-vite build && tsx scripts/ui-check-launch.ts",
     "ui:check-readiness": "electron-vite build && tsx scripts/ui-check-readiness.ts",
     "ui:check-batches": "electron-vite build && tsx scripts/ui-check-batches.ts",
-    "ui:check-profile": "electron-vite build && tsx scripts/ui-check-profile.ts"
+    "ui:check-profile": "electron-vite build && tsx scripts/ui-check-profile.ts",
+    "ui:check-salary": "electron-vite build && tsx scripts/ui-check-salary.ts"
   },
   "type": "module",
   "private": true,

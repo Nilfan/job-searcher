@@ -24,6 +24,7 @@ import type { AiGate } from '../ai-gate'
 import type { ProgressFn, ResearchAdapter } from './adapters'
 import { DEFAULT_MAX_BATCHES, buildNextBatchPrompt, buildRepairPrompt, buildSearchPrompt } from './prompt'
 import { runPlan } from './plan'
+import { findingValidity, isExampleOnly } from './validity'
 import { launchFingerprint, launchRequest, normalizeLaunchParams, runBlacklistKeys, savedLaunchParams } from './launch'
 
 const DEFAULT_TIMEOUT_MS = 30 * 60_000
@@ -304,7 +305,10 @@ export class SearchService {
       details
     })
     let acceptedInBatch = 0
-    const decide = (job: JobFinding, stored: boolean): 'store' | RejectedCandidate => {
+    // Stage 7: closed jobs and jobs outside every candidate country are kept as examples, outside the limit.
+    const examples: { company: string; title: string; url: string }[] = []
+    let examplesInBatch = 0
+    const decide = (job: JobFinding, stored: boolean): 'store' | 'example' | RejectedCandidate => {
       const listed = blacklist.get(companyKey(job.company))
       if (listed) {
         const status = isBlacklisted(listed.status) ? listed.status : 'excluded for this run'
@@ -312,6 +316,13 @@ export class SearchService {
       }
       const tie = confirmedCountryTie(job, countries)
       if (tie) return dropped(job, 'company_country', `Dropped by the app: ${countryTieReason(tie)}`)
+      if (isExampleOnly(findingValidity(job))) {
+        if (!stored) {
+          examplesInBatch++
+          examples.push({ company: job.company, title: job.title, url: job.url })
+        }
+        return 'example'
+      }
       if (!stored && newJobs + acceptedInBatch >= params.maxJobs)
         return dropped(
           job,
@@ -349,7 +360,7 @@ export class SearchService {
                 maxBatches,
                 remaining: params.maxJobs - newJobs,
                 maxJobs: params.maxJobs,
-                accepted,
+                accepted: [...accepted, ...examples],
                 directions: directionsDone,
                 next,
                 now: this.now().toISOString()
@@ -383,6 +394,7 @@ export class SearchService {
 
         const result = outcome.result
         acceptedInBatch = 0
+        examplesInBatch = 0
         let saved: ReturnType<AppDb['saveBatch']>
         try {
           saved = db.saveBatch(
@@ -394,6 +406,7 @@ export class SearchService {
         } catch (error) {
           // The batch's transaction rolled back: nothing of it is stored, earlier batches stay.
           accepted.splice(accepted.length - acceptedInBatch)
+          examples.splice(examples.length - examplesInBatch)
           db.failBatch(stepId, 'failed', error instanceof Error ? error.message : String(error), this.now())
           throw error
         }

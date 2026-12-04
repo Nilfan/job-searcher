@@ -38,13 +38,13 @@ export interface DataSummary {
  */
 export const BLOCKED_BY: Record<DataPart, readonly AiKind[]> = {
   companies: ['search', 'preferences', 'company_info', 'job_verify'],
-  jobs: ['search', 'preferences', 'job_verify', 'company_info'],
+  jobs: ['search', 'preferences', 'job_verify', 'company_info', 'salary'],
   dropped: ['search'],
   history: ['search'],
   preferences: ['preferences', 'search', 'interest_areas'],
   resume: ['search', 'job_verify'],
-  wishes: ['search', 'job_verify'],
+  wishes: ['search', 'job_verify', 'salary'],
   rules: ['search', 'job_verify'],
   schedules: ['search'],
-  all: ['search', 'preferences', 'company_info', 'job_verify', 'interest_areas']
+  all: ['search', 'preferences', 'company_info', 'job_verify', 'interest_areas', 'salary']
 }

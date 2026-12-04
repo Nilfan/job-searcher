@@ -6,7 +6,8 @@ export const AI_KINDS = [
   'job_verify',
   'chat',
   'interest_areas',
-  'directions'
+  'directions',
+  'salary'
 ] as const
 export type AiKind = (typeof AI_KINDS)[number]
 

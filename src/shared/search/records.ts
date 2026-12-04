@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { FILL_OUTCOMES, SOURCED_FIELDS } from './company-info-constants'
 import { Evidence, FrontendShare, Location } from './result'
+import type { SalaryKind } from './salary-constants'
 
 /**
  * Stored records of the directed search (schema v8). One zod schema per JSON column: validated on write
@@ -92,7 +93,7 @@ export const SALARY_KINDS = [
   'employee_reported',
   'market_reference', // clearly labelled market benchmark, not an offer
   'estimate'
-] as const
+] as const satisfies readonly SalaryKind[]
 export const SALARY_COMPONENTS = ['base', 'bonus', 'equity', 'total_compensation', 'b2b_rate'] as const
 export const SALARY_PERIODS = ['year', 'month', 'day', 'hour'] as const
 export const CONFIDENCE = ['high', 'medium', 'low'] as const

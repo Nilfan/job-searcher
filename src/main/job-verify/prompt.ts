@@ -40,7 +40,7 @@ ${candidateSections(request)}
 ${verificationSteps(params.now, request.criteria.hard.excludedCompanyCountries)}
 # Output
 - "finding" describes this role. "url" is the official page you verified (or the given URL if none could be opened).
-- If the page cannot be opened, still return the record: liveness "unconfirmed" with the reason, the facts you could confirm elsewhere, and unknown fields left empty. Explain in "notes".
+- If the page cannot be opened, still return the record: liveness "source_unavailable" with the reason, the facts you could confirm elsewhere, and unknown fields left empty. Explain in "notes".
 - Fill "countryFits" with exactly one entry per candidate country, in order. "companyAlreadyKnown" is false.
 - Times are in timezone ${params.timezone}.
 - Write all free-text fields in ${params.language === 'ru' ? 'Russian' : 'English'}. Keep quotes verbatim in the page's language.

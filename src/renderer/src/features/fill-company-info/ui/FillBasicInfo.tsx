@@ -1,33 +1,11 @@
 import { useState } from 'react'
 import type { FillPlan } from '@contract/search/company-info-constants'
-import type { ModelInfo } from '@contract/types'
-import { findModel, useChatSettings, useModels } from '@/entities/codex-model'
+import { findModel, lowestEffort, suggestLightModel, useChatSettings, useModels } from '@/entities/codex-model'
 import { planCompanyFill, startCompanyFill, useCompanyFill } from '@/entities/company'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { ownClose, useModalDialog } from '@/shared/ui'
 import { useAiBusy } from '@/entities/ai-activity'
-
-const EFFORT_ORDER = ['none', 'minimal', 'low', 'medium', 'high', 'xhigh']
-
-/**
- * A light model from the catalog by its name (mini, nano, lite, …), else the app's model. Only a suggestion:
- * the user sees it and can change it; no model name is fixed in the code.
- */
-function suggestModel(models: ModelInfo[], appModel: string | null): ModelInfo | undefined {
-  return (
-    models.find((m) => /\b(mini|nano|lite|light|small|fast)\b/i.test(`${m.slug} ${m.displayName}`)) ??
-    findModel(models, appModel) ??
-    models[0]
-  )
-}
-
-/** The lowest reasoning effort the model offers. */
-function lowestEffort(model: ModelInfo | undefined): string | null {
-  if (!model?.efforts.length) return null
-  return [...model.efforts].sort((a, b) => rank(a.effort) - rank(b.effort))[0].effort
-}
-const rank = (e: string) => (EFFORT_ORDER.includes(e) ? EFFORT_ORDER.indexOf(e) : EFFORT_ORDER.length)
 
 /**
  * "Fill Basic Information" for the selected companies. Shows first which companies will be researched (and
@@ -54,7 +32,7 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
     setUpdate(false)
     try {
       const next = await planCompanyFill(props.ids, false)
-      const m = suggestModel(models, settings.model)
+      const m = suggestLightModel(models, settings.model)
       setModel(m?.slug ?? '')
       setEffort(lowestEffort(m) ?? '')
       setPlan(next)

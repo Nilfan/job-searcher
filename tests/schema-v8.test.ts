@@ -41,7 +41,8 @@ function makeV7(): void {
       normalizeUrl(f.url),
       f.atsProvider,
       f.atsJobId,
-      JSON.stringify(f),
+      // Findings of that time had no posting facts (Stage 7).
+      JSON.stringify({ ...f, posting: undefined }),
       status,
       status === 'applied' ? '2026-11-20' : null,
       demo,

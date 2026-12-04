@@ -35,6 +35,8 @@ import { CompanyInfoService } from './company-info/service'
 import { demoJobVerifyAnswer } from './job-verify/demo'
 import { JobVerifyService } from './job-verify/service'
 import { demoCompanyInfoAnswer } from './company-info/demo'
+import { SalaryService } from './salary/service'
+import { demoSalaryAnswer } from './salary/demo'
 import { demoPreferenceAnswer } from './preferences/demo'
 import { PreferenceService } from './preferences/service'
 import { DirectionService, demoDirectionAnswer } from './search/directions'
@@ -266,6 +268,18 @@ app.whenReady().then(() => {
     canUse: () => auth.canUse(),
     onState: (state) => broadcast({ type: 'company_info_state', state }),
     onCompanyChanged: () => broadcast({ type: 'companies_changed' })
+  })
+  // Stage 7: expected salary of selected jobs, a short web lookup per job with a model the user picks for it.
+  const salary = new SalaryService({
+    db,
+    gate,
+    adapter: DEMO_MODE
+      ? new FakeResearchAdapter((_attempt, prompt) => demoSalaryAnswer(prompt), 1500)
+      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    language: () => settings.getLanguage(),
+    canUse: () => auth.canUse(),
+    onState: (state) => broadcast({ type: 'salary_state', state }),
+    onJobChanged: () => broadcast({ type: 'jobs_changed' })
   })
   const onProgress = (key: ProgressKey, detail?: string) =>
     broadcast({ type: 'search_progress', key, detail: detail ?? null })
@@ -641,14 +655,25 @@ app.whenReady().then(() => {
   ipcMain.handle('companyInfo:state', () => companyInfo.current())
   ipcMain.handle('companyInfo:cancel', () => companyInfo.cancel())
   ipcMain.handle('companyInfo:fill', async (_event, ids: unknown, model: unknown, effort: unknown, update: unknown) => {
-    // Only a model from the catalog, and only one of its efforts; anything else falls back to the app's setting.
+    const state = await companyInfo.fill(companyIds(ids), modelChoice(model, effort), update === true)
+    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
+    return state
+  })
+  /** Only a model from the catalog, and only one of its efforts; anything else falls back to the app's setting. */
+  const modelChoice = (model: unknown, effort: unknown) => {
     const chosen = DEMO_MODE ? undefined : models.find((m) => m.slug === model)
-    const choice = {
+    return {
       model: chosen?.slug ?? null,
       effort: chosen?.efforts.some((e) => e.effort === effort) ? (effort as string) : null
     }
-    const state = await companyInfo.fill(companyIds(ids), choice, update === true)
-    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
+  }
+  const jobIds = (x: unknown) => (Array.isArray(x) ? x.map(id) : [])
+  ipcMain.handle('salary:plan', (_event, ids: unknown) => salary.plan(jobIds(ids)))
+  ipcMain.handle('salary:state', () => salary.current())
+  ipcMain.handle('salary:cancel', () => salary.cancel())
+  ipcMain.handle('salary:fill', async (_event, ids: unknown, model: unknown, effort: unknown) => {
+    const state = await salary.fill(jobIds(ids), modelChoice(model, effort))
+    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // spends plan usage
     return state
   })
   ipcMain.handle('companies:list', () => db.listCompanyRecords())

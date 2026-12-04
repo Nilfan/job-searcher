@@ -186,7 +186,9 @@ export const jobs = sqliteTable(
     validityReason: text('validity_reason'),
     validityCheckedAt: text('validity_checked_at'),
     brief: json<unknown>('brief_json'),
-    briefUpdatedAt: text('brief_updated_at')
+    briefUpdatedAt: text('brief_updated_at'),
+    /** Stage 7: outcome of the last salary research (SalaryResearch); null = never researched. Not a salary. */
+    salaryResearch: json<unknown>('salary_research_json')
   },
   (t) => [
     uniqueIndex('jobs_ats')
@@ -275,6 +277,8 @@ export const salaryFacts = sqliteTable(
     quote: text('quote').notNull().default(''),
     checkedAt: text('checked_at').notNull(),
     confidence: text('confidence').$type<(typeof CONFIDENCE)[number]>(),
+    /** Stage 7: what a researched amount is compared with (SalaryBasisNote); null for amounts from a posting. */
+    basis: json<unknown>('basis_json'),
     origin: text('origin').$type<'finding' | 'research'>().notNull(),
     createdAt: text('created_at').notNull()
   },

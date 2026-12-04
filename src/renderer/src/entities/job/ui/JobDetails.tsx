@@ -1,21 +1,65 @@
 import { countryCode, countryName } from '@contract/search/countries'
-import type { JobFinding } from '@contract/search/result'
+import type { JobRow } from '@contract/types'
 import { useI18n } from '@/shared/i18n'
-import { formatDateTime, formatMoney } from '@/shared/lib'
+import { formatDateTime } from '@/shared/lib'
+import { SalaryDetails, type SalaryWish } from './JobSalary'
 
-const COMPONENT_LABELS = { base: 'base', bonus: 'bonus', equity: 'equity', total_compensation: 'TC', b2b_rate: 'B2B' }
+/** Brief fields the app itself lists as unknown; anything else in `unknowns` is the search's own words. */
+const BRIEF_FIELDS = [
+  'role',
+  'level',
+  'product',
+  'team',
+  'autonomy',
+  'locations',
+  'techStack',
+  'responsibilities',
+  'frontendTasks',
+  'requirements',
+  'conditions',
+  'frontendBackend'
+] as const
+const isBriefField = (u: string): u is (typeof BRIEF_FIELDS)[number] => (BRIEF_FIELDS as readonly string[]).includes(u)
 
-/** Everything a search found out about one job, with sources. */
-export function JobDetails({ f }: { f: JobFinding }) {
+/** Everything known about one job, with sources: the search finding, the brief and the salary information. */
+export function JobDetails({ job, wish }: { job: JobRow; wish: SalaryWish }) {
   const { t, locale, language } = useI18n()
+  const f = job.finding
+  const b = job.brief
   const source = (url: string) => (
     <a href={url} target="_blank" rel="noreferrer">
       {t('details.source')}
     </a>
   )
+  const unknowns = b?.unknowns.filter((u) => u !== 'salary') ?? []
   return (
     <div className="details">
       <p className="summary">{f.summary}</p>
+      {b && (
+        <section className="job-brief">
+          <h4>{t('brief.title')}</h4>
+          {b.level && <div>{t('brief.level', { text: b.level })}</div>}
+          {b.team && <div>{t('brief.team', { text: b.team })}</div>}
+          {b.responsibilities.length > 0 && (
+            <div>
+              {t('brief.responsibilities')}
+              <ul>
+                {b.responsibilities.map((r, i) => (
+                  <li key={i}>{r}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {b.conditions.length > 0 && <div>{t('brief.conditions', { text: b.conditions.join('; ') })}</div>}
+          {unknowns.length > 0 && (
+            <div className="muted small">
+              {t('brief.unknowns', {
+                text: unknowns.map((u) => (isBriefField(u) ? t(`brief.field.${u}`) : u)).join(', ')
+              })}
+            </div>
+          )}
+        </section>
+      )}
       <section>
         <h4>{t('details.countries')}</h4>
         {f.countryFits.map((c) => (
@@ -24,20 +68,7 @@ export function JobDetails({ f }: { f: JobFinding }) {
           </div>
         ))}
       </section>
-      <section>
-        <h4>{t('details.salary')}</h4>
-        {f.salaries.length === 0 ? (
-          <div className="muted">{t('details.salaryNone')}</div>
-        ) : (
-          f.salaries.map((s, i) => (
-            <div key={i}>
-              {formatMoney(s.min, s.currency, locale)} – {formatMoney(s.max, s.currency, locale)} / {s.period},{' '}
-              {COMPONENT_LABELS[s.component]}, {s.country}, {t(`salarySource.${s.sourceKind}`)} ({source(s.sourceUrl)},{' '}
-              {formatDateTime(s.checkedAt, locale)})
-            </div>
-          ))
-        )}
-      </section>
+      <SalaryDetails job={job} wish={wish} />
       <section>
         <h4>{t('details.workAuth')}</h4>
         <div>{t(`workAuth.${f.workAuthorization.status}`)}</div>

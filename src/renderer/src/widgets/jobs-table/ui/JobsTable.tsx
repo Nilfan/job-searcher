@@ -1,6 +1,7 @@
 import { Fragment, useState, type ReactNode } from 'react'
 import type { JobRow } from '@contract/types'
-import { JobDetails } from '@/entities/job'
+import { JobDetails, SalarySummary } from '@/entities/job'
+import { useProfile } from '@/entities/profile'
 import { JobNoteEditor, JobRatingStars } from '@/features/rate-job'
 import { JobDateCell, JobStatusSelect } from '@/features/set-job-status'
 import { JobValiditySelect } from '@/features/set-job-validity'
@@ -23,10 +24,25 @@ export function JobsTable(props: {
   onResult(error: unknown): void
   /** Rows after the jobs, e.g. the marker that loads the next batch of an endless list. */
   footer?: ReactNode
+  /**
+   * Stage 7: checkboxes for a group action (Fill Expected Salary). Ticking a row changes nothing about the job:
+   * not its stars, validity or application status.
+   */
+  selection?: {
+    checked: ReadonlySet<number>
+    onToggle(id: number, on: boolean): void
+    /** Every row of the current list is ticked. */
+    allChecked: boolean
+    onToggleAll(on: boolean): void
+  }
 }) {
   const showDates = Boolean(props.showDates)
-  const columns = showDates ? 5 : 3
+  const selection = props.selection
+  const columns = (showDates ? 5 : 3) + (selection ? 1 : 0)
   const { t, locale } = useI18n()
+  const profile = useProfile()
+  // The minimum salary of About me, to compare known amounts with (information only).
+  const wish = profile ? { minSalary: profile.preferences.minSalary, currency: profile.preferences.currency } : null
   const [open, setOpen] = useState<Set<number>>(new Set())
   const toggle = (id: number) =>
     setOpen((s) => {
@@ -40,6 +56,18 @@ export function JobsTable(props: {
     <table className="jobs-table">
       <thead>
         <tr>
+          {selection && (
+            <th className="check-col">
+              <input
+                type="checkbox"
+                checked={selection.allChecked}
+                disabled={props.jobs.length === 0}
+                onChange={(e) => selection.onToggleAll(e.target.checked)}
+                aria-label={t('jobs.selectAll')}
+                title={t('jobs.selectAll')}
+              />
+            </th>
+          )}
           <th>{t('col.job')}</th>
           <th>{t('col.status')}</th>
           {showDates && <th className="date-col">{t('col.applied')}</th>}
@@ -67,6 +95,16 @@ export function JobsTable(props: {
                   toggle(job.id)
                 }}
               >
+                {selection && (
+                  <td className="check-col">
+                    <input
+                      type="checkbox"
+                      checked={selection.checked.has(job.id)}
+                      onChange={(e) => selection.onToggle(job.id, e.target.checked)}
+                      aria-label={t('jobs.selectOne', { name: `${job.title} — ${job.company}` })}
+                    />
+                  </td>
+                )}
                 <td className="job-cell">
                   <a className="job-title" href={job.url} target="_blank" rel="noreferrer">
                     {job.title}
@@ -94,6 +132,7 @@ export function JobsTable(props: {
                       </span>
                     ))}
                   </div>
+                  <SalarySummary job={job} wish={wish} />
                   <div className="muted small">
                     {f.locations.map((l) => l.text).join(' · ') || t('job.noLocation')} ·{' '}
                     {t('job.foundAt', { date: formatDateTime(job.firstSeenAt, locale) })}
@@ -141,7 +180,7 @@ export function JobsTable(props: {
               {isOpen && (
                 <tr className="details-row" id={`job-details-${job.id}`}>
                   <td colSpan={columns}>
-                    <JobDetails f={f} />
+                    <JobDetails job={job} wish={wish} />
                     {/* Plan 7.8: what the user keeps about the job sits last, right above deleting it, in this order:
                         stack → validity with its status → note → delete. */}
                     <div className="job-own">

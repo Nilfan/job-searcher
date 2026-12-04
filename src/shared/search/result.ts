@@ -18,8 +18,15 @@ export const Evidence = z.strictObject({
   checkedAt: isoDateTime
 })
 
+/**
+ * Stage 7: "open_confirmed" needs positive evidence; "unconfirmed" = the posting was read but nothing confirms it is
+ * open; "source_unavailable" = the posting could not be opened (403, timeout, JavaScript-only page); "closed" needs
+ * positive evidence that applications are no longer accepted.
+ */
+export const LIVENESS_STATUSES = ['open_confirmed', 'unconfirmed', 'source_unavailable', 'closed'] as const
+
 export const Liveness = z.strictObject({
-  status: z.enum(['open_confirmed', 'unconfirmed', 'closed']),
+  status: z.enum(LIVENESS_STATUSES),
   /** Why: e.g. listed on the employer ATS today, or "position filled" text. A 403 or empty page is NOT closed. */
   reason: z.string(),
   evidence: z.array(Evidence)
@@ -72,6 +79,31 @@ export const ProductFit = z.strictObject({
   evidence: z.array(Evidence)
 })
 
+/**
+ * Stage 7: facts of the posting for the job brief, read from the employer's own page. Only what the page says:
+ * unknown values stay null or empty and are named in `unknowns`. No guessed frontend/backend percentage.
+ */
+export const PostingFacts = z.strictObject({
+  /** Seniority as the posting states it (e.g. "Senior", "Staff"); null when not stated. */
+  level: z.string().nullable(),
+  /** Team or product area named in the posting; null when not stated. */
+  team: z.string().nullable(),
+  /** Main responsibilities, short, as the posting lists them. */
+  responsibilities: z.array(z.string()),
+  /** Stated conditions: contract type, hours, travel, on-site days, relocation, benefits that matter. */
+  conditions: z.array(z.string()),
+  /** Facts looked for in the posting and not found (e.g. "level", "salary", "team"). */
+  unknowns: z.array(z.string())
+})
+export type PostingFacts = z.infer<typeof PostingFacts>
+export const EMPTY_POSTING_FACTS: PostingFacts = {
+  level: null,
+  team: null,
+  responsibilities: [],
+  conditions: [],
+  unknowns: []
+}
+
 export const ExperienceMatch = z.strictObject({
   matches: z.array(z.strictObject({ requirement: z.string(), candidateExperience: z.string() })),
   /** Concrete missing requirements, e.g. "5+ years Go required". */
@@ -117,6 +149,8 @@ export const JobFinding = z.strictObject({
   frontendShare: FrontendShare,
   productFit: ProductFit,
   experienceMatch: ExperienceMatch,
+  /** Stage 7: brief facts of the posting (level, team, responsibilities, conditions, unknowns). */
+  posting: PostingFacts,
   /** One entry per country of the exclusion rule, in its order; empty when the rule is off. */
   countryTies: z.array(CountryTie),
   /** The model's suggestion only; the app recomputes the bucket with its own rules. */
@@ -205,8 +239,10 @@ export type BatchReport = z.infer<typeof BatchReport>
  */
 export function upgradeStoredFinding(value: unknown): unknown {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return value
-  const { ukraineTies, ...rest } = value as Record<string, unknown>
-  if (ukraineTies === undefined || 'countryTies' in rest) return value
+  // Stage 7: findings stored before it have no posting facts: everything about the posting is unknown.
+  const withPosting = 'posting' in value ? value : { ...value, posting: EMPTY_POSTING_FACTS }
+  const { ukraineTies, ...rest } = withPosting as Record<string, unknown>
+  if (ukraineTies === undefined || 'countryTies' in rest) return withPosting
   const t = ukraineTies && typeof ukraineTies === 'object' ? (ukraineTies as Record<string, unknown>) : null
   return {
     ...rest,

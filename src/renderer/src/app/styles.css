@@ -1541,6 +1541,24 @@ button.link.danger-text {
 .job-validity {
   margin: 2px 0 4px;
 }
+/* Stage 7: expected salary in the list and in the details */
+.job-salary {
+  margin: 2px 0;
+}
+.job-salary .badge,
+.salary-fact .badge {
+  margin-left: 4px;
+}
+.salary-fact {
+  margin-bottom: 8px;
+}
+.salary-fact blockquote {
+  margin: 4px 0 0;
+}
+.job-brief ul {
+  margin: 2px 0 4px;
+  padding-left: 20px;
+}
 .jobs-table input[type='date'] {
   width: 132px;
 }

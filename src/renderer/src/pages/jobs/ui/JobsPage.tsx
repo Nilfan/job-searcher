@@ -2,6 +2,7 @@ import { useState } from 'react'
 import type { JobRow } from '@contract/types'
 import { DEAD_VALIDITY } from '@contract/search/feedback'
 import { useJobs } from '@/entities/job'
+import { FillSalary, SalaryProgress } from '@/features/fill-salary'
 import { translateError, useI18n } from '@/shared/i18n'
 import { DroppedJobsList } from '@/widgets/dropped-jobs'
 import { JobsTable } from '@/widgets/jobs-table'
@@ -32,6 +33,8 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const [showUnsuitable, setShowUnsuitable] = useState(false)
   /** Closed and non-existent jobs are hidden by default too (their validity, not the application status). */
   const [showDead, setShowDead] = useState(false)
+  /** Stage 7: rows ticked for a group action (expected salary); independent of stars, validity and statuses. */
+  const [checked, setChecked] = useState<Set<number>>(new Set())
   /** Error of the last status or date change made here. */
   const [actionError, setActionError] = useState<unknown>(null)
   const error = actionError ?? loadError
@@ -43,6 +46,22 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const matches = (j: JobRow, f: Filter) => f === 'all' || (f === 'none' ? j.status === null : j.status === f)
   const visible = pool.filter((j) => matches(j, filter))
   const list = useIncrementalList(visible, PAGE, `${filter}|${showUnsuitable}|${showDead}`)
+  // Only jobs that still exist count (a job may be deleted in another window).
+  const checkedIds = jobs.filter((j) => checked.has(j.id)).map((j) => j.id)
+  const allVisibleChecked = visible.length > 0 && visible.every((j) => checked.has(j.id))
+  const toggle = (id: number, on: boolean) =>
+    setChecked((cur) => {
+      const next = new Set(cur)
+      if (on) next.add(id)
+      else next.delete(id)
+      return next
+    })
+  const toggleVisible = (on: boolean) =>
+    setChecked((cur) => {
+      const next = new Set(cur)
+      for (const j of visible) on ? next.add(j.id) : next.delete(j.id)
+      return next
+    })
   const label = (f: Filter) => {
     const n = pool.filter((j) => matches(j, f)).length
     if (f === 'all') return t('jobs.filterAll', { n })
@@ -88,7 +107,20 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
             <input type="checkbox" checked={showDead} onChange={(e) => setShowDead(e.target.checked)} />
             {t('jobs.showDead', { n: dead })}
           </label>
+          {/* Stage 7: group action for the ticked rows, right of the filters. Always shown, so it is easy to find;
+              disabled until a row is ticked. */}
+          <div className="selection-actions">
+            <span className={`small${checkedIds.length === 0 ? ' muted' : ''}`} aria-live="polite">
+              {t('jobs.selected', { n: checkedIds.length })}
+            </span>
+            <button className="link" disabled={checkedIds.length === 0} onClick={() => setChecked(new Set())}>
+              {t('jobs.clearSelection')}
+            </button>
+            <FillSalary ids={checkedIds} />
+          </div>
         </div>
+
+        <SalaryProgress />
 
         {error ? <div className="error-box">{translateError(t, error)}</div> : null}
         {jobs.length === 0 && <p className="muted">{t('jobs.empty')}</p>}
@@ -100,10 +132,16 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
               jobs={list.shown}
               showDates
               onResult={setActionError}
+              selection={{
+                checked,
+                onToggle: toggle,
+                allChecked: allVisibleChecked,
+                onToggleAll: toggleVisible
+              }}
               footer={
                 list.hasMore && (
                   <tr ref={list.sentinelRef} className="list-sentinel">
-                    <td colSpan={5} className="muted small">
+                    <td colSpan={6} className="muted small">
                       {t('companies.loadingMore', { shown: list.shown.length, n: visible.length })}
                     </td>
                   </tr>

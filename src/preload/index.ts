@@ -126,6 +126,12 @@ const api: AppApi = {
     state: () => ipcRenderer.invoke('companyInfo:state'),
     cancel: () => ipcRenderer.invoke('companyInfo:cancel')
   },
+  salary: {
+    plan: (ids) => ipcRenderer.invoke('salary:plan', ids),
+    fill: (ids, model, effort) => ipcRenderer.invoke('salary:fill', ids, model, effort),
+    state: () => ipcRenderer.invoke('salary:state'),
+    cancel: () => ipcRenderer.invoke('salary:cancel')
+  },
   chat: {
     send: (text) => ipcRenderer.invoke('chat:send', text),
     abort: () => ipcRenderer.invoke('chat:abort'),

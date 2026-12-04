@@ -55,7 +55,8 @@ export const ERROR_CODES = [
   'directionNotPicked',
   'needResume',
   'promptTooLong',
-  'resumeRequired'
+  'resumeRequired',
+  'salaryBusy'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

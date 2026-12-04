@@ -15,6 +15,7 @@ import type {
   Source
 } from './search/records'
 import type { LastFill } from './search/records'
+import type { SalaryBasisNote, SalaryPlan, SalaryResearch, SalaryRunState } from './search/salary-constants'
 import type {
   DirectionOption,
   LaunchChange,
@@ -164,6 +165,10 @@ export interface JobRow {
   validityReason: string | null
   /** Compact brief; null when none could be built. */
   brief: JobBrief | null
+  /** Stage 7: salary amounts from the posting and from salary research, each with its basis and sources. */
+  salaries: SalaryFact[]
+  /** Stage 7: outcome of the last salary research; null = never researched. "insufficient" is not a known salary. */
+  salaryResearch: SalaryResearch | null
 }
 
 /** A company card. `status` is the interaction status (Known … Excluded, plan 3.10), separate from the rating. */
@@ -214,6 +219,8 @@ export interface SalaryFact {
   checkedAt: string
   confidence: (typeof CONFIDENCE)[number] | null
   origin: 'finding' | 'research'
+  /** Stage 7: what a researched amount was compared with; null for amounts from a posting. */
+  basis: SalaryBasisNote | null
 }
 
 /** One saved version of a preference profile. */
@@ -476,6 +483,8 @@ export type AppEvent =
   | { type: 'job_verify_state'; jobId: number | null }
   /** Progress of the basic-information fill of companies. */
   | { type: 'company_info_state'; state: FillRunState }
+  /** Stage 7: progress of the current or last salary research. */
+  | { type: 'salary_state'; state: SalaryRunState }
 
 export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
 
@@ -664,6 +673,15 @@ export interface AppApi {
      */
     fill(ids: number[], model: string | null, effort: string | null, updateExisting: boolean): Promise<FillRunState>
     state(): Promise<FillRunState>
+    cancel(): Promise<void>
+  }
+  /** Stage 7: expected salary of selected jobs. */
+  salary: {
+    /** Which selected jobs would be researched and which skipped (salary already known); no model call. */
+    plan(ids: number[]): Promise<SalaryPlan>
+    /** Researches published pay for the selected jobs without salary information, one web lookup each. */
+    fill(ids: number[], model: string | null, effort: string | null): Promise<SalaryRunState>
+    state(): Promise<SalaryRunState>
     cancel(): Promise<void>
   }
   chat: {

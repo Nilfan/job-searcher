@@ -74,6 +74,15 @@ import {
   type SearchResult
 } from '../../shared/search/result'
 import {
+  StoredSalaryBasisNote,
+  StoredSalaryResearch,
+  type SalaryAmount,
+  type SalaryKind,
+  type SalaryOutcome,
+  type SalaryResearch,
+  type SalaryResearchAnswer
+} from '../../shared/search/salary'
+import {
   JOB_STATUSES,
   type CompanyRecord,
   type DroppedJob,
@@ -101,6 +110,7 @@ import {
   STOP_REASONS
 } from '../../shared/types'
 import { briefFromFinding } from '../search/brief'
+import { findingValidity, WEAK_VALIDITY } from '../search/validity'
 import { jobUpdates } from '../search/updates'
 import { cleanTexts, normalizeCriteria } from '../search/criteria'
 import { DEFAULT_CRITERIA, DEFAULT_PREFERENCES } from '../search/defaults'
@@ -1330,8 +1340,11 @@ export class AppDb {
     batch: {
       result: SearchResult
       isDemo: boolean
-      /** "store" the job, or drop it with this candidate record (kept in Dropped jobs with the full finding). */
-      decide(job: JobFinding, stored: boolean): 'store' | RejectedCandidate
+      /**
+       * "store" the job; "example": store it outside the active selection (closed, wrong location), not counted as
+       * accepted; or drop it with this candidate record (kept in Dropped jobs with the full finding).
+       */
+      decide(job: JobFinding, stored: boolean): 'store' | 'example' | RejectedCandidate
       prompt: string | null
     },
     now = new Date()
@@ -1344,7 +1357,7 @@ export class AppDb {
       const entities: { jobId: number; change: 'new' | 'seen' }[] = []
       for (const job of batch.result.jobs) {
         const decision = batch.decide(job, this.isStoredJob(job, tx))
-        if (decision !== 'store') {
+        if (decision !== 'store' && decision !== 'example') {
           rejected.push(decision)
           findings.set(droppedKey(decision), job)
           continue
@@ -1352,7 +1365,7 @@ export class AppDb {
         const saved = this.upsertJob(runId, job, batch.isDemo, false, tx)
         entities.push({ jobId: saved.jobId, change: saved.change })
         stored++
-        if (saved.change === 'new') accepted++
+        if (saved.change === 'new' && decision === 'store') accepted++
       }
       this.recordDropped(runId, rejected, now, findings, tx)
       const r = batch.result
@@ -1427,6 +1440,7 @@ export class AppDb {
       .where(eq(runJobs.runId, id))
       .orderBy(asc(jobs.id))
       .all()
+    const salaries = this.salariesByJob(runJobRows.map((x) => x.job.id))
     const direction = this.orm
       .select({ brief: searchDirections.brief, plan: searchDirections.plan })
       .from(searchDirections)
@@ -1452,7 +1466,7 @@ export class AppDb {
       queries: Array.isArray(r.queries) ? r.queries : [],
       prompt: r.prompt,
       jobs: runJobRows.map((x): RunJob => ({
-        ...toJobRow(x.job),
+        ...toJobRow(x.job, salaries.get(x.job.id) ?? []),
         change: x.change === 'seen' ? 'seen' : 'new',
         updates: Array.isArray(x.updates) ? (x.updates as JobUpdate[]) : []
       })),
@@ -2017,7 +2031,7 @@ export class AppDb {
   /** One stored job, as the jobs list shows it; null when there is no such job. */
   getJob(id: number): JobRow | null {
     const r = this.orm.select().from(jobs).where(eq(jobs.id, id)).get()
-    return r ? toJobRow(r) : null
+    return r ? toJobRow(r, this.jobSalaries(id)) : null
   }
 
   /**
@@ -2076,15 +2090,10 @@ export class AppDb {
     at: string,
     userSetValidity = false
   ): void {
-    const validity: JobValidity =
-      finding.liveness.status === 'open_confirmed'
-        ? 'open'
-        : finding.liveness.status === 'closed'
-          ? 'closed'
-          : 'unconfirmed'
-    // A validity the user set by hand is replaced only by positive evidence (open or closed), never by
-    // "unconfirmed": a page that could not be checked says nothing about a job the user marked closed.
-    const keepUser = userSetValidity && validity === 'unconfirmed'
+    const validity = findingValidity(finding)
+    // A validity the user set by hand is replaced only by positive evidence (open, closed, wrong location), never
+    // by "unconfirmed" or "source unavailable": a page that could not be checked says nothing about such a job.
+    const keepUser = userSetValidity && WEAK_VALIDITY.includes(validity)
     tx.update(jobs)
       .set({
         companyId,
@@ -2127,28 +2136,90 @@ export class AppDb {
   }
 
   jobSalaries(jobId: number): SalaryFact[] {
-    return this.orm
+    return this.salariesByJob([jobId]).get(jobId) ?? []
+  }
+
+  /** Salary facts of these jobs (all jobs when null), in insertion order, keyed by job. */
+  private salariesByJob(jobIds: number[] | null, q: Executor = this.orm): Map<number, SalaryFact[]> {
+    const out = new Map<number, SalaryFact[]>()
+    if (jobIds && jobIds.length === 0) return out
+    const rows = q
       .select()
       .from(salaryFacts)
-      .where(eq(salaryFacts.jobId, jobId))
+      .where(jobIds ? inArray(salaryFacts.jobId, jobIds) : isNotNull(salaryFacts.jobId))
       .orderBy(asc(salaryFacts.id))
       .all()
-      .map((r) => ({
-        id: r.id,
-        kind: r.kind,
-        component: r.component,
-        min: r.min,
-        max: r.max,
-        currency: r.currency,
-        period: r.period,
-        country: r.country,
-        level: r.level,
-        sources: Array.isArray(r.sources) ? r.sources : [],
-        quote: r.quote,
-        checkedAt: r.checkedAt,
-        confidence: r.confidence,
-        origin: r.origin === 'research' ? 'research' : 'finding'
-      }))
+    for (const r of rows) {
+      const list = out.get(r.jobId!) ?? []
+      list.push(toSalaryFact(r))
+      out.set(r.jobId!, list)
+    }
+    return out
+  }
+
+  /** Stage 7: the job has salary information (from its posting or from earlier research). */
+  hasSalary(jobId: number, q: Executor = this.orm): boolean {
+    return Boolean(q.select({ id: salaryFacts.id }).from(salaryFacts).where(eq(salaryFacts.jobId, jobId)).get())
+  }
+
+  /**
+   * Stage 7: saves the salary research of one job, in one transaction. Checked again first: a job that got salary
+   * information meanwhile (a search found it in the posting) is left as it is ("skipped"). Each amount keeps its
+   * basis, source, quote, date and confidence; "insufficient" stores no amount. The brief, stars, note, status,
+   * dates and validity are never touched.
+   */
+  applySalaryResearch(
+    jobId: number,
+    answer: SalaryResearchAnswer,
+    model: string | null,
+    now = new Date()
+  ): SalaryOutcome | 'skipped' {
+    const at = now.toISOString()
+    return this.orm.transaction((tx) => {
+      if (!tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.id, jobId)).get()) throw appError('notFound')
+      if (this.hasSalary(jobId, tx)) return 'skipped'
+      const outcome = answer.outcome === 'found' && answer.amounts.length > 0 ? 'found' : 'insufficient'
+      if (outcome === 'found')
+        tx.insert(salaryFacts)
+          .values(
+            answer.amounts.map((a) => ({
+              jobId,
+              kind: RESEARCH_KIND[a.basis],
+              component: a.component,
+              min: a.min,
+              max: a.max,
+              currency: a.currency,
+              period: a.period,
+              country: a.country,
+              level: a.level,
+              sources: [{ url: a.sourceUrl, checkedAt: at }],
+              quote: a.quote,
+              checkedAt: at,
+              confidence: a.confidence,
+              basis:
+                a.basis === 'posting'
+                  ? null
+                  : {
+                      comparison: a.comparison,
+                      sample: a.sample,
+                      differences: a.differences,
+                      publishedAt: a.publishedAt
+                    },
+              origin: 'research' as const,
+              createdAt: at
+            }))
+          )
+          .run()
+      const research: SalaryResearch = { outcome, at, message: answer.explanation, model }
+      tx.update(jobs).set({ salaryResearch: research }).where(eq(jobs.id, jobId)).run()
+      return outcome
+    })
+  }
+
+  /** Stage 7: a failed salary research of one job; amounts stored earlier are kept. */
+  recordSalaryError(jobId: number, message: string, model: string | null, now = new Date()): void {
+    const research: SalaryResearch = { outcome: 'error', at: now.toISOString(), message, model }
+    this.orm.update(jobs).set({ salaryResearch: research }).where(eq(jobs.id, jobId)).run()
   }
 
   /** 1–5 stars or null to clear. Independent of validity, application status and the company's rating. */
@@ -2198,7 +2269,13 @@ export class AppDb {
   }
 
   listJobs(): JobRow[] {
-    return this.orm.select().from(jobs).orderBy(desc(jobs.lastSeenAt), desc(jobs.id)).all().map(toJobRow)
+    const salaries = this.salariesByJob(null)
+    return this.orm
+      .select()
+      .from(jobs)
+      .orderBy(desc(jobs.lastSeenAt), desc(jobs.id))
+      .all()
+      .map((r) => toJobRow(r, salaries.get(r.id) ?? []))
   }
 
   seenJobs(): SeenJob[] {
@@ -2289,7 +2366,7 @@ function parseWith<T>(
   return parsed.success ? parsed.data : null
 }
 
-function toJobRow(r: typeof jobs.$inferSelect): JobRow {
+function toJobRow(r: typeof jobs.$inferSelect, salaries: SalaryFact[] = []): JobRow {
   return {
     id: r.id,
     company: r.company,
@@ -2310,9 +2387,38 @@ function toJobRow(r: typeof jobs.$inferSelect): JobRow {
     validity: JOB_VALIDITY.find((v) => v === r.validity) ?? 'unchecked',
     validitySource: r.validitySource === 'user' ? 'user' : 'search',
     validityReason: r.validityReason,
-    brief: parseWith(JobBrief, r.brief)
+    brief: parseWith(JobBrief, r.brief),
+    salaries,
+    salaryResearch: parseWith(StoredSalaryResearch, r.salaryResearch)
   }
 }
+
+function toSalaryFact(r: typeof salaryFacts.$inferSelect): SalaryFact {
+  return {
+    id: r.id,
+    kind: r.kind,
+    component: r.component,
+    min: r.min,
+    max: r.max,
+    currency: r.currency,
+    period: r.period,
+    country: r.country,
+    level: r.level,
+    sources: Array.isArray(r.sources) ? r.sources : [],
+    quote: r.quote,
+    checkedAt: r.checkedAt,
+    confidence: r.confidence,
+    origin: r.origin === 'research' ? 'research' : 'finding',
+    basis: parseWith(StoredSalaryBasisNote, r.basis)
+  }
+}
+
+/** Stage 7: how a researched amount is stored. A posting amount found by research is still the posting's. */
+const RESEARCH_KIND = {
+  posting: 'job_posting_range',
+  comparable_role: 'comparable_role',
+  regional: 'market_reference'
+} as const satisfies Record<SalaryAmount['basis'], SalaryKind>
 
 function toCompanyRecord(r: typeof companies.$inferSelect, jobCount: number): CompanyRecord {
   return {

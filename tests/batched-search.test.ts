@@ -299,3 +299,58 @@ describe('Stage 6: compact context', () => {
     expect(adapter.prompts).toHaveLength(0)
   })
 })
+
+describe('Stage 7: checking postings', () => {
+  const closed = (n: number) =>
+    makeJob({
+      company: `Closed ${n}`,
+      url: `https://jobs.ashbyhq.com/closed/${n}`,
+      atsJobId: `closed-${n}`,
+      liveness: { status: 'closed', reason: 'No longer accepting applications', evidence: [] }
+    })
+
+  it('a closed job is stored as an example, outside the limit and the active selection', async () => {
+    const { s } = service([makeResult([closed(1), job(1), job(2)])])
+    const run = await runWith(s, (d) => (d.maxJobs = 2))
+    expect(run.stopReason).toBe('limit')
+    const stored = db.listJobs()
+    expect(stored.map((j) => j.company).sort()).toEqual(['Closed 1', 'Company 1', 'Company 2'])
+    expect(stored.find((j) => j.company === 'Closed 1')?.validity).toBe('closed')
+    // Two places, both used by open jobs: the closed one did not take a place.
+    expect(run.rejected.filter((r) => r.reason === 'over_limit')).toHaveLength(0)
+  })
+
+  it('tells closed, wrong location, unavailable source and unconfirmed apart', () => {
+    const save = (n: number, over: Parameters<typeof makeJob>[0]) =>
+      db.getJob(
+        db.upsertJob(null, makeJob({ url: `https://x.example/${n}`, atsJobId: `x${n}`, ...over }), false).jobId
+      )!
+    const live = (status: JobFinding['liveness']['status']) => ({ status, reason: 'r', evidence: [] })
+    expect(save(1, { liveness: live('closed') }).validity).toBe('closed')
+    expect(save(2, { liveness: live('source_unavailable') }).validity).toBe('source_unavailable')
+    expect(save(3, { liveness: live('unconfirmed') }).validity).toBe('unconfirmed')
+    expect(
+      save(4, {
+        countryFits: [
+          { country: 'Germany', status: 'not_eligible', reasons: ['US only'], evidence: [] },
+          { country: 'Armenia', status: 'not_eligible', reasons: ['US only'], evidence: [] }
+        ]
+      }).validity
+    ).toBe('wrong_location')
+    expect(save(5, {}).validity).toBe('open')
+  })
+
+  it('the brief takes level, team, responsibilities and conditions from the posting; the rest stays unknown', () => {
+    const id = db.upsertJob(null, makeJob({ posting: { ...job(1).posting, unknowns: ['salary'] } }), false).jobId
+    const brief = db.getJob(id)!.brief!
+    expect(brief).toMatchObject({
+      level: 'Senior',
+      team: 'Tracing UI',
+      responsibilities: ['Build the trace waterfall'],
+      conditions: ['Hybrid, 2 days in Berlin'],
+      autonomy: null
+    })
+    expect(brief.unknowns).toEqual(expect.arrayContaining(['autonomy', 'salary']))
+    expect(brief.unknowns).not.toContain('level')
+  })
+})

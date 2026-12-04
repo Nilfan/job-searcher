@@ -142,7 +142,7 @@ export function verificationSteps(now: string, countries: string[]): string {
     ? `7. Company links to the excluded countries (company level, public corporate sources only: official site, imprint, about/careers/office pages, official filings, reputable press about the company). Fill "countryTies" with exactly one entry per country, in this order: ${countryList(countries)}. "country" is the code. "confirmed" only when a source states the company's origin (founded or headquartered there), an office, or an engineering center in that country; list the confirmed kinds in "links" and give the evidence. Otherwise "no_evidence_found" (you checked and found nothing) or "unverified" (sources unavailable or unclear), with empty "links". Never infer a link from employees' nationality or names, the website's language, or the product being sold or available in the country. Do not research individual employees.`
     : '7. "countryTies" is an empty list: no country rule is set.'
   return `1. Open the official employer or ATS URL (Ashby, Greenhouse, Lever, SmartRecruiters, Workday, Personio, company careers page). Aggregators are for discovery only.
-2. Read responsibilities and requirements; judge the real frontend share. List the role's tech stack in "techStack".
+2. Read responsibilities and requirements; judge the real frontend share from them ("frontendShare" level with evidence; never a guessed percentage). List the role's tech stack in "techStack". Fill "posting" from the posting itself: the stated level, team or product area, main responsibilities and conditions (contract, on-site days, travel, relocation). Leave what the posting does not say null or empty and name it in "posting.unknowns" (e.g. "level", "team", "salary").
 3. Check the location of this specific role.
 4. Check salary and its exact meaning:
    - keep currency, period, component (base / bonus / equity / total_compensation / b2b_rate) and country for every amount;
@@ -150,7 +150,7 @@ export function verificationSteps(now: string, countries: string[]): string {
    - never move a US range to another country;
    - auto-generated aggregator estimates are not evidence; do not include them.
 5. Work authorization: "sponsors_visa" only if the post or official page says the company sponsors or hires candidates who need a permit; "requires_existing_right_to_work" if it demands it; otherwise "not_disclosed". No relocation package is NOT a refusal to sponsor. The candidate paying for relocation does NOT satisfy a right-to-work requirement.
-6. Liveness: "open_confirmed" only with positive evidence (listed on the employer ATS today, an apply form that accepts applications). A 403, timeout, empty or JavaScript-only page is "unconfirmed", never "closed". "closed" needs positive evidence (e.g. "no longer accepting applications", removed from a working ATS board).
+6. Liveness: "open_confirmed" only with positive evidence (listed on the employer ATS today, an apply form that accepts applications). A posting you read without such evidence is "unconfirmed". A posting you could not open (403, timeout, empty or JavaScript-only page) is "source_unavailable", never "closed". "closed" needs positive evidence (e.g. "no longer accepting applications", removed from a working ATS board). A closed role that otherwise fits well may still be reported with liveness "closed": the app keeps it as an example, outside the selection and the job limit; otherwise put it in "rejected" with reason "closed".
 ${ties}
 8. Every claim needs evidence: URL, a short verbatim quote, and checkedAt = ${now}.
 9. If a search snippet contradicts the page itself, trust the page.
@@ -215,7 +215,7 @@ export function buildNextBatchPrompt(input: NextBatchInput): string {
   return `Batch ${input.n} of at most ${input.maxBatches}. Continue the same search with the same candidate, rules, blacklist and output schema as above.
 
 - Places left: ${input.remaining} of the job limit ${input.maxJobs}. Report at most ${input.remaining} new matching, verified role(s); fewer (including zero) is fine.
-- New roles accepted in this run so far (never report them again, nor as "already_seen"):
+- Roles stored in this run so far (never report them again, nor as "already_seen"):
 ${data(input.accepted)}
 - Directions done so far:
 ${data(input.directions)}

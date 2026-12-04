@@ -5,8 +5,9 @@ const uniq = (items: string[]) => [...new Set(items.map((s) => s.trim()).filter(
 
 /**
  * A brief built only from a stored search finding: no web request, nothing guessed.
- * Fields the finding does not cover (level, team, responsibilities, autonomy, conditions) stay unknown.
- * Salary is not part of the brief; it is stored as salary facts.
+ * Stage 7: level, team, responsibilities and conditions come from the posting facts the search read on the
+ * employer's page; what the posting does not say stays unknown, with the facts the search named as unknown.
+ * Autonomy is never inferred. Salary is not part of the brief; it is stored as salary facts.
  */
 export function briefFromFinding(finding: JobFinding, briefedAt: string): JobBrief {
   const evidence = [
@@ -26,23 +27,24 @@ export function briefFromFinding(finding: JobFinding, briefedAt: string): JobBri
   const brief: JobBrief = {
     role: finding.title.trim() || null,
     locations: finding.locations,
-    level: null,
+    level: finding.posting.level?.trim() || null,
     techStack: uniq(finding.techStack),
     product: finding.productFit.domain.trim() || null,
-    team: null,
-    responsibilities: [],
+    team: finding.posting.team?.trim() || null,
+    responsibilities: uniq(finding.posting.responsibilities),
     frontendTasks: finding.productFit.userScenario ? [finding.productFit.userScenario] : [],
     frontendBackend: finding.frontendShare,
     autonomy: null,
     // Requirements the search compared with the resume: the met ones and the missing ones.
     requirements: uniq([...finding.experienceMatch.matches.map((m) => m.requirement), ...finding.experienceMatch.gaps]),
-    conditions: [],
+    conditions: uniq(finding.posting.conditions),
     sources,
     briefedAt,
     unknowns: [],
     origin: 'finding'
   }
-  brief.unknowns = unknownFields(brief)
+  // Empty fields, then anything else the search looked for in the posting and did not find (e.g. salary).
+  brief.unknowns = uniq([...unknownFields(brief), ...finding.posting.unknowns])
   return brief
 }
 
