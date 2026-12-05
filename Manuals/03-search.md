@@ -1,5 +1,7 @@
 # Searching for jobs
 
+**English** · [Русский](ru/03-search.md)
+
 [README](../README.md) · Previous: [About me & resume](02-profile-and-resume.md) · Next: [Jobs](04-jobs.md)
 
 A search researches new vacancies and checks them against your saved profile and the choices for that run. It is not a keyword scraper: it checks the actual work, location and evidence at employer sources.

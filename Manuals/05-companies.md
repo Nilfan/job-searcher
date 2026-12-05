@@ -1,5 +1,7 @@
 # Companies: facts, interest and preferences
 
+**English** · [Русский](ru/05-companies.md)
+
 [README](../README.md) · Previous: [Jobs](04-jobs.md)
 
 Company cards help you separate “I like this employer's product” from “this particular vacancy suits me.” Searches add employers automatically; you can also build your own research list.

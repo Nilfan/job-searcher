@@ -1,5 +1,7 @@
 # AI accounts
 
+**English** · [Русский](ru/01-ai-accounts.md)
+
 [README](../README.md) · Next: [About me & resume](02-profile-and-resume.md)
 
 Connect the account whose allowance you want to use. You can keep ChatGPT and Claude connected at the same time; the selected account is the default for AI work, and some task dialogs let you choose another for that task.

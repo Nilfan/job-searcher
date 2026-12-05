@@ -1,5 +1,7 @@
 # About me & resume
 
+**English** · [Русский](ru/02-profile-and-resume.md)
+
 [README](../README.md) · Previous: [AI accounts](01-ai-accounts.md) · Next: [Search](03-search.md)
 
 This page separates **your experience**, **your wishes**, and **conditions a job must satisfy**. Open a block by clicking its heading. Use **Save** for changes to resume text, wishes and rules; collapsing a block does not save it. Uploads and interest-area changes take effect immediately.

@@ -1,5 +1,7 @@
 # Job Searcher
 
+**English** · [Русский](README.ru.md)
+
 Find relevant jobs, understand why they fit, and keep your search in one place. Job Searcher is a local desktop app that researches vacancies with **your ChatGPT or Claude subscription**, checks employer sources, and saves the results with evidence.
 
 Your resume describes what you can do. Your rules define what is acceptable. Your ratings and notes help build preferences for what you actually want to do next.

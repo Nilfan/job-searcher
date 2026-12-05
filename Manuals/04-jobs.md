@@ -1,5 +1,7 @@
 # Jobs: results, feedback and applications
 
+**English** · [Русский](ru/04-jobs.md)
+
 [README](../README.md) · Previous: [Search](03-search.md) · Next: [Companies](05-companies.md)
 
 Use Jobs both as your application tracker and as a source of examples for future searches. Your interest, application status and the validity of a posting are separate things.
