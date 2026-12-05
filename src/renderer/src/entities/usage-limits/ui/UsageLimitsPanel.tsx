@@ -4,10 +4,16 @@ import { windowLevel } from '../model/levels'
 import type { UsageLimitsData } from '../model/useUsageLimits'
 import { WarningIcon } from './WarningIcon'
 
-/** Plan usage bars next to the model picker: how much of each window is used, and a warning when little is left. */
-export function UsageLimitsPanel(props: UsageLimitsData) {
+/**
+ * Plan usage bars next to the model picker: how much of each window is used, and a warning when little is left.
+ * Plan 8.2: also Claude's (`provider="claude"`): read from the last answer, so no refresh and a line saying when.
+ */
+export function UsageLimitsPanel(
+  props: Omit<UsageLimitsData, 'refresh'> & { refresh?: () => Promise<void>; provider?: 'openai' | 'claude' }
+) {
   const { t, locale } = useI18n()
   const { state, loading, refresh } = props
+  const claude = props.provider === 'claude'
 
   const label = (w: LimitWindow) => {
     if (w.durationMins === 300) return t('limits.fiveHour')
@@ -34,16 +40,25 @@ export function UsageLimitsPanel(props: UsageLimitsData) {
           {t('limits.title')}
           {state?.state === 'ok' && state.limits.planType === 'demo' && <span className="badge demo">demo</span>}
         </span>
-        <button
-          className="icon small"
-          onClick={() => void refresh()}
-          disabled={loading}
-          title={t('limits.refresh')}
-          aria-label={t('limits.refresh')}
-        >
-          ↻
-        </button>
+        {refresh && (
+          <button
+            className="icon small"
+            onClick={() => void refresh()}
+            disabled={loading}
+            title={t('limits.refresh')}
+            aria-label={t('limits.refresh')}
+          >
+            ↻
+          </button>
+        )}
       </div>
+      {claude && state?.state === 'ok' && (
+        <div className="hint">
+          {t('limits.claude.asOf', {
+            time: new Date(state.limits.checkedAt).toLocaleString(locale, { dateStyle: 'short', timeStyle: 'short' })
+          })}
+        </div>
+      )}
 
       {state === null || (loading && state.state !== 'ok') ? (
         <div className="hint">{t('limits.loading')}</div>
@@ -61,8 +76,8 @@ export function UsageLimitsPanel(props: UsageLimitsData) {
           const used = Math.round(w.usedPercent)
           const tip =
             level === 'exhausted'
-              ? t('limits.exhaustedTip', { time: resets(w) || '—' })
-              : t('limits.lowTip', { left: 100 - used })
+              ? t(claude ? 'limits.claude.exhaustedTip' : 'limits.exhaustedTip', { time: resets(w) || '—' })
+              : t(claude ? 'limits.claude.lowTip' : 'limits.lowTip', { left: 100 - used })
           return (
             <div key={i} className={`limit ${level}`}>
               <div className="limit-row">

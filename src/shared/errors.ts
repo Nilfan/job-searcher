@@ -60,7 +60,9 @@ export const ERROR_CODES = [
   // Plan 9.1: the resume summary.
   'summaryEmpty',
   'summaryTooLong',
-  'summaryNeedsResume'
+  'summaryNeedsResume',
+  // Plan 8.2: Claude Code is not found, not signed in, or not signed in with a claude.ai subscription.
+  'claudeUnavailable'
 ] as const
 
 export type ErrorCode = (typeof ERROR_CODES)[number]

@@ -71,6 +71,29 @@ export interface ChatSettings {
   reasoningEffort: string | null
 }
 
+/**
+ * Plan 8.2 (technical part): the AI accounts the app knows. "openai" = ChatGPT through the Codex SDK (every feature);
+ * "claude" = the user's own Claude Code CLI with their claude.ai sign-in (the test chat only, for now).
+ */
+export const AI_PROVIDERS = ['openai', 'claude'] as const
+export type AiProvider = (typeof AI_PROVIDERS)[number]
+
+/**
+ * The user's installed Claude Code CLI and its sign-in, read with `claude --version` and `claude auth status`. The app
+ * never signs in for the user and never reads credentials; only these fields are kept.
+ */
+export type ClaudeStatus =
+  | { state: 'not_found' }
+  | { state: 'signed_out'; version: string | null; source: string }
+  | { state: 'signed_in'; version: string | null; source: string; subscription: string | null }
+  /** Signed in, but not with a claude.ai subscription (an API key, Console or a cloud provider): not used. */
+  | { state: 'rejected'; version: string | null; source: string; authMethod: string | null; apiProvider: string | null }
+  | { state: 'error'; detail: string }
+  /** Plan 8.2: the user disconnected Claude from this app; their Claude Code sign-in is not touched. */
+  | { state: 'disconnected' }
+  /** `claude auth login` (the official browser sign-in) is running, started by the user. */
+  | { state: 'logging_in' }
+
 export const LANGUAGES = ['en', 'ru'] as const
 export type Language = (typeof LANGUAGES)[number]
 
@@ -477,7 +500,8 @@ export interface RunSummary {
   launch: RunLaunch | null
   status: RunStatus
   trigger: RunTrigger
-  adapter: 'codex' | 'fake'
+  /** Plan 8.2: "claude" = the run used the Claude account. */
+  adapter: 'codex' | 'claude' | 'fake'
   model: string | null
   startedAt: string
   finishedAt: string | null
@@ -523,6 +547,10 @@ export type AppEvent =
   | { type: 'search_finished'; run: RunSummary }
   | { type: 'schedules_changed' }
   | { type: 'limits_changed'; limits: LimitsState }
+  /** Plan 8.2: the sign-in page URL printed by `claude auth login`, if it printed one. */
+  | { type: 'claude_login_url'; url: string }
+  /** Plan 8.2: Claude's subscription limits, as the CLI reported them with the last answer. */
+  | { type: 'claude_limits_changed'; limits: LimitsState }
   /** Jobs changed outside a search (e.g. a dropped job was added). */
   | { type: 'jobs_changed' }
   /** Company cards changed (added, rated, status), from any window. */
@@ -579,6 +607,12 @@ export interface AppApi {
     set(settings: ChatSettings): Promise<ChatSettings>
     getLanguage(): Promise<Language>
     setLanguage(language: Language): Promise<Language>
+    /** Plan 8.2: which account the test chat uses; switching sends nothing and needs no new sign-in. */
+    getProvider(): Promise<AiProvider>
+    setProvider(provider: AiProvider): Promise<AiProvider>
+    /** Model and reasoning effort for Claude, kept apart from the ChatGPT ones. */
+    getClaudeChat(): Promise<ChatSettings>
+    setClaudeChat(settings: ChatSettings): Promise<ChatSettings>
     getTheme(): Promise<Theme>
     /** Applies at once to the whole window, native controls included. */
     setTheme(theme: Theme): Promise<Theme>
@@ -603,7 +637,12 @@ export interface AppApi {
      * Plan 9.1: makes the resume summary from the saved resume (offline: no web search), with the model and effort
      * chosen in the dialog, and saves it in place of the earlier one. A failure or cancel keeps the earlier summary.
      */
-    summarizeResume(choice: { model: string | null; effort: string | null }): Promise<ResumeSummaryResult>
+    summarizeResume(choice: {
+      model: string | null
+      effort: string | null
+      /** Plan 8.2: missing = the account selected in the menu. */
+      provider?: AiProvider
+    }): Promise<ResumeSummaryResult>
     cancelSummary(): Promise<void>
     /** Plan 9.1: the user checked an outdated summary against the changed resume and keeps it as it is. */
     markSummaryCurrent(): Promise<ProfileData>
@@ -742,7 +781,14 @@ export interface AppApi {
      * `updateExisting` it also researches complete companies and replaces basic fields and stack with valid new
      * values; notes, ratings and statuses never change.
      */
-    fill(ids: number[], model: string | null, effort: string | null, updateExisting: boolean): Promise<FillRunState>
+    /** Plan 8.2: `provider` missing = the account selected in the menu. */
+    fill(
+      ids: number[],
+      model: string | null,
+      effort: string | null,
+      updateExisting: boolean,
+      provider?: AiProvider
+    ): Promise<FillRunState>
     state(): Promise<FillRunState>
     cancel(): Promise<void>
   }
@@ -757,9 +803,34 @@ export interface AppApi {
      * Researches published pay for the queued jobs without salary information, one web lookup each; with `refresh`
      * also those whose salary is known (kept until a new answer finds amounts).
      */
-    fill(ids: number[], model: string | null, effort: string | null, refresh: boolean): Promise<SalaryRunState>
+    fill(
+      ids: number[],
+      model: string | null,
+      effort: string | null,
+      refresh: boolean,
+      provider?: AiProvider
+    ): Promise<SalaryRunState>
     state(): Promise<SalaryRunState>
     cancel(): Promise<void>
+  }
+  claude: {
+    /** The CLI and its sign-in; `refresh` checks again instead of returning the last result. No model request. */
+    status(refresh?: boolean): Promise<ClaudeStatus>
+    /**
+     * Starts the official `claude auth login` (browser sign-in) on the user's click; resolves with the new status when
+     * it ends. The app never sees credentials.
+     */
+    login(): Promise<ClaudeStatus>
+    cancelLogin(): Promise<void>
+    /** Stops or resumes this app's use of Claude; the user's Claude Code sign-in is not changed. */
+    setConnected(connected: boolean): Promise<ClaudeStatus>
+    /** The models the CLI accepts by alias, with their reasoning levels. */
+    models(): Promise<ModelInfo[]>
+    /**
+     * Claude's subscription limits from the last answer (the CLI reports them only with a request; nothing is read
+     * otherwise). `none` until the first answer, and once every reported window has reset.
+     */
+    limits(): Promise<LimitsState>
   }
   chat: {
     send(text: string): Promise<void>

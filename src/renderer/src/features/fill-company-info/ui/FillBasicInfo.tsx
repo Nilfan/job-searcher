@@ -1,10 +1,12 @@
 import { useState } from 'react'
 import type { FillPlan } from '@contract/search/company-info-constants'
-import { findModel, lowestEffort, suggestLightModel, useChatSettings, useModels } from '@/entities/codex-model'
+import type { AiProvider } from '@contract/types'
+import { claudeDefaults, useAccountOptions, useAiProvider } from '@/entities/ai-provider'
+import { lowestEffort, suggestLightModel, useChatSettings, useModels } from '@/entities/codex-model'
 import { planCompanyFill, startCompanyFill, useCompanyFill } from '@/entities/company'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
-import { ownClose, useModalDialog } from '@/shared/ui'
+import { AccountModelSelect, ownClose, useModalDialog, type AccountChoice } from '@/shared/ui'
 import { useAiBusy } from '@/entities/ai-activity'
 
 /**
@@ -16,12 +18,14 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
   const { t } = useI18n()
   const { signedIn } = useSession()
   const { models } = useModels(signedIn)
+  const ai = useAiProvider()
+  const accounts = useAccountOptions({ ready: signedIn, models })
   const { settings } = useChatSettings()
   const run = useCompanyFill()
-  const ai = useAiBusy('company_info')
+  const busy = useAiBusy('company_info')
   const [plan, setPlan] = useState<FillPlan | null>(null)
-  const [model, setModel] = useState<string>('')
-  const [effort, setEffort] = useState<string>('')
+  /** Plan 8.2: the account of this task, with its own model and effort. */
+  const [choice, setChoice] = useState<AccountChoice>({ provider: 'openai', model: null, effort: null })
   const [error, setError] = useState<string | null>(null)
   /** "Update existing information": off on every new opening. */
   const [update, setUpdate] = useState(false)
@@ -32,9 +36,8 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
     setUpdate(false)
     try {
       const next = await planCompanyFill(props.ids, false)
-      const m = suggestLightModel(models, settings.model)
-      setModel(m?.slug ?? '')
-      setEffort(lowestEffort(m) ?? '')
+      // The account selected in the menu, with a light model suggested for short lookups.
+      setChoice({ provider: ai.provider ?? 'openai', ...lightFor(ai.provider ?? 'openai') })
       setPlan(next)
     } catch (e) {
       setError(translateError(t, e))
@@ -57,20 +60,26 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
     const updateExisting = plan.updateExisting
     setPlan(null)
     props.onStarted?.()
-    startCompanyFill(ids, model || null, effort || null, updateExisting).catch((e: unknown) =>
+    startCompanyFill(ids, choice.model, choice.effort, updateExisting, choice.provider).catch((e: unknown) =>
       setError(translateError(t, e))
     )
   }
 
-  const current = findModel(models, model)
+  /** A light model for short lookups: a mini/nano one for ChatGPT, Haiku at low effort for Claude. */
+  function lightFor(provider: AiProvider) {
+    if (provider === 'claude') return claudeDefaults('light', ai.claudeSettings)
+    const m = suggestLightModel(models, settings.model)
+    return { model: m?.slug ?? null, effort: lowestEffort(m) }
+  }
+  const chosenReady = accounts.find((a) => a.id === choice.provider)?.ready ?? false
   const field = (f: string) => t(`companies.field.${f}` as MessageKey)
 
   return (
     <>
       <button
         className="primary"
-        disabled={run.running || props.ids.length === 0 || ai.blocked}
-        title={ai.reason ?? (props.ids.length === 0 ? t('fill.selectFirst') : undefined)}
+        disabled={run.running || props.ids.length === 0 || busy.blocked}
+        title={busy.reason ?? (props.ids.length === 0 ? t('fill.selectFirst') : undefined)}
         onClick={() => void open()}
       >
         {t('fill.button')}
@@ -117,35 +126,13 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
               <div className="warn-box">{t('fill.nothing')}</div>
             ) : (
               <div className="picker fill-model">
-                <label>
-                  {t('models.model')}
-                  <select
-                    value={model}
-                    disabled={models.length === 0}
-                    onChange={(e) => {
-                      setModel(e.target.value)
-                      setEffort(lowestEffort(findModel(models, e.target.value)) ?? '')
-                    }}
-                  >
-                    <option value="">{t('models.default')}</option>
-                    {models.map((m) => (
-                      <option key={m.slug} value={m.slug} title={m.description}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('models.effort')}
-                  <select value={effort} disabled={!current} onChange={(e) => setEffort(e.target.value)}>
-                    <option value="">{t('models.effortDefault')}</option>
-                    {current?.efforts.map((e) => (
-                      <option key={e.effort} value={e.effort} title={e.description}>
-                        {e.effort}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <AccountModelSelect
+                  variant="picker"
+                  accounts={accounts}
+                  value={choice}
+                  onChange={setChoice}
+                  defaultsFor={lightFor}
+                />
                 <span className="hint">{t('fill.modelHint')}</span>
               </div>
             )}
@@ -155,8 +142,8 @@ export function FillBasicInfo(props: { ids: number[]; onStarted?(): void }) {
               </button>
               <button
                 className="primary"
-                disabled={plan.targets.length === 0 || ai.blocked}
-                title={ai.reason}
+                disabled={plan.targets.length === 0 || busy.blocked || !chosenReady}
+                title={busy.reason}
                 onClick={start}
               >
                 {t('fill.start', { n: plan.targets.length })}

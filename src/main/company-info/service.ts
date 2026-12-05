@@ -13,7 +13,7 @@ import {
   type FillPlan,
   type FillRunState
 } from '../../shared/search/company-info'
-import type { Language } from '../../shared/types'
+import type { Language, AiProvider } from '../../shared/types'
 import type { AppDb } from '../db'
 import type { AiGate } from '../ai-gate'
 import type { ResearchAdapter } from '../search/adapters'
@@ -23,12 +23,13 @@ import { parseCompanyInfoOutput } from './validate'
 
 const DEFAULT_TIMEOUT_MS = 4 * 60_000
 /** Errors after which the next companies would fail the same way: the run stops. */
-const STOP_RUN = new Set(['usageLimit', 'notLoggedIn', 'signInFirst'])
+const STOP_RUN = new Set(['usageLimit', 'notLoggedIn', 'signInFirst', 'claudeUnavailable'])
 
 export interface CompanyInfoServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
-  canUse: () => Promise<boolean>
+  /** Sign-in check of an account (default: the one selected in the menu). */
+  canUse: (provider?: AiProvider) => Promise<boolean>
   language?: () => Language
   /** Limit for one company (search, pages and the answer). */
   timeoutMs?: number
@@ -109,7 +110,7 @@ export class CompanyInfoService {
    */
   async fill(
     ids: number[],
-    choice: { model: string | null; effort: string | null },
+    choice: { model: string | null; effort: string | null; provider?: AiProvider },
     updateExisting = false
   ): Promise<FillRunState> {
     const { adapter } = this.deps
@@ -125,7 +126,7 @@ export class CompanyInfoService {
     // Claimed before the first await, so nothing else can start a ChatGPT request meanwhile.
     const release = this.deps.gate?.claim('company_info') ?? (() => {})
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse(choice.provider))) throw appError('signInFirst')
       if (this.state.running) throw appError('companyInfoBusy')
     } catch (e) {
       release()
@@ -169,7 +170,7 @@ export class CompanyInfoService {
 
   private async fillOne(
     target: { id: number; name: string; missing: BasicField[] },
-    choice: { model: string | null; effort: string | null },
+    choice: { model: string | null; effort: string | null; provider?: AiProvider },
     run: AbortController,
     updateExisting: boolean
   ): Promise<void> {
@@ -193,7 +194,12 @@ export class CompanyInfoService {
     try {
       const known: Partial<Record<BasicField, string>> = {}
       for (const f of BASIC_FIELDS) if (company[f]) known[f] = company[f]!
-      const session = adapter.startSession({ web: 'live', model: choice.model, effort: choice.effort })
+      const session = adapter.startSession({
+        web: 'live',
+        model: choice.model,
+        effort: choice.effort,
+        provider: choice.provider
+      })
       const schema = companyInfoJsonSchema()
       const prompt = buildCompanyInfoPrompt(
         { name: company.name, known, missing, update: updateExisting },

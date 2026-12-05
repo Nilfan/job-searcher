@@ -38,12 +38,20 @@ import {
   type CompanyListEntry,
   type SearchRequest
 } from '../../shared/search/request'
-import { RESUME_MAX_CHARS, RESUME_SUMMARY_MAX_CHARS, WISHES_MAX_CHARS } from '../../shared/types'
+import {
+  AI_PROVIDERS,
+  RESUME_MAX_CHARS,
+  RESUME_SUMMARY_MAX_CHARS,
+  WISHES_MAX_CHARS,
+  type AiProvider
+} from '../../shared/types'
 import { companyKey, type AppDb } from '../db'
 import { normalizeCriteria } from './criteria'
 
 /** Settings that are not in the database: the model of the run and the language of the answer. */
 export interface LaunchDefaults {
+  /** Plan 8.2: the account selected in the menu, with its own model and effort. */
+  provider: AiProvider
   model: string | null
   effort: string | null
   language: 'en' | 'ru'
@@ -134,6 +142,7 @@ export function savedLaunchParams(db: AppDb, defaults: LaunchDefaults): LaunchPa
     seenJobs: { include: true, items: db.seenJobs() },
     history: { include: true, items: db.recentDirections(DIRECTION_HISTORY) },
     direction: { mode: 'auto', text: '', options: [], picked: [], optionsFor: null },
+    provider: defaults.provider,
     model: defaults.model,
     effort: defaults.effort,
     language: defaults.language
@@ -347,6 +356,7 @@ export function normalizeLaunchParams(input: unknown, saved: LaunchParams, forRu
     seenJobs: { include: bool(seen.include), items: saved.seenJobs.items },
     history: { include: bool(history.include), items: saved.history.items },
     direction: dir,
+    provider: AI_PROVIDERS.find((p) => p === v.provider) ?? saved.provider,
     model: str(v.model, 100) || null,
     effort: str(v.effort, 40) || null,
     language: v.language === 'ru' ? 'ru' : 'en'

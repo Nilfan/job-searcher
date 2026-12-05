@@ -9,8 +9,10 @@ import type { JobValidity } from '../shared/search/records'
 import type { InterestAreaInput } from '../shared/search/interest-areas'
 import { BASIC_FIELDS, type BasicField } from '../shared/search/company-info-constants'
 import {
+  AI_PROVIDERS,
   LANGUAGES,
   THEMES,
+  type AiProvider,
   type AppEvent,
   type ChatSettings,
   type JobDateField,
@@ -24,6 +26,10 @@ import {
 import { CodexAuth } from './auth'
 import { AiGate } from './ai-gate'
 import { CodexChat } from './codex-chat'
+import { ClaudeResearchAdapter, ProviderRouter } from './claude-code/adapter'
+import { ClaudeChat } from './claude-code/chat'
+import { ClaudeLimitsStore } from './claude-code/limits'
+import { CLAUDE_MODELS, ClaudeAccount } from './claude-code/status'
 import { codexEnv } from './codex-cli'
 import { AppDb } from './db'
 import { listModels } from './models'
@@ -201,16 +207,61 @@ app.whenReady().then(() => {
   // One ChatGPT request at a time across the app; every window shows what is running.
   const gate = new AiGate((activity) => broadcast({ type: 'ai_activity', activity }))
   const chat = new CodexChat({ ...baseThread, ...threadOptionsFrom(settings.get()) }, codex, gate)
+  // Plan 8.2 (technical part): the test chat through the user's own Claude Code and claude.ai subscription.
+  const claude = new ClaudeAccount({
+    connected: () => settings.getClaudeConnected(),
+    setConnected: (connected) => settings.setClaudeConnected(connected)
+  })
+  const claudeLimits = new ClaudeLimitsStore(join(userData, 'claude-limits.json'))
+  /** Claude's limits arrive with its answers (chat and every other task). */
+  const onClaudeRateLimit = (info: unknown) => {
+    void claude.status().then((s) => {
+      const limits = claudeLimits.update(info, s.state === 'signed_in' ? s.subscription : null)
+      if (limits) broadcast({ type: 'claude_limits_changed', limits })
+    })
+  }
+  const claudeChat = new ClaudeChat({
+    onRateLimit: onClaudeRateLimit,
+    binary: () => claude.usablePath(),
+    settings: () => settings.getClaude(),
+    workDir: join(userData, 'claude-work'),
+    gate
+  })
+  // Plan 8.2: every AI task runs on the account selected in the menu, or on the one its own dialog chose.
+  const research = new ProviderRouter(
+    {
+      openai: new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+      claude: new ClaudeResearchAdapter({
+        binary: () => claude.usablePath(),
+        settings: () => settings.getClaude(),
+        workDir: join(userData, 'claude-work'),
+        onRateLimit: onClaudeRateLimit
+      })
+    },
+    () => settings.getProvider()
+  )
+  /** The model settings of the account selected in the menu. */
+  const accountSettings = () => (settings.getProvider() === 'claude' ? settings.getClaude() : settings.get())
+  /**
+   * Is the account ready (default: the one selected in the menu)? Claude reports its own reason (not found, signed
+   * out, not a subscription, disconnected) instead of "sign in with ChatGPT".
+   */
+  const canUseAccount = async (provider?: AiProvider): Promise<boolean> => {
+    if ((provider ?? settings.getProvider()) === 'claude') {
+      if (!(await claude.usablePath())) throw appError('claudeUnavailable')
+      return true
+    }
+    return auth.canUse()
+  }
   const search = new SearchService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter(undefined, 1500)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
-    model: () => (DEMO_MODE ? null : settings.get().model),
-    effort: () => (DEMO_MODE ? null : settings.get().reasoningEffort),
+    adapter: DEMO_MODE ? new FakeResearchAdapter(undefined, 1500) : research,
+    model: () => (DEMO_MODE ? null : accountSettings().model),
+    effort: () => (DEMO_MODE ? null : accountSettings().reasoningEffort),
+    provider: () => settings.getProvider(),
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onStarted: (_runId, trigger) => broadcast({ type: 'search_started', trigger }),
     onFinished: (run) => {
       broadcast({ type: 'search_finished', run })
@@ -220,10 +271,8 @@ app.whenReady().then(() => {
   // Stage 5: "Choose directions" in the search dialog, offline.
   const directions = new DirectionService({
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter(() => demoDirectionAnswer(), 1000)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
-    canUse: () => auth.canUse()
+    adapter: DEMO_MODE ? new FakeResearchAdapter(() => demoDirectionAnswer(), 1000) : research,
+    canUse: (provider?: AiProvider) => canUseAccount(provider)
   })
   // Clearing data on request (Stage 3.9): refused while a ChatGPT task that touches the part is running.
   const data = new DataService({ db, gate, resumeDir, broadcast: (type) => broadcast({ type }) })
@@ -231,23 +280,19 @@ app.whenReady().then(() => {
   const preferences = new PreferenceService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoPreferenceAnswer(prompt), 1200)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
-    model: () => (DEMO_MODE ? null : settings.get().model),
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoPreferenceAnswer(prompt), 1200) : research,
+    model: () => (DEMO_MODE ? null : accountSettings().model),
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onChanged: () => broadcast({ type: 'preferences_changed' })
   })
   // Interest-area suggestions (plan 4.2): offline sessions only, like preference profiles.
   const areaSuggest = new InterestAreaService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoAreaSuggestAnswer(prompt), 1200)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoAreaSuggestAnswer(prompt), 1200) : research,
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onChanged: () => broadcast({ type: 'interest_areas_changed' })
   })
   // Plan 9.1: the resume summary for the search, offline, with the model chosen in its dialog.
@@ -256,39 +301,33 @@ app.whenReady().then(() => {
     gate,
     adapter: DEMO_MODE
       ? new FakeResearchAdapter((_attempt, prompt) => demoResumeSummaryAnswer(prompt), 1500)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
-    canUse: () => auth.canUse(),
+      : research,
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onChanged: () => broadcast({ type: 'profile_changed' })
   })
   // Plan 9.3: roles and stack from the original resume, offline, with the app's model; nothing is saved by it.
   const roleImport = new RoleImportService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoRoleImportAnswer(prompt), 1200)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
-    canUse: () => auth.canUse()
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoRoleImportAnswer(prompt), 1200) : research,
+    canUse: (provider?: AiProvider) => canUseAccount(provider)
   })
   // Verifying one job the user added by hand: a web check of its own link, with the app's model.
   const jobVerify = new JobVerifyService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoJobVerifyAnswer(prompt), 1500)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoJobVerifyAnswer(prompt), 1500) : research,
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onState: (jobId) => broadcast({ type: 'job_verify_state', jobId })
   })
   // Basic company information: a short web lookup per company, with a model the user picks for it.
   const companyInfo = new CompanyInfoService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoCompanyInfoAnswer(prompt), 1500)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoCompanyInfoAnswer(prompt), 1500) : research,
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onState: (state) => broadcast({ type: 'company_info_state', state }),
     onCompanyChanged: () => broadcast({ type: 'companies_changed' })
   })
@@ -296,11 +335,9 @@ app.whenReady().then(() => {
   const salary = new SalaryService({
     db,
     gate,
-    adapter: DEMO_MODE
-      ? new FakeResearchAdapter((_attempt, prompt) => demoSalaryAnswer(prompt), 1500)
-      : new CodexResearchAdapter(codex, () => ({ ...baseThread, ...threadOptionsFrom(settings.get()) })),
+    adapter: DEMO_MODE ? new FakeResearchAdapter((_attempt, prompt) => demoSalaryAnswer(prompt), 1500) : research,
     language: () => settings.getLanguage(),
-    canUse: () => auth.canUse(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
     onState: (state) => broadcast({ type: 'salary_state', state }),
     onJobChanged: () => broadcast({ type: 'jobs_changed' })
   })
@@ -382,6 +419,39 @@ app.whenReady().then(() => {
     return saved
   })
 
+  ipcMain.handle('settings:getProvider', () => settings.getProvider())
+  ipcMain.handle('settings:setProvider', (_event, provider: unknown) => {
+    const valid = AI_PROVIDERS.find((p) => p === provider)
+    if (!valid) throw new Error('Unknown provider')
+    // Switching sends nothing; each chat starts afresh with the chosen account.
+    chat.reset()
+    claudeChat.reset()
+    return settings.setProvider(valid)
+  })
+  ipcMain.handle('settings:getClaudeChat', () => settings.getClaude())
+  ipcMain.handle('settings:setClaudeChat', (_event, next: ChatSettings) => {
+    const model = CLAUDE_MODELS.find((m) => m.slug === next?.model)
+    const effortOk = model?.efforts.some((e) => e.effort === next?.reasoningEffort) ?? false
+    const saved = settings.setClaude({
+      model: model ? model.slug : null,
+      reasoningEffort: model && effortOk ? next.reasoningEffort : null
+    })
+    claudeChat.reset()
+    return saved
+  })
+  ipcMain.handle('claude:status', (_event, refresh: unknown) => claude.status(refresh === true))
+  ipcMain.handle('claude:login', (event) =>
+    claude.login((url) => emitTo(event.sender)({ type: 'claude_login_url', url }))
+  )
+  ipcMain.handle('claude:cancelLogin', () => claude.cancelLogin())
+  ipcMain.handle('claude:setConnected', (_event, connected: unknown) => {
+    // Disconnecting stops what Claude is doing for this app; nothing else is touched.
+    if (connected !== true) claudeChat.reset()
+    return claude.setConnected(connected === true)
+  })
+  ipcMain.handle('claude:models', () => CLAUDE_MODELS)
+  ipcMain.handle('claude:limits', () => claudeLimits.get())
+
   ipcMain.handle('settings:getLanguage', () => settings.getLanguage())
   ipcMain.handle('settings:setLanguage', (_event, language: unknown) => {
     const lang = LANGUAGES.find((l) => l === language)
@@ -449,10 +519,13 @@ app.whenReady().then(() => {
 
   // Plan 9.1: the resume summary. The result is saved by the service; a failure keeps the earlier summary.
   ipcMain.handle('profile:summarizeResume', async (_event, choice: unknown) => {
-    const c = (choice && typeof choice === 'object' ? choice : {}) as { model?: unknown; effort?: unknown }
-    const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 100) : null)
+    const c = (choice && typeof choice === 'object' ? choice : {}) as {
+      model?: unknown
+      effort?: unknown
+      provider?: unknown
+    }
     try {
-      return await resumeSummary.summarize({ model: text(c.model), effort: text(c.effort) })
+      return await resumeSummary.summarize(modelChoice(c.model, c.effort, c.provider))
     } finally {
       if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
     }
@@ -703,28 +776,40 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('companyInfo:state', () => companyInfo.current())
   ipcMain.handle('companyInfo:cancel', () => companyInfo.cancel())
-  ipcMain.handle('companyInfo:fill', async (_event, ids: unknown, model: unknown, effort: unknown, update: unknown) => {
-    const state = await companyInfo.fill(companyIds(ids), modelChoice(model, effort), update === true)
-    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
-    return state
-  })
-  /** Only a model from the catalog, and only one of its efforts; anything else falls back to the app's setting. */
-  const modelChoice = (model: unknown, effort: unknown) => {
-    const chosen = DEMO_MODE ? undefined : models.find((m) => m.slug === model)
+  ipcMain.handle(
+    'companyInfo:fill',
+    async (_event, ids: unknown, model: unknown, effort: unknown, update: unknown, provider: unknown) => {
+      const state = await companyInfo.fill(companyIds(ids), modelChoice(model, effort, provider), update === true)
+      if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
+      return state
+    }
+  )
+  /**
+   * Only a model from the chosen account's list, and only one of its efforts; anything else falls back to that
+   * account's setting. Plan 8.2: the account is the one the dialog chose, else the one selected in the menu.
+   */
+  const modelChoice = (model: unknown, effort: unknown, provider?: unknown) => {
+    const account: AiProvider = AI_PROVIDERS.find((p) => p === provider) ?? settings.getProvider()
+    const catalog = account === 'claude' ? CLAUDE_MODELS : models
+    const chosen = DEMO_MODE ? undefined : catalog.find((m) => m.slug === model)
     return {
       model: chosen?.slug ?? null,
-      effort: chosen?.efforts.some((e) => e.effort === effort) ? (effort as string) : null
+      effort: chosen?.efforts.some((e) => e.effort === effort) ? (effort as string) : null,
+      provider: account
     }
   }
   const jobIds = (x: unknown) => (Array.isArray(x) ? x.map(id) : [])
   ipcMain.handle('salary:plan', (_event, ids: unknown, refresh: unknown) => salary.plan(jobIds(ids), refresh === true))
   ipcMain.handle('salary:state', () => salary.current())
   ipcMain.handle('salary:cancel', () => salary.cancel())
-  ipcMain.handle('salary:fill', async (_event, ids: unknown, model: unknown, effort: unknown, refresh: unknown) => {
-    const state = await salary.fill(jobIds(ids), modelChoice(model, effort), refresh === true)
-    if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // spends plan usage
-    return state
-  })
+  ipcMain.handle(
+    'salary:fill',
+    async (_event, ids: unknown, model: unknown, effort: unknown, refresh: unknown, provider: unknown) => {
+      const state = await salary.fill(jobIds(ids), modelChoice(model, effort, provider), refresh === true)
+      if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // spends plan usage
+      return state
+    }
+  )
   ipcMain.handle('companies:list', () => db.listCompanyRecords())
   ipcMain.handle('companies:add', (_event, name: unknown) => {
     db.addCompany(typeof name === 'string' ? name : '')
@@ -750,14 +835,22 @@ app.whenReady().then(() => {
   ipcMain.handle('chat:send', async (event, text: unknown) => {
     if (typeof text !== 'string' || !text.trim()) return
     const emit = emitTo(event.sender)
+    // Plan 8.2: the account chosen in the menu; ClaudeChat checks its own sign-in before each turn.
+    if (settings.getProvider() === 'claude') return claudeChat.send(text, emit)
     if (!(await auth.canUse())) {
       emit({ type: 'error', kind: 'not_logged_in', message: errorMessage('signInFirst') })
       return
     }
     return chat.send(text, emit)
   })
-  ipcMain.handle('chat:abort', () => chat.abort())
-  ipcMain.handle('chat:reset', () => chat.reset())
+  ipcMain.handle('chat:abort', () => {
+    chat.abort()
+    claudeChat.abort()
+  })
+  ipcMain.handle('chat:reset', () => {
+    chat.reset()
+    claudeChat.reset()
+  })
 
   mainWindow = createWindow()
   tray = new AppTray(join(app.getAppPath(), 'resources'), {
@@ -794,6 +887,7 @@ app.whenReady().then(() => {
     tray?.destroy()
     scheduler.stop()
     chat.abort()
+    claudeChat.abort()
     search.cancel()
     preferences.cancel()
     auth.cancelLogin()

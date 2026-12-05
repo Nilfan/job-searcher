@@ -18,6 +18,7 @@ const DEFAULT_TIMEOUT_MS = 5 * 60_000
 export interface InterestAreaServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
+  /** Sign-in check of the account selected in the menu. */
   canUse: () => Promise<boolean>
   language?: () => Language
   timeoutMs?: number
@@ -83,7 +84,7 @@ export class InterestAreaService {
     this.deps.onChanged?.()
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse())) throw appError('signInFirst')
       const existing = db.listInterestAreas().map((a) => a.name)
       const schema = areaSuggestionJsonSchema()
       const session = adapter.startSession({ web: 'off' })

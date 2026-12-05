@@ -90,7 +90,7 @@ try {
     (await gen.innerText()).includes(`your saved resume (${RESUME.length} characters)`),
     'generation dialog: names what is sent'
   )
-  check((await gen.locator('select').count()) === 2, 'generation dialog: model and effort selects')
+  check((await gen.locator('select').count()) === 3, 'generation dialog: account, model and effort selects')
   check((await gen.innerText()).includes('A stronger model'), 'generation dialog: suggests a stronger model')
   check((await gen.locator('input[type=checkbox]').count()) === 0, 'first generation: nothing to confirm replacing')
   await shot(page, '02-generation-dialog')

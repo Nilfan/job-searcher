@@ -1,4 +1,5 @@
 import type { Codex, ThreadOptions } from '@openai/codex-sdk'
+import type { AiProvider } from '../../shared/types'
 import { appError, type ProgressKey } from '../../shared/errors'
 import type { JobFinding, SearchResult } from '../../shared/search/result'
 
@@ -25,10 +26,13 @@ export interface SessionOptions {
   model?: string | null
   /** Reasoning effort for this session only; omitted = the app's setting. */
   effort?: string | null
+  /** Plan 8.2: the account this session runs on; omitted = the one selected in the menu. */
+  provider?: AiProvider
 }
 
 export interface ResearchAdapter {
-  readonly name: 'codex' | 'fake'
+  /** "router" sends each session to its account (plan 8.2); "fake" is the demo/test adapter. */
+  readonly name: 'codex' | 'claude' | 'router' | 'fake'
   startSession(options: SessionOptions): ResearchSession
 }
 

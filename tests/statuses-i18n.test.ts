@@ -136,7 +136,11 @@ describe('settings language', () => {
       model: 'gpt-6.2-sol',
       reasoningEffort: 'low',
       language: 'ru',
-      theme: 'system'
+      theme: 'system',
+      // Plan 8.2: the account of the test chat and Claude's own model settings.
+      provider: 'openai',
+      claude: { model: null, reasoningEffort: null },
+      claudeConnected: true
     })
   })
 })
@@ -165,7 +169,7 @@ describe('error codes and translations', () => {
     const en = makeTranslate('en')
     const ru = makeTranslate('ru')
     expect(translateError(en, new Error(`Error invoking remote method 'x': Error: ${msg}`))).toBe(
-      'ChatGPT plan usage limit reached. Try again later. (limit hit)'
+      'The plan usage limit of the AI account this task used is reached. Try again later. (limit hit)'
     )
     expect(translateError(ru, errorMessage('needCountry'))).toBe(
       'Укажите хотя бы одну страну в разделе «Обо мне и резюме».'

@@ -195,7 +195,7 @@ describe('web access of research sessions', () => {
   it('the job search asks for live web access', async () => {
     const adapter = new FakeResearchAdapter(() => JSON.stringify(makeResult()))
     await service(adapter).run(() => {})
-    expect(adapter.sessions).toEqual([{ web: 'live' }])
+    expect(adapter.sessions).toEqual([{ web: 'live', provider: 'openai' }])
   })
 })
 

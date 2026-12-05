@@ -154,7 +154,7 @@ export const researchSeries = sqliteTable('research_series', {
 export const searchRuns = sqliteTable('search_runs', {
   id: integer('id').primaryKey(),
   status: text('status').$type<RunStatus>().notNull(),
-  adapter: text('adapter').$type<'codex' | 'fake'>().notNull(),
+  adapter: text('adapter').$type<'codex' | 'claude' | 'fake'>().notNull(),
   model: text('model'),
   startedAt: text('started_at').notNull(),
   finishedAt: text('finished_at'),

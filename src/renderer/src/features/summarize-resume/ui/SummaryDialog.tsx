@@ -1,11 +1,13 @@
 import { useEffect, useState } from 'react'
 import type { ResumeSummaryInfo, ResumeSummaryResult } from '@contract/types'
 import { useAiBusy } from '@/entities/ai-activity'
-import { findModel, highestEffort, suggestStrongModel, useChatSettings, useModels } from '@/entities/codex-model'
+import type { AiProvider } from '@contract/types'
+import { claudeDefaults, useAccountOptions, useAiProvider } from '@/entities/ai-provider'
+import { highestEffort, suggestStrongModel, useChatSettings, useModels } from '@/entities/codex-model'
 import { cancelSummary, summarizeResume } from '@/entities/profile'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n } from '@/shared/i18n'
-import { ownClose, useModalDialog } from '@/shared/ui'
+import { AccountModelSelect, ownClose, useModalDialog, type AccountChoice } from '@/shared/ui'
 
 /**
  * Plan 9.1: the dialog before "Create summary": what the task is and what is sent, the model and effort (the app's
@@ -29,8 +31,15 @@ export function SummaryDialog(props: {
   const { models } = useModels(signedIn)
   const { settings } = useChatSettings()
   const ai = useAiBusy('resume_summary')
-  const [model, setModel] = useState('')
-  const [effort, setEffort] = useState('')
+  const provider = useAiProvider()
+  const accounts = useAccountOptions({ ready: signedIn, models })
+  /** Plan 8.2: the account of this summary, with its own model and effort. */
+  const [choice, setChoice] = useState<AccountChoice>({ provider: 'openai', model: null, effort: null })
+  /** An account's own saved model and effort: no silent change of the model. */
+  const appFor = (p: AiProvider) =>
+    p === 'claude'
+      ? claudeDefaults('app', provider.claudeSettings)
+      : { model: settings.model, effort: settings.reasoningEffort }
   const [replace, setReplace] = useState(false)
   const [running, setRunning] = useState(false)
   const [startedAt, setStartedAt] = useState(0)
@@ -40,8 +49,8 @@ export function SummaryDialog(props: {
     busy: running,
     // Opens with the app's own model and effort: no silent change of the model.
     onOpen: () => {
-      setModel(settings.model ?? '')
-      setEffort(settings.reasoningEffort ?? '')
+      const p = provider.provider ?? 'openai'
+      setChoice({ provider: p, ...appFor(p) })
       setReplace(false)
       setError(null)
     }
@@ -53,12 +62,20 @@ export function SummaryDialog(props: {
     return () => clearInterval(timer)
   }, [running])
 
-  const current = findModel(models, model || null)
-  const strong = suggestStrongModel(models)
-  const strongEffort = highestEffort(strong)
-  const strongDiffers = strong && (strong.slug !== model || (strongEffort ?? '') !== effort)
+  // The stronger option of the chosen account: its first non-light model with the highest level, or Claude's Opus.
+  const claudeChosen = choice.provider === 'claude'
+  const openaiStrong = suggestStrongModel(models)
+  const strong = claudeChosen
+    ? { slug: 'opus', displayName: 'Opus', effort: 'max' }
+    : openaiStrong && {
+        slug: openaiStrong.slug,
+        displayName: openaiStrong.displayName,
+        effort: highestEffort(openaiStrong)
+      }
+  const strongDiffers = strong && (strong.slug !== choice.model || (strong.effort ?? null) !== choice.effort)
+  const chosenReady = accounts.find((a) => a.id === choice.provider)?.ready ?? false
   const mustConfirm = props.saved !== null
-  const canStart = !running && !ai.blocked && (!mustConfirm || replace)
+  const canStart = !running && !ai.blocked && chosenReady && (!mustConfirm || replace)
 
   async function start() {
     if (!canStart) return
@@ -67,7 +84,7 @@ export function SummaryDialog(props: {
     setStartedAt(Date.now())
     setNow(Date.now())
     try {
-      const result = await summarizeResume({ model: model || null, effort: effort || null })
+      const result = await summarizeResume(choice)
       props.onDone(result)
       props.onClose()
     } catch (e) {
@@ -87,38 +104,22 @@ export function SummaryDialog(props: {
     >
       <h3 id="summary-dialog-title">{t('summary.dialog.title')}</h3>
       <p className="small">{t('summary.dialog.what')}</p>
-      <p className="muted small">{t('summary.dialog.sent', { n: props.resumeChars.toLocaleString(locale) })}</p>
+      <p className="muted small">
+        {t('summary.dialog.sent', {
+          n: props.resumeChars.toLocaleString(locale),
+          provider: t(choice.provider === 'claude' ? 'provider.claude' : 'provider.openai')
+        })}
+      </p>
 
       <div className="picker fill-model">
-        <label>
-          {t('models.model')}
-          <select
-            value={model}
-            disabled={running || models.length === 0}
-            onChange={(e) => {
-              setModel(e.target.value)
-              setEffort('')
-            }}
-          >
-            <option value="">{t('models.default')}</option>
-            {models.map((m) => (
-              <option key={m.slug} value={m.slug} title={m.description}>
-                {m.displayName}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          {t('models.effort')}
-          <select value={effort} disabled={running || !current} onChange={(e) => setEffort(e.target.value)}>
-            <option value="">{t('models.effortDefault')}</option>
-            {current?.efforts.map((e) => (
-              <option key={e.effort} value={e.effort} title={e.description}>
-                {e.effort}
-              </option>
-            ))}
-          </select>
-        </label>
+        <AccountModelSelect
+          variant="picker"
+          accounts={accounts}
+          value={choice}
+          onChange={setChoice}
+          defaultsFor={appFor}
+          disabled={running}
+        />
       </div>
       <p className="hint">{t('summary.dialog.stronger')}</p>
       {strong && strongDiffers && (
@@ -126,12 +127,9 @@ export function SummaryDialog(props: {
           <button
             className="small"
             disabled={running}
-            onClick={() => {
-              setModel(strong.slug)
-              setEffort(strongEffort ?? '')
-            }}
+            onClick={() => setChoice({ ...choice, model: strong.slug, effort: strong.effort ?? null })}
           >
-            {t('summary.dialog.useStronger', { model: strong.displayName, effort: strongEffort ?? '—' })}
+            {t('summary.dialog.useStronger', { model: strong.displayName, effort: strong.effort ?? '—' })}
           </button>
         </div>
       )}

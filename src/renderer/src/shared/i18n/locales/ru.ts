@@ -60,7 +60,7 @@ export const ru: Record<MessageKey, string> = {
     'Один запуск — один запрос к модели: резюме, пожелания, список исключений и уже найденные вакансии уходят в промпт, ответ проверяется по схеме и сохраняется в базу.',
   'search.start': 'Начать поиск',
   'search.stop': 'Остановить',
-  'search.needSignIn': 'Сначала войдите через ChatGPT (слева внизу).',
+  'search.needSignIn': 'Сначала войдите в аккаунт AI (внизу слева).',
   'search.demo': 'ДЕМО: тестовый адаптер, Codex не вызывается',
   'search.running': 'Идёт поиск… это может занять несколько минут.',
   'search.badge': 'Идёт поиск',
@@ -155,9 +155,9 @@ export const ru: Record<MessageKey, string> = {
   'ai.kind.job_verify': 'Проверка вакансии',
   'ai.kind.chat': 'Чат отвечает',
   'ai.progress': 'готово {done} из {n}',
-  'ai.chipHint': 'ChatGPT выполняет этот запрос. Нажмите, чтобы открыть его раздел.',
-  'ai.busyHint': 'ChatGPT занят: {what}. Дождитесь окончания или остановите запрос.',
-  'errors.aiBusy': 'ChatGPT уже выполняет другой запрос. Дождитесь окончания или остановите его.',
+  'ai.chipHint': 'AI выполняет этот запрос. Нажмите, чтобы открыть его раздел.',
+  'ai.busyHint': 'AI занят: {what}. Дождитесь окончания или остановите запрос.',
+  'errors.aiBusy': 'AI уже выполняет другой запрос. Дождитесь окончания или остановите его.',
   'job.details': 'Подробнее',
   'job.hideDetails': 'Скрыть подробности',
   'job.clearDate': 'Очистить дату',
@@ -334,10 +334,10 @@ export const ru: Record<MessageKey, string> = {
   'errors.schemaFailedTwice': 'Ответ модели дважды не прошёл проверку схемы',
   'errors.cancelled': 'Остановлено вами.',
   'errors.timeout': 'Превышено время поиска (30 минут).',
-  'errors.usageLimit': 'Достигнут лимит подписки ChatGPT. Попробуйте позже.',
-  'errors.notLoggedIn': 'Codex не авторизован. Войдите через ChatGPT.',
+  'errors.usageLimit': 'Достигнут лимит подписки аккаунта AI, который использовала эта задача. Попробуйте позже.',
+  'errors.notLoggedIn': 'Аккаунт AI, который использовала эта задача, не авторизован. Проверьте его внизу меню.',
   'errors.network': 'Сетевая ошибка.',
-  'errors.noAnswer': 'Codex завершил работу без ответа.',
+  'errors.noAnswer': 'AI завершил работу без ответа.',
   'errors.unknownCurrency': 'Неизвестная валюта.',
   'errors.unknownStatus': 'Неизвестный статус.',
   'errors.badId': 'Неверный id вакансии.',
@@ -405,7 +405,7 @@ export const ru: Record<MessageKey, string> = {
   'schedule.off': 'Выключено',
   'schedule.last': 'Последний раз ({time}): {result}',
   'schedule.result.started': 'поиск запущен',
-  'schedule.result.skipped_running': 'пропущено, ChatGPT был занят другим запросом',
+  'schedule.result.skipped_running': 'пропущено, AI был занят другим запросом',
   'schedule.result.skipped': 'пропущено: {reason}',
 
   'nav.companies': 'Компании',
@@ -569,7 +569,7 @@ export const ru: Record<MessageKey, string> = {
   'prefs.building': 'Собираю…',
   'prefs.cancel': 'Отмена',
   'prefs.tabTip.company':
-    'Предпочтения компаний — это общая картина того, какие компании вам интересны. AI собирает её из двух источников: базовой информации о компаниях (что они делают, индустрия, продукт) и ваших оценок звёздами. Как подготовить: откройте список компаний, отметьте компании чекбоксами и нажмите «Заполнить базовую информацию». Затем поставьте компаниям с базовой информацией оценки звёздами: больше — тем, что нравятся, меньше — менее интересным. После этого соберите здесь предпочтения компаний.',
+    'Предпочтения компаний — это общая картина того, какие компании вам интересны. AI собирает её из двух источников: базовой информации о компаниях (что делают, индустрия, продукт) и ваших оценок звёздами. Компания учитывается, только если у неё есть и то и другое. Подготовка: откройте список компаний и поставьте компаниям оценки звёздами (больше звёзд — тем, что нравятся, меньше — тем, что интересны меньше). Затем выделите компании без информации и нажмите «Заполнить базовую информацию». После этого соберите предпочтения компаний здесь.',
   'prefs.prepare.company.fill':
     'Ни у одной компании пока нет базовой информации, поэтому собрать предпочтения компаний не из чего.',
   'prefs.prepare.company.rate':
@@ -577,9 +577,9 @@ export const ru: Record<MessageKey, string> = {
   'prefs.prepare.openList': 'Открыть список компаний',
   'prefs.prepare.stepsTitle': 'Как подготовить',
   'prefs.prepare.step1': 'Перейдите в список компаний.',
-  'prefs.prepare.step2': 'Выделите интересующие компании.',
-  'prefs.prepare.step3': 'Нажмите «Заполнить базовую информацию».',
-  'prefs.prepare.step4': 'Поставьте оценки звёздами, чтобы указать свой интерес к компаниям.',
+  'prefs.prepare.step2': 'Поставьте компаниям оценки звёздами.',
+  'prefs.prepare.step3': 'Выделите компании, для которых нужно заполнить информацию.',
+  'prefs.prepare.step4': 'Нажмите «Заполнить базовую информацию».',
   'prefs.noInput.company':
     'Оценённых компаний пока нет. Поставьте компаниям 1–4 звезды (или оставьте заметки) в разделе «Компании», затем соберите.',
   'prefs.noInput.job':
@@ -658,7 +658,7 @@ export const ru: Record<MessageKey, string> = {
   'prefs.custom.direction': 'Влияние на поиск',
   'prefs.custom.placeholder': 'Например: инструменты для инженерных команд',
   'prefs.custom.hint':
-    'Сохраняется сразу, без ChatGPT и без оценок. Пересборка его не меняет. «Снизить приоритет» — не запрет: blacklist и обязательные правила не меняются.',
+    'Сохраняется сразу, без AI и без оценок. Пересборка его не меняет. «Снизить приоритет» — не запрет: blacklist и обязательные правила не меняются.',
   'prefs.custom.full':
     'В профиле уже {max} предпочтений — это максимум (отключённые тоже считаются). Чтобы добавить своё, удалите одно из них: отключение место не освобождает.',
   'prefs.noRoom':
@@ -772,7 +772,7 @@ export const ru: Record<MessageKey, string> = {
   'data.keeps.resume': 'Пожелания и правила поиска остаются.',
   'data.keeps.wishes': 'Валюта, резюме и правила поиска остаются.',
   'data.keeps.rules': 'Резюме и пожелания остаются. Без правил по ним ничего не исключается.',
-  'data.keeps.all': 'Остаются: вход в ChatGPT, язык интерфейса, тема и выбор модели.',
+  'data.keeps.all': 'Остаются: вход в аккаунты AI, язык интерфейса, тема и выбор модели.',
   'data.keeps.company': 'Её найденные вакансии ({n}) остаются с названием компании.',
   'data.keeps.job': 'Компания остаётся. Если вакансия была добавлена из «Отброшенных», её можно добавить снова.',
   'data.warn.blacklist':
@@ -789,7 +789,7 @@ export const ru: Record<MessageKey, string> = {
   'data.deleteCompanyTitle': 'Удалить «{name}»?',
   'data.deleteJob': 'Удалить вакансию',
   'data.deleteJobTitle': 'Удалить «{title}» в {company}?',
-  'errors.dataBusy': 'Недоступно, пока ChatGPT работает с этими данными. Дождитесь окончания или остановите.',
+  'errors.dataBusy': 'Недоступно, пока AI работает с этими данными. Дождитесь окончания или остановите.',
   'errors.preferencesBusy': 'Профиль предпочтений уже собирается. Дождитесь окончания или отмените сборку.',
 
   'validity.not_found': 'не существует',
@@ -878,7 +878,7 @@ export const ru: Record<MessageKey, string> = {
   'launch.suggestAgain': 'Предложить снова',
   'launch.suggesting': 'Подбираю…',
   'launch.suggestHint':
-    'Один запрос к ChatGPT без веб-поиска по параметрам этой формы (тратит лимит плана). Вакансии не ищутся, пока вы не запустите поиск.',
+    'Один запрос к AI (на аккаунте этого запуска) без веб-поиска по параметрам этой формы (тратит лимит плана). Вакансии не ищутся, пока вы не запустите поиск.',
   'launch.optionsOutdated':
     'Параметры изменились после подбора вариантов. Запросите снова или проверьте, что они ещё подходят.',
   'launch.noOptions':
@@ -1046,7 +1046,7 @@ export const ru: Record<MessageKey, string> = {
   'run.plan.paths':
     'Два способа поиска: вакансии → их работодатели и компании с подходящим продуктом → их открытые роли',
   'run.plan.queries': 'Примерные запросы (модель выбирает свои): {list}',
-  'run.plan.sources': 'Источник: только веб-поиск сессии Codex',
+  'run.plan.sources': 'Источник: только веб-поиск сессии AI',
   'run.plan.budget': 'Не больше {batches} порций; лимит {jobs} вакансий',
   'run.plan.previous': 'Прошлые запуски: {list}',
   'run.plan.previousItem': '{date}: {directions}',
@@ -1348,7 +1348,7 @@ export const ru: Record<MessageKey, string> = {
   'summary.dialog.what':
     'Модель превращает сохранённое резюме в компактный набор фактов для поиска, сгруппированных по смыслу: роли и специализация, индустрии и продукты, технологии, практическая работа. Даты, названия работодателей, повторы и самопрезентация убираются. Она работает только с текстом резюме, веб-поиск выключен. Она может переформулировать и объединять, но ей велено ничего не добавлять; проверьте результат перед использованием.',
   'summary.dialog.sent':
-    'В ChatGPT отправляется: сохранённое резюме ({n} символов). Пожелания и правила поиска не отправляются.',
+    'Отправляется в {provider}: сохранённое резюме ({n} символов). Пожелания и правила поиска не отправляются.',
   'summary.dialog.stronger':
     'Более сильная модель или более высокий уровень рассуждения могут сохранить больше фактов при той же компактности. Это не гарантировано и расходует больше лимита. Выбор действует только для этой выжимки.',
   'summary.dialog.useStronger': 'Выбрать {model} · {effort}',
@@ -1423,5 +1423,70 @@ export const ru: Record<MessageKey, string> = {
   'roles.import.failed': '{text} Правила не изменены.',
   'roles.import.applied':
     'В «Правила поиска роли» добавлено ролей: {roles}, технологий: {stack}. Ещё не сохранено: нажмите «Сохранить».',
-  'roles.import.saveResumeFirst': 'Сначала сохраните правки резюме: роли берутся из сохранённого текста.'
+  'roles.import.saveResumeFirst': 'Сначала сохраните правки резюме: роли берутся из сохранённого текста.',
+  // Plan 7.15: the company preparation hint stays, with the count of unrated companies.
+  'prefs.prepare.moreTitle': 'Чтобы учитывать больше компаний',
+  'prefs.prepare.bothNeeded':
+    'Компания участвует в сборе, только если у неё есть и ваша оценка звёздами, и базовая информация.',
+  'prefs.unrated.count': 'Неоценённых компаний: {n}.',
+  'prefs.unrated.why':
+    'Эти компании не участвуют в сборе предпочтений, поэтому для их формирования используется меньше компаний.',
+  'prefs.unrated.none': 'Все компании оценены.',
+  'prefs.unrated.noCompanies': 'Сохранённых компаний пока нет.',
+  'prefs.unrated.noInfo':
+    'Оценены, но без базовой информации: {n}. Выделите их в списке и нажмите «Заполнить базовую информацию».',
+  // Plan 8.2 (technical part): ChatGPT and Claude accounts, the test chat through either.
+  'provider.label': 'Аккаунт AI',
+  'provider.openai': 'ChatGPT',
+  'provider.claude': 'Claude',
+  'provider.ready': 'готов',
+  'provider.notReady': 'не готов',
+  'claude.check': 'Проверить',
+  'claude.checking': 'Проверяю Claude…',
+  'claude.checkHint': 'Запускает «claude --version» и «claude auth status» вашего Claude Code. Запрос не отправляется.',
+  'claude.signedIn': 'Claude: вход через claude.ai ({plan})',
+  'claude.planUnknown': 'план неизвестен',
+  'claude.version': 'Claude Code {v}',
+  'claude.signedOut': 'Claude: вход не выполнен',
+  'claude.howToSignIn':
+    'Нажмите «Войти» (в браузере откроется вход самого Claude) или войдите в приложении Claude, затем нажмите «Проверить». Приложение не видит ваших данных входа.',
+  'claude.rejected': 'Claude вошёл через «{method}», а не по подписке claude.ai: не используется.',
+  'claude.notFound': 'Claude Code не найден. Установите приложение Claude или Claude Code и нажмите «Проверить».',
+  'claude.error': 'Проверка Claude не удалась: {detail}',
+  'models.claudeDefault': 'По умолчанию Claude',
+  'models.changedWith': '{provider} · модель: {name}, рассуждение: {effort}. Начат новый чат.',
+  'chat.provider': 'Аккаунт: {provider}',
+  'chat.providerHint': 'Меняется внизу меню.',
+  'chat.emptyClaude':
+    'Напишите сообщение. Ответы идут через ваш Claude Code по подписке claude.ai (веб-поиск разрешён, файлов и команд нет).',
+  'chat.emptyClaudeUnavailable': 'Claude не готов: его состояние — внизу меню.',
+  'chat.placeholderClaude': 'Claude не готов',
+  'chat.hint.claude.not_logged_in': 'Claude не готов: проверьте его состояние внизу меню.',
+  'chat.hint.claude.usage_limit': 'Исчерпан лимит подписки Claude. Попробуйте позже.',
+  'errors.claudeUnavailable': 'Claude Code не найден или вход выполнен не по подписке claude.ai.',
+  'claude.model.sonnet': 'Новейший Sonnet: быстрый и сильный для повседневных задач.',
+  'claude.model.opus': 'Новейший Opus: для сложных рассуждений.',
+  'claude.model.haiku': 'Новейший Haiku: самый быстрый и лёгкий.',
+  'claude.model.fable': 'Самая сильная; может быть доступна не на всех планах.',
+  'chat.usageClaude': 'токены: вход {input} (из кэша {cached}), выход {output}',
+  'limits.claude.asOf': 'Подписка Claude, по данным последнего ответа ({time})',
+  'limits.claude.lowTip': 'От этого лимита Claude осталось только {left}%.',
+  'limits.claude.exhaustedTip': 'Этот лимит Claude исчерпан до сброса ({time}).',
+  // Plan 8.2: the account for every AI task, its picker in task dialogs, Claude sign-in and connection.
+  'provider.scope':
+    'Используется поиском, чатом и всеми задачами AI. В окне задачи можно выбрать другой аккаунт для неё.',
+  'provider.account': 'Аккаунт AI',
+  'provider.notReadyOption': '{name} (не готов)',
+  'provider.chosenNotReady': '{name} не готов: проверьте его внизу меню или выберите другой аккаунт.',
+  'provider.sentTo': 'Отправляется: {provider}',
+  'claude.signIn': 'Войти',
+  'claude.signInHint': 'Запускает вход самого Claude (claude auth login) в браузере.',
+  'claude.waiting': 'Ожидание входа в Claude в браузере…',
+  'claude.disconnect': 'Отключить от приложения',
+  'claude.disconnectHint':
+    'Приложение перестаёт использовать Claude. Вход в Claude сохраняется, приложение Claude и Claude Code продолжают работать.',
+  'claude.disconnected': 'Claude отключён от этого приложения. Вход в Claude не изменён.',
+  'claude.connect': 'Подключить',
+  'run.account': ', аккаунт {account}',
+  'launch.brief.modelAccount': 'Аккаунт AI и модель:'
 }

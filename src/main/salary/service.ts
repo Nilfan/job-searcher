@@ -9,7 +9,7 @@ import {
   type SalaryRunState,
   type SalaryTarget
 } from '../../shared/search/salary'
-import type { JobRow, Language } from '../../shared/types'
+import type { JobRow, Language, AiProvider } from '../../shared/types'
 import type { AppDb } from '../db'
 import type { AiGate } from '../ai-gate'
 import type { ResearchAdapter } from '../search/adapters'
@@ -19,12 +19,13 @@ import { parseSalaryOutput } from './validate'
 
 const DEFAULT_TIMEOUT_MS = 6 * 60_000
 /** Errors after which the next jobs would fail the same way: the run stops. */
-const STOP_RUN = new Set(['usageLimit', 'notLoggedIn', 'signInFirst'])
+const STOP_RUN = new Set(['usageLimit', 'notLoggedIn', 'signInFirst', 'claudeUnavailable'])
 
 export interface SalaryServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
-  canUse: () => Promise<boolean>
+  /** Sign-in check of an account (default: the one selected in the menu). */
+  canUse: (provider?: AiProvider) => Promise<boolean>
   language?: () => Language
   /** Limit for one job (searches, pages and the answer). */
   timeoutMs?: number
@@ -116,7 +117,7 @@ export class SalaryService {
    */
   async fill(
     ids: number[],
-    choice: { model: string | null; effort: string | null },
+    choice: { model: string | null; effort: string | null; provider?: AiProvider },
     refresh = false
   ): Promise<SalaryRunState> {
     const { adapter } = this.deps
@@ -132,7 +133,7 @@ export class SalaryService {
     // Claimed before the first await, so nothing else can start a ChatGPT request meanwhile.
     const release = this.deps.gate?.claim('salary') ?? (() => {})
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse(choice.provider))) throw appError('signInFirst')
       if (this.state.running) throw appError('salaryBusy')
     } catch (e) {
       release()
@@ -175,7 +176,7 @@ export class SalaryService {
 
   private async fillOne(
     id: number,
-    choice: { model: string | null; effort: string | null },
+    choice: { model: string | null; effort: string | null; provider?: AiProvider },
     run: AbortController,
     refresh: boolean
   ): Promise<void> {
@@ -207,7 +208,12 @@ export class SalaryService {
         responsibilities: job.brief?.responsibilities ?? [],
         summary: job.finding.summary
       }
-      const session = adapter.startSession({ web: 'live', model: choice.model, effort: choice.effort })
+      const session = adapter.startSession({
+        web: 'live',
+        model: choice.model,
+        effort: choice.effort,
+        provider: choice.provider
+      })
       const schema = salaryResearchJsonSchema()
       const prompt = buildSalaryPrompt(input, {
         now: this.now().toISOString(),

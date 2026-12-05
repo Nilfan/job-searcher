@@ -1238,7 +1238,7 @@ export class AppDb {
   // ---- runs ----
 
   startRun(
-    adapter: 'codex' | 'fake',
+    adapter: 'codex' | 'claude' | 'fake',
     model: string | null,
     trigger: RunTrigger = 'manual',
     now = new Date(),
@@ -1665,7 +1665,7 @@ export class AppDb {
       launch,
       status: r.status,
       trigger: r.trigger === 'schedule' ? 'schedule' : 'manual',
-      adapter: r.adapter === 'fake' ? 'fake' : 'codex',
+      adapter: r.adapter === 'fake' || r.adapter === 'claude' ? r.adapter : 'codex',
       model: r.model,
       startedAt: r.startedAt,
       finishedAt: r.finishedAt,

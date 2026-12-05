@@ -29,6 +29,10 @@ const api: AppApi = {
     set: (settings) => ipcRenderer.invoke('settings:set', settings),
     getLanguage: () => ipcRenderer.invoke('settings:getLanguage'),
     setLanguage: (language) => ipcRenderer.invoke('settings:setLanguage', language),
+    getProvider: () => ipcRenderer.invoke('settings:getProvider'),
+    setProvider: (provider) => ipcRenderer.invoke('settings:setProvider', provider),
+    getClaudeChat: () => ipcRenderer.invoke('settings:getClaudeChat'),
+    setClaudeChat: (settings) => ipcRenderer.invoke('settings:setClaudeChat', settings),
     getTheme: () => ipcRenderer.invoke('settings:getTheme'),
     setTheme: (theme) => ipcRenderer.invoke('settings:setTheme', theme)
   },
@@ -126,16 +130,25 @@ const api: AppApi = {
   },
   companyInfo: {
     plan: (ids, updateExisting) => ipcRenderer.invoke('companyInfo:plan', ids, updateExisting),
-    fill: (ids, model, effort, updateExisting) =>
-      ipcRenderer.invoke('companyInfo:fill', ids, model, effort, updateExisting),
+    fill: (ids, model, effort, updateExisting, provider) =>
+      ipcRenderer.invoke('companyInfo:fill', ids, model, effort, updateExisting, provider),
     state: () => ipcRenderer.invoke('companyInfo:state'),
     cancel: () => ipcRenderer.invoke('companyInfo:cancel')
   },
   salary: {
     plan: (ids, refresh) => ipcRenderer.invoke('salary:plan', ids, refresh),
-    fill: (ids, model, effort, refresh) => ipcRenderer.invoke('salary:fill', ids, model, effort, refresh),
+    fill: (ids, model, effort, refresh, provider) =>
+      ipcRenderer.invoke('salary:fill', ids, model, effort, refresh, provider),
     state: () => ipcRenderer.invoke('salary:state'),
     cancel: () => ipcRenderer.invoke('salary:cancel')
+  },
+  claude: {
+    status: (refresh) => ipcRenderer.invoke('claude:status', refresh),
+    login: () => ipcRenderer.invoke('claude:login'),
+    cancelLogin: () => ipcRenderer.invoke('claude:cancelLogin'),
+    setConnected: (connected) => ipcRenderer.invoke('claude:setConnected', connected),
+    models: () => ipcRenderer.invoke('claude:models'),
+    limits: () => ipcRenderer.invoke('claude:limits')
   },
   chat: {
     send: (text) => ipcRenderer.invoke('chat:send', text),

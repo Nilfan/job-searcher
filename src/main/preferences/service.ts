@@ -23,6 +23,7 @@ export interface PreferenceServiceDeps {
   adapter: ResearchAdapter
   /** Model chosen in settings, stored with the profile. */
   model: () => string | null
+  /** Sign-in check of the account selected in the menu. */
   canUse: () => Promise<boolean>
   language?: () => Language
   timeoutMs?: number
@@ -143,7 +144,7 @@ export class PreferenceService {
       if (records.length === 0) return { status: 'no_input' }
       // Ratings without anything to explain them: no conclusion is possible, so the model is not asked.
       if (records.every((r) => r.onlyName)) return { status: 'insufficient', onlyNameCount: records.length }
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse())) throw appError('signInFirst')
 
       const preliminary = total < PRELIMINARY_BELOW
       const schema = preferenceJsonSchema(kind)

@@ -1,11 +1,13 @@
 import { useState } from 'react'
 import type { SalaryPlan } from '@contract/search/salary-constants'
 import { useAiBusy } from '@/entities/ai-activity'
-import { findModel, lowestEffort, suggestLightModel, useChatSettings, useModels } from '@/entities/codex-model'
+import type { AiProvider } from '@contract/types'
+import { claudeDefaults, useAccountOptions, useAiProvider } from '@/entities/ai-provider'
+import { lowestEffort, suggestLightModel, useChatSettings, useModels } from '@/entities/codex-model'
 import { planSalary, startSalary, useSalaryRun } from '@/entities/job'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n } from '@/shared/i18n'
-import { ownClose, useModalDialog } from '@/shared/ui'
+import { AccountModelSelect, ownClose, useModalDialog, type AccountChoice } from '@/shared/ui'
 import { clearSalaryQueue } from '../model/queue'
 
 /**
@@ -18,12 +20,14 @@ export function FillSalary(props: { ids: number[] }) {
   const { t } = useI18n()
   const { signedIn } = useSession()
   const { models } = useModels(signedIn)
+  const ai = useAiProvider()
+  const accounts = useAccountOptions({ ready: signedIn, models })
   const { settings } = useChatSettings()
   const run = useSalaryRun()
-  const ai = useAiBusy('salary')
+  const busy = useAiBusy('salary')
   const [plan, setPlan] = useState<SalaryPlan | null>(null)
-  const [model, setModel] = useState('')
-  const [effort, setEffort] = useState('')
+  /** Plan 8.2: the account of this task, with its own model and effort. */
+  const [choice, setChoice] = useState<AccountChoice>({ provider: 'openai', model: null, effort: null })
   /** Plan 7.14: also look up the queued jobs whose salary is already known. Off each time the dialog opens. */
   const [refresh, setRefresh] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -43,9 +47,8 @@ export function FillSalary(props: { ids: number[] }) {
     setRefresh(false)
     try {
       const next = await planSalary(props.ids, false)
-      const m = suggestLightModel(models, settings.model)
-      setModel(m?.slug ?? '')
-      setEffort(lowestEffort(m) ?? '')
+      // The account selected in the menu, with a light model suggested for short lookups.
+      setChoice({ provider: ai.provider ?? 'openai', ...lightFor(ai.provider ?? 'openai') })
       setPlan(next)
     } catch (e) {
       setError(translateError(t, e))
@@ -57,10 +60,18 @@ export function FillSalary(props: { ids: number[] }) {
     const ids = plan.targets.map((x) => x.id)
     setPlan(null)
     clearSalaryQueue(ids)
-    startSalary(ids, model || null, effort || null, refresh).catch((e: unknown) => setError(translateError(t, e)))
+    startSalary(ids, choice.model, choice.effort, refresh, choice.provider).catch((e: unknown) =>
+      setError(translateError(t, e))
+    )
   }
 
-  const current = findModel(models, model)
+  /** A light model for short lookups: a mini/nano one for ChatGPT, Haiku at low effort for Claude. */
+  function lightFor(provider: AiProvider) {
+    if (provider === 'claude') return claudeDefaults('light', ai.claudeSettings)
+    const m = suggestLightModel(models, settings.model)
+    return { model: m?.slug ?? null, effort: lowestEffort(m) }
+  }
+  const chosenReady = accounts.find((a) => a.id === choice.provider)?.ready ?? false
   const name = (x: { title: string; company: string }) => `${x.title} — ${x.company}`
   const again = plan?.targets.filter((x) => x.known).length ?? 0
   /** Queued jobs with a known salary: the option only matters when there are some. */
@@ -70,8 +81,8 @@ export function FillSalary(props: { ids: number[] }) {
     <>
       <button
         className="primary"
-        disabled={run.running || props.ids.length === 0 || ai.blocked}
-        title={ai.reason ?? (props.ids.length === 0 ? t('salaryFill.queueFirst') : undefined)}
+        disabled={run.running || props.ids.length === 0 || busy.blocked}
+        title={busy.reason ?? (props.ids.length === 0 ? t('salaryFill.queueFirst') : undefined)}
         onClick={() => void open()}
       >
         {t('salaryFill.button')}
@@ -120,35 +131,13 @@ export function FillSalary(props: { ids: number[] }) {
               <div className="warn-box">{t('salaryFill.nothing')}</div>
             ) : (
               <div className="picker fill-model">
-                <label>
-                  {t('models.model')}
-                  <select
-                    value={model}
-                    disabled={models.length === 0}
-                    onChange={(e) => {
-                      setModel(e.target.value)
-                      setEffort(lowestEffort(findModel(models, e.target.value)) ?? '')
-                    }}
-                  >
-                    <option value="">{t('models.default')}</option>
-                    {models.map((m) => (
-                      <option key={m.slug} value={m.slug} title={m.description}>
-                        {m.displayName}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  {t('models.effort')}
-                  <select value={effort} disabled={!current} onChange={(e) => setEffort(e.target.value)}>
-                    <option value="">{t('models.effortDefault')}</option>
-                    {current?.efforts.map((e) => (
-                      <option key={e.effort} value={e.effort} title={e.description}>
-                        {e.effort}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <AccountModelSelect
+                  variant="picker"
+                  accounts={accounts}
+                  value={choice}
+                  onChange={setChoice}
+                  defaultsFor={lightFor}
+                />
                 <span className="hint">{t('salaryFill.modelHint')}</span>
               </div>
             )}
@@ -158,8 +147,8 @@ export function FillSalary(props: { ids: number[] }) {
               </button>
               <button
                 className="primary"
-                disabled={plan.targets.length === 0 || ai.blocked}
-                title={ai.reason}
+                disabled={plan.targets.length === 0 || busy.blocked || !chosenReady}
+                title={busy.reason}
                 onClick={start}
               >
                 {t('salaryFill.start', { n: plan.targets.length })}

@@ -169,7 +169,8 @@ describe('Stage 5: a draft for one run', () => {
     )
 
     const run = await s.run(() => {}, 'manual', preview.id)
-    expect(adapter.sessions).toEqual([{ web: 'live', model: 'run-model', effort: 'high' }])
+    // Plan 8.2: the session also names the run's account.
+    expect(adapter.sessions).toEqual([{ web: 'live', model: 'run-model', effort: 'high', provider: 'openai' }])
     expect(run.model).toBe('run-model')
     expect(run.prompt).toBe(prompt)
     expect(run.launch).toMatchObject({ maxJobs: 2, mode: 'custom', direction: 'Tracing UIs', model: 'run-model' })
@@ -337,7 +338,8 @@ describe('Stage 5: choose directions', () => {
     )
     const params = normalizeLaunchParams(d, s.launchState().saved, false)
     const { options, optionsFor } = await new DirectionService({ adapter, canUse: async () => true }).suggest(params)
-    expect(adapter.sessions).toEqual([{ web: 'off' }])
+    // Plan 8.2: offline, on the draft's account and model.
+    expect(adapter.sessions).toMatchObject([{ web: 'off', provider: 'openai' }])
     expect(adapter.prompts[0]).toContain('Draft-only wish: analytics')
     expect(adapter.prompts[0]).not.toContain('Product teams')
     expect(options[1].conflicts).toEqual(['Gambling']) // found by the app's own check

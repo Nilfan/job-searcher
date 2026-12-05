@@ -195,6 +195,7 @@ Every item has a verbatim quote. Items whose quote is not in the resume are drop
   - Russian in a compact window.
 
   `ui:check-summary` and `ui:check-profile` still pass. Screenshots: `out/ui-check-role-import/`.
+
 - `npm run ui:check-summary` (new) in the built app, demo mode: all checks passed. Covered:
   - the disabled variant and the link from the search dialog;
   - the generation dialog, progress, save, edit, and confirming a replacement;
@@ -215,6 +216,7 @@ Every item has a verbatim quote. Items whose quote is not in the resume are drop
   - usefulness compared with the 9.1 summary.
 
   Only fake-adapter answers were used.
+
 - Real role and stack extraction by Codex.
 - A real search with the summary, and a comparison of quality and plan usage against the full resume.
 - Token counts and cost. Only characters were measured.

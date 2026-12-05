@@ -16,7 +16,7 @@ import {
   type LaunchState
 } from '../../shared/search/launch'
 import { randomUUID } from 'node:crypto'
-import type { Language, RunSummary, RunTrigger, StopReason } from '../../shared/types'
+import type { AiProvider, Language, RunSummary, RunTrigger, StopReason } from '../../shared/types'
 import { classifyError } from '../codex-chat'
 import { companyKey, type AppDb } from '../db'
 import { confirmedCountryTie, countryTieReason } from './country-rule'
@@ -85,8 +85,10 @@ export interface SearchServiceDeps {
   model: () => string | null
   /** Reasoning effort chosen in settings; null = the model's default. */
   effort?: () => string | null
-  /** Sign-in check; the fake adapter does not need it. */
-  canUse: () => Promise<boolean>
+  /** Sign-in check of an account (default: the one selected in the menu); the fake adapter does not need it. */
+  canUse: (provider?: AiProvider) => Promise<boolean>
+  /** Plan 8.2: the account selected in the menu; a run may choose another one in its parameters. */
+  provider?: () => AiProvider
   /** UI language; the model writes free-text fields in it. */
   language?: () => Language
   /** Whole run, all batches together. */
@@ -136,6 +138,7 @@ export class SearchService {
   /** The saved parameters (what the dialog opens with, and what a scheduled run uses). */
   savedParams(): LaunchParams {
     return savedLaunchParams(this.deps.db, {
+      provider: this.deps.provider?.() ?? 'openai',
       model: this.deps.model(),
       effort: this.deps.effort?.() ?? null,
       language: this.deps.language?.() ?? 'en'
@@ -152,11 +155,11 @@ export class SearchService {
    * (wishes alone are not enough). Checked here too, not only by the disabled button, so neither a direct IPC call
    * nor an outdated window can skip it. Leaving the resume out of one run in the dialog is still allowed.
    */
-  private async checkReady(options: { ignoreBusy?: boolean } = {}): Promise<void> {
+  private async checkReady(options: { ignoreBusy?: boolean; provider?: AiProvider } = {}): Promise<void> {
     const { adapter, db } = this.deps
     if (this.controller && !options.ignoreBusy) throw appError('searchBusy')
     if (!db.getResume()?.text.trim()) throw appError('needResume')
-    if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+    if (adapter.name !== 'fake' && !(await this.deps.canUse(options.provider))) throw appError('signInFirst')
   }
 
   /** The parameters themselves must allow a search: a non-empty resume text and at least one country. */
@@ -194,10 +197,11 @@ export class SearchService {
    * that is reported, and the draft is not replaced by them.
    */
   async preview(draft?: unknown, fingerprint?: string): Promise<LaunchPreview> {
-    await this.checkReady()
     const saved = this.savedParams()
     // No draft: the saved settings as they are.
     const params = normalizeLaunchParams(draft ?? saved, saved)
+    // Plan 8.2: the account the run chose must be ready (checked again when it starts).
+    await this.checkReady({ provider: params.provider })
     SearchService.checkParams(params)
     const prompt = this.promptFor(params)
     this.checkPromptSize(prompt)
@@ -255,13 +259,14 @@ export class SearchService {
     this.controller = controller
     let prepared: PreparedRun
     try {
-      await this.checkReady({ ignoreBusy: true })
       if (previewId) {
         prepared = this.takePreview(previewId)
+        await this.checkReady({ ignoreBusy: true, provider: prepared.params.provider })
         // Checked again at the start (plan 7.11), not only when the preview was made.
         SearchService.checkParams(prepared.params)
       } else {
         const params = this.savedParams()
+        await this.checkReady({ ignoreBusy: true, provider: params.provider })
         SearchService.checkParams(params)
         prepared = { params, prompt: this.promptFor(params), changes: [] }
         this.checkPromptSize(prepared.prompt)
@@ -286,7 +291,15 @@ export class SearchService {
           : ''
 
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
-    const runId = db.startRun(adapter.name, params.model ?? this.deps.model(), trigger, this.now(), prompt)
+    // Plan 8.2: the run record names the account it ran on.
+    const runId = db.startRun(
+      adapter.name === 'fake' ? 'fake' : params.provider === 'claude' ? 'claude' : 'codex',
+      // The run's own model; null = the default of its account.
+      params.model,
+      trigger,
+      this.now(),
+      prompt
+    )
     const directionId = db.recordDirection(runId, params, prepared.changes, this.now())
     const plan = runPlan(params, maxBatches)
     db.setRunPlan(directionId, plan)
@@ -365,8 +378,11 @@ export class SearchService {
     try {
       const schema = searchResultJsonSchema()
       // The search itself researches the web; offline tasks (e.g. building preferences) use web: 'off'.
+      // Plan 8.2: on the account of this run; a menu switch during the run does not move it.
       const session = adapter.startSession(
-        params.model || params.effort ? { web: 'live', model: params.model, effort: params.effort } : { web: 'live' }
+        params.model || params.effort
+          ? { web: 'live', model: params.model, effort: params.effort, provider: params.provider }
+          : { web: 'live', provider: params.provider }
       )
 
       for (let n = 1; ; n++) {

@@ -9,6 +9,7 @@
 import type { CompanyListStatus, Currency, SearchCriteria } from './request'
 import { isBlacklisted } from './request'
 import type { PreferenceDirection } from './preference-constants'
+import type { AiProvider } from '../types'
 
 /** Jobs to find and verify before the research stops. Not a display limit; fewer (also zero) is fine. */
 export const DEFAULT_MAX_JOBS = 5
@@ -174,7 +175,11 @@ export interface LaunchParams {
   seenJobs: { include: boolean; items: LaunchSeenJob[] }
   history: { include: boolean; items: LaunchHistoryItem[] }
   direction: LaunchDirection
-  /** null = the app's model and effort from the settings. */
+  /**
+   * Plan 8.2: the account this run uses (default: the one selected in the menu). The model and effort belong to it;
+   * null = that account's model and effort from the settings.
+   */
+  provider: AiProvider
   model: string | null
   effort: string | null
   language: 'en' | 'ru'
@@ -285,8 +290,12 @@ export function launchChanges(saved: LaunchParams, draft: LaunchParams): LaunchC
   const push = (block: LaunchBlock, kind: LaunchChange['kind'], detail = '') => out.push({ block, kind, detail })
 
   if (draft.maxJobs !== saved.maxJobs) push('run', 'maxJobs', String(draft.maxJobs))
-  if (draft.model !== saved.model || draft.effort !== saved.effort)
-    push('run', 'model', [draft.model, draft.effort].filter(Boolean).join(' · '))
+  if (draft.provider !== saved.provider || draft.model !== saved.model || draft.effort !== saved.effort)
+    push(
+      'run',
+      'model',
+      [draft.provider === 'claude' ? 'Claude' : 'ChatGPT', draft.model, draft.effort].filter(Boolean).join(' · ')
+    )
   if (draft.language !== saved.language) push('run', 'language', draft.language)
 
   if (saved.resume && draft.resume) {

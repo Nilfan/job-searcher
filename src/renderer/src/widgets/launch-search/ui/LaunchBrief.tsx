@@ -89,8 +89,14 @@ export function LaunchBrief({ preview, changes }: { preview: LaunchPreview; chan
         )}
         {row(t('launch.brief.limit'), t('launch.brief.limitText', { n: p.maxJobs }))}
         {row(
-          t('launch.brief.model'),
-          [p.model ?? t('launch.brief.modelDefault'), p.effort, p.language === 'ru' ? 'Русский' : 'English']
+          t('launch.brief.modelAccount'),
+          // Plan 8.2: the account the resume, wishes and rules are sent to.
+          [
+            t(p.provider === 'claude' ? 'provider.claude' : 'provider.openai'),
+            p.model ?? t('launch.brief.modelDefault'),
+            p.effort,
+            p.language === 'ru' ? 'Русский' : 'English'
+          ]
             .filter(Boolean)
             .join(' · ')
         )}

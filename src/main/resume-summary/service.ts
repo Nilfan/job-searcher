@@ -1,5 +1,5 @@
 import { appError, errorMessage } from '../../shared/errors'
-import type { ProfileData } from '../../shared/types'
+import type { ProfileData, AiProvider } from '../../shared/types'
 import type { AiGate } from '../ai-gate'
 import type { AppDb } from '../db'
 import type { ProgressFn, ResearchAdapter } from '../search/adapters'
@@ -12,7 +12,8 @@ const DEFAULT_TIMEOUT_MS = 8 * 60_000
 export interface ResumeSummaryServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
-  canUse: () => Promise<boolean>
+  /** Sign-in check of an account (default: the one selected in the menu). */
+  canUse: (provider?: AiProvider) => Promise<boolean>
   timeoutMs?: number
   now?: () => Date
   /** The summary was saved: windows reload the profile. */
@@ -49,7 +50,7 @@ export class ResumeSummaryService {
   }
 
   async summarize(
-    choice: { model: string | null; effort: string | null },
+    choice: { model: string | null; effort: string | null; provider?: AiProvider },
     onProgress: ProgressFn = () => {}
   ): Promise<ResumeSummaryOutput> {
     const { db, adapter } = this.deps
@@ -63,9 +64,14 @@ export class ResumeSummaryService {
     this.running = controller
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse(choice.provider))) throw appError('signInFirst')
       const schema = resumeSummaryJsonSchema()
-      const session = adapter.startSession({ web: 'off', model: choice.model, effort: choice.effort })
+      const session = adapter.startSession({
+        web: 'off',
+        model: choice.model,
+        effort: choice.effort,
+        provider: choice.provider
+      })
       onProgress('sent')
       const raw = await session.ask(buildResumeSummaryPrompt(resume), schema, controller.signal, onProgress)
       let outcome = parseResumeSummary(raw, resume)

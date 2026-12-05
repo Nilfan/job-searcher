@@ -77,6 +77,8 @@ export interface FillRunState {
   updateExisting: boolean
   model: string | null
   effort: string | null
+  /** Plan 8.2: the account the run uses; missing = the one selected in the menu. */
+  provider?: 'openai' | 'claude'
   startedAt: string | null
   finishedAt: string | null
   items: FillItem[]

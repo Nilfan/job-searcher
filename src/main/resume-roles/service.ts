@@ -12,6 +12,7 @@ const DEFAULT_TIMEOUT_MS = 5 * 60_000
 export interface RoleImportServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
+  /** Sign-in check of the account selected in the menu. */
   canUse: () => Promise<boolean>
   timeoutMs?: number
   /** One ChatGPT request at a time across the app. */
@@ -42,7 +43,7 @@ export class RoleImportService {
     this.running = controller
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse())) throw appError('signInFirst')
       const schema = roleImportJsonSchema()
       const session = adapter.startSession({ web: 'off' })
       onProgress('sent')

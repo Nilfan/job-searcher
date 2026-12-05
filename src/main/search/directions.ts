@@ -119,7 +119,8 @@ export function demoDirectionAnswer(): string {
 
 export interface DirectionServiceDeps {
   adapter: ResearchAdapter
-  canUse: () => Promise<boolean>
+  /** Sign-in check of an account (default: the one selected in the menu). */
+  canUse: (provider?: 'openai' | 'claude') => Promise<boolean>
   gate?: AiGate
   timeoutMs?: number
 }
@@ -147,8 +148,14 @@ export class DirectionService {
     this.running = controller
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
-      if (this.deps.adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
-      const session = this.deps.adapter.startSession({ web: 'off' })
+      // Plan 8.2: the account (and model) chosen in the draft of this run.
+      if (this.deps.adapter.name !== 'fake' && !(await this.deps.canUse(params.provider))) throw appError('signInFirst')
+      const session = this.deps.adapter.startSession({
+        web: 'off',
+        provider: params.provider,
+        model: params.model,
+        effort: params.effort
+      })
       const schema = directionJsonSchema()
       let raw = await session.ask(buildDirectionPrompt(params), schema, controller.signal, onProgress)
       let parsed = parse(raw)

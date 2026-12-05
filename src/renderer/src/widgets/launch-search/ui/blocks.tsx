@@ -13,11 +13,12 @@ import {
   type ResumeVariant
 } from '@contract/search/launch'
 import { CURRENCIES, isBlacklisted, type Currency } from '@contract/search/request'
-import { findModel, useModels } from '@/entities/codex-model'
+import { claudeDefaults, useAccountOptions, useAiProvider } from '@/entities/ai-provider'
+import { useChatSettings, useModels } from '@/entities/codex-model'
 import { criteriaFromDraft, criteriaToDraft, type CriteriaDraft } from '@/entities/profile'
 import { SearchRulesForm } from '@/features/edit-search-rules'
 import { useI18n, type MessageKey } from '@/shared/i18n'
-import { CountryMultiSelect } from '@/shared/ui'
+import { AccountModelSelect, CountryMultiSelect } from '@/shared/ui'
 
 type Set = (fn: (d: LaunchParams) => LaunchParams) => void
 
@@ -112,7 +113,9 @@ export function DirectionSummary({ direction }: { direction: LaunchParams['direc
 export function RunFields({ draft, set, signedIn }: { draft: LaunchParams; set: Set; signedIn: boolean }) {
   const { t } = useI18n()
   const { models } = useModels(signedIn)
-  const model = findModel(models, draft.model)
+  const { settings: openaiSettings } = useChatSettings()
+  const { claudeSettings } = useAiProvider()
+  const accounts = useAccountOptions({ ready: signedIn, models })
   return (
     <div className="row-fields launch-run">
       <label className="field">
@@ -127,36 +130,17 @@ export function RunFields({ draft, set, signedIn }: { draft: LaunchParams; set: 
           aria-describedby="launch-maxjobs-hint"
         />
       </label>
-      <label className="field">
-        <span>{t('models.model')}</span>
-        <select
-          value={draft.model ?? ''}
-          disabled={models.length === 0}
-          onChange={(e) => set((d) => ({ ...d, model: e.target.value || null, effort: null }))}
-        >
-          <option value="">{t('models.default')}</option>
-          {models.map((m) => (
-            <option key={m.slug} value={m.slug}>
-              {m.displayName}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label className="field">
-        <span>{t('models.effort')}</span>
-        <select
-          value={draft.effort ?? ''}
-          disabled={!model}
-          onChange={(e) => set((d) => ({ ...d, effort: e.target.value || null }))}
-        >
-          <option value="">{t('models.effortDefault')}</option>
-          {model?.efforts.map((x) => (
-            <option key={x.effort} value={x.effort}>
-              {x.effort}
-            </option>
-          ))}
-        </select>
-      </label>
+      {/* Plan 8.2: the account of this run, with its own models and levels. */}
+      <AccountModelSelect
+        accounts={accounts}
+        value={{ provider: draft.provider, model: draft.model, effort: draft.effort }}
+        onChange={(next) => set((d) => ({ ...d, ...next }))}
+        defaultsFor={(provider) =>
+          provider === 'claude'
+            ? claudeDefaults('app', claudeSettings)
+            : { model: openaiSettings.model, effort: openaiSettings.reasoningEffort }
+        }
+      />
       <label className="field">
         <span>{t('launch.language')}</span>
         <select

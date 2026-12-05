@@ -208,7 +208,7 @@ try {
   const text = await briefDialog.locator('.launch-brief').innerText()
   check(/Companies left out:\s*4 of 5/.test(text), 'brief: the unticked company is allowed, the others are left out')
   check(
-    text.includes('Resume:') && text.includes('Target roles:') && text.includes('Model:'),
+    text.includes('Resume:') && text.includes('Target roles:') && text.includes('AI account and model:'),
     'brief: resume, roles and model rows'
   )
   const footer = await briefDialog.locator('.launch-foot .toolbar button').allInnerTexts()

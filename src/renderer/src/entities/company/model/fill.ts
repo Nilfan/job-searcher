@@ -1,3 +1,4 @@
+import type { AiProvider } from '@contract/types'
 import type { FillPlan, FillRunState } from '@contract/search/company-info-constants'
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
@@ -33,9 +34,11 @@ export async function startCompanyFill(
   ids: number[],
   model: string | null,
   effort: string | null,
-  updateExisting: boolean
+  updateExisting: boolean,
+  /** Plan 8.2: missing = the account selected in the menu. */
+  provider?: AiProvider
 ): Promise<void> {
-  store.set(await window.api.companyInfo.fill(ids, model, effort, updateExisting))
+  store.set(await window.api.companyInfo.fill(ids, model, effort, updateExisting, provider))
 }
 
 export function cancelCompanyFill(): Promise<void> {

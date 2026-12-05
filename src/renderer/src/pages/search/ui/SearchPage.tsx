@@ -17,6 +17,7 @@ import {
   type ProgressLine
 } from '@/entities/search-run'
 import { useProfile } from '@/entities/profile'
+import { useAiProvider } from '@/entities/ai-provider'
 import { useSession } from '@/entities/session'
 import { useAppInfo } from '@/shared/config'
 import { translateError, useI18n } from '@/shared/i18n'
@@ -49,8 +50,10 @@ export function SearchPage(props: {
 }) {
   const { t, locale } = useI18n()
   const { signedIn } = useSession()
+  const { claudeReady } = useAiProvider()
   const { demoMode } = useAppInfo()
-  const canSearch = signedIn || demoMode
+  // Plan 8.2: any ready AI account; the run checks the account its parameters chose.
+  const canSearch = signedIn || claudeReady || demoMode
   // Plan 4.7: no search without a saved resume (wishes alone are not enough); the service checks it too.
   const profile = useProfile()
   const hasResume = Boolean(profile?.resume?.text.trim())
@@ -266,6 +269,9 @@ function SearchLogs(props: {
           })}
           {run.trigger === 'schedule' && t('run.triggerSchedule')}
           {run.adapter === 'fake' && t('run.testAdapter')}
+          {/* Plan 8.2: the account the run used. */}
+          {run.adapter !== 'fake' &&
+            t('run.account', { account: t(run.adapter === 'claude' ? 'provider.claude' : 'provider.openai') })}
           {run.model && t('run.model', { model: run.model })}
           {t('run.counts', {
             found: run.jobs.length,

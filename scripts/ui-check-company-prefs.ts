@@ -1,10 +1,12 @@
 /**
- * Check of plans 7.13–7.14 in the real app (demo mode: fake Codex, no plan usage, throwaway data). Companies →
+ * Check of plans 7.13–7.15 in the real app (demo mode: fake Codex, no plan usage, throwaway data). Companies →
  * Preferences: the (i) next to the tab label opens the explanation on hover and keyboard focus (the tab itself does
  * not); the red hint next to the disabled "Build company preferences" follows the actual reason, with the four
  * numbered steps apart from it: fill basic information → rate the companies → enabled. The company card: the star
  * scale behind the (i) next to "My interest", "Edit basic information" as a button and "Queue basic info" sharing
- * its state with the list checkbox. Then Russian in a compact window. Screenshots go to out/ui-check-company-prefs/ (ignored by git).
+ * its state with the list checkbox. Plan 7.15: the steps and the count of unrated companies stay once the build is
+ * possible, the count follows ratings and ignores the list filter, rated companies without basic information are
+ * counted apart. Then Russian in a compact window. Screenshots go to out/ui-check-company-prefs/ (ignored by git).
  *
  * Usage: npm run ui:check-company-prefs
  */
@@ -44,6 +46,8 @@ const tip = page.locator('.tab-with-info .info-tip-text')
 const steps = panel.locator('.prepare-steps ol > li')
 const build = panel.locator('button.primary', { hasText: /company preferences|предпочтения компаний/ })
 const hint = panel.locator('.blocked-hint')
+const prepare = panel.locator('.prepare-steps')
+const counter = prepare.locator('.prepare-count').first()
 
 try {
   await ui.open('Companies')
@@ -78,11 +82,16 @@ try {
     (await steps.allInnerTexts()).map((x) => x.trim().replace(/\s*Open the company list$/, '')).join('|') ===
       [
         'Go to the company list.',
-        'Tick the companies you are interested in.',
-        'Click “Fill Basic Information”.',
-        'Rate the companies with stars to show your interest in them.'
+        'Rate the companies with stars to show your interest in them.',
+        'Select the companies whose information needs to be filled in.',
+        'Click “Fill Basic Information”.'
       ].join('|'),
     'four numbered steps, apart from the warning'
+  )
+  check((await counter.innerText()) === 'No companies saved yet.', '7.15: no companies yet')
+  check(
+    (await prepare.innerText()).includes('both your star rating and its basic information'),
+    '7.15: explains that both a rating and basic information are needed'
   )
   await shot(page, '02-hint-fill')
 
@@ -96,6 +105,11 @@ try {
   await hint.filter({ hasText: '2 companies already have basic information' }).waitFor()
   check(await build.isDisabled(), 'still disabled after the fill, without ratings')
   check(!(await hint.innerText()).includes('Fill Basic Information'), 'hint no longer asks to repeat the fill')
+  check(
+    (await counter.innerText()).startsWith('Unrated companies: 2.') &&
+      (await counter.innerText()).includes('take no part in building preferences'),
+    `7.15: unrated counter (${await counter.innerText()})`
+  )
   await shot(page, '03-hint-rate')
 
   // ---- the link opens the list ----
@@ -139,12 +153,59 @@ try {
   }, ids)
   await hint.waitFor({ state: 'detached' })
   check(await build.isEnabled(), 'build enabled after rating')
+  // ---- 7.15: the hint stays, as advice on the other companies ----
+  check((await steps.count()) === 4, '7.15: the four steps stay when the build is available')
+  check(
+    (await prepare.locator('h4').innerText()) === 'To build from more companies' &&
+      !(await prepare.innerText()).toLowerCase().includes('disabled'),
+    '7.15: the title speaks of more companies, not of a blocked button'
+  )
+  check(
+    (await prepare.evaluate((el) => el.closest('.error') === null)) && (await hint.count()) === 0,
+    '7.15: not shown as an error'
+  )
+  check((await counter.innerText()) === 'All companies are rated.', '7.15: all rated')
+
+  // A third company, rated without basic information; the counter ignores the list filter.
+  const gamma = await page.evaluate(async () => {
+    const api = (window as unknown as { api: Api }).api
+    const list = await api.companies.add('Gamma Unrated')
+    const id = list.find((c) => c.name === 'Gamma Unrated')!.id
+    const fourth = (await api.companies.add('Delta Rated')).find((c) => c.name === 'Delta Rated')!.id
+    await api.companies.setRating(fourth, 3)
+    return id
+  })
+  await counter.filter({ hasText: 'Unrated companies: 1.' }).waitFor()
+  check(true, '7.15: the counter updates after a new company')
+  check(
+    (await prepare.innerText()).includes('Rated but without basic information: 1.'),
+    '7.15: a rated company without basic information is counted apart'
+  )
+  await page.locator('#companies-tab-list').click()
+  await page.locator('#companies-panel-list input.search-input').fill('Acme')
+  await tab.click()
+  check(
+    (await counter.innerText()).startsWith('Unrated companies: 1.'),
+    '7.15: the list filter does not change the count'
+  )
+  await page.locator('#companies-tab-list').click()
+  await page.locator('#companies-panel-list input.search-input').fill('')
+  await tab.click()
+  await page.evaluate(async (id) => {
+    const api = (window as unknown as { api: Api }).api
+    await api.companies.setRating(id, 4)
+  }, gamma)
+  await counter.filter({ hasText: 'All companies are rated.' }).waitFor()
+  check(true, '7.15: the counter follows a rating change')
+  await shot(page, '03c-available')
 
   // ---- Russian, compact window ----
   await page.evaluate(async (ids) => {
     const api = (window as unknown as { api: Api }).api
     await api.companies.setRating(ids[0], null)
     await api.companies.setRating(ids[1], null)
+    for (const c of await (api.companies as unknown as { list(): Promise<{ id: number; name: string }[]> }).list())
+      if (c.name === 'Gamma Unrated' || c.name === 'Delta Rated') await api.companies.setRating(c.id, null)
     await api.settings.setLanguage('ru')
   }, ids)
   await ui.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.setSize(900, 640))
@@ -154,7 +215,8 @@ try {
   await tab.click()
   await hint.waitFor()
   check((await hint.innerText()).includes('ни одна из них ещё не оценена звёздами'), 'RU: hint')
-  check((await steps.nth(2).innerText()).includes('Нажмите «Заполнить базовую информацию».'), 'RU: steps')
+  check((await steps.nth(3).innerText()).includes('Нажмите «Заполнить базовую информацию».'), 'RU: steps')
+  check((await counter.innerText()).startsWith('Неоценённых компаний: 4.'), 'RU: counter')
   await infoButton.hover()
   await tip.waitFor({ state: 'visible' })
   check((await tip.innerText()).includes('«Заполнить базовую информацию»'), 'RU: tooltip')

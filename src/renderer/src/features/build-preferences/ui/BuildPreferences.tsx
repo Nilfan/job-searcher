@@ -33,6 +33,10 @@ export function BuildPreferences(props: {
   const { companies } = useCompanies()
   // Plan 7.13: companies that have some basic information (from the fill or typed in): what a rating can explain.
   const withInfo = companies.filter((c) => companyCompleteness(c) !== 'empty').length
+  // Plan 7.15: counted over every saved company (the store is never filtered), updated with each rating change.
+  const unrated = companies.filter((c) => c.rating === null).length
+  /** Rated, but without basic information: a missing fill, told apart from missing stars. */
+  const ratedNoInfo = companies.filter((c) => c.rating !== null && companyCompleteness(c) === 'empty').length
   /** Why a build is not possible, as the next step for the user. */
   const reason = noRoom
     ? t('prefs.noRoom', { max: MAX_PREFERENCES })
@@ -44,6 +48,46 @@ export function BuildPreferences(props: {
         ? t('prefs.noInput.job')
         : t('prefs.onlyNames.job')
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null)
+
+  /**
+   * Plan 7.15: how to prepare companies, always shown for company preferences: the four steps, why both a rating and
+   * basic information are needed, and how many saved companies are not rated (they take no part in the build).
+   * `available`: the build can run; the text then speaks of the other companies, never of a blocked button.
+   */
+  const companyPrepare = (available: boolean) => (
+    <div className={`prepare-steps small${available ? ' available' : ''}`} role="note">
+      <h4>{t(available ? 'prefs.prepare.moreTitle' : 'prefs.prepare.stepsTitle')}</h4>
+      <ol>
+        <li>
+          {t('prefs.prepare.step1')}
+          {props.onOpenList && (
+            <>
+              {' '}
+              <button className="link small" onClick={props.onOpenList}>
+                {t('prefs.prepare.openList')}
+              </button>
+            </>
+          )}
+        </li>
+        <li>{t('prefs.prepare.step2')}</li>
+        <li>{t('prefs.prepare.step3')}</li>
+        <li>{t('prefs.prepare.step4')}</li>
+      </ol>
+      <p className="muted">{t('prefs.prepare.bothNeeded')}</p>
+      <p className="prepare-count" aria-live="polite">
+        {companies.length === 0 ? (
+          t('prefs.unrated.noCompanies')
+        ) : unrated === 0 ? (
+          t('prefs.unrated.none')
+        ) : (
+          <>
+            <b>{t('prefs.unrated.count', { n: unrated })}</b> {t('prefs.unrated.why')}
+          </>
+        )}
+      </p>
+      {ratedNoInfo > 0 && <p className="prepare-count">{t('prefs.unrated.noInfo', { n: ratedNoInfo })}</p>}
+    </div>
+  )
 
   async function build() {
     setMessage(null)
@@ -95,36 +139,19 @@ export function BuildPreferences(props: {
               )}
             </span>
           </p>
-          {/* Plan 7.14: for companies, the order of steps is a numbered list of its own, apart from the reason. */}
-          {!noRoom && kind === 'company' && (
-            <div className="prepare-steps small">
-              <h4>{t('prefs.prepare.stepsTitle')}</h4>
-              <ol>
-                <li>
-                  {t('prefs.prepare.step1')}
-                  {props.onOpenList && (
-                    <>
-                      {' '}
-                      <button className="link small" onClick={props.onOpenList}>
-                        {t('prefs.prepare.openList')}
-                      </button>
-                    </>
-                  )}
-                </li>
-                <li>{t('prefs.prepare.step2')}</li>
-                <li>{t('prefs.prepare.step3')}</li>
-                <li>{t('prefs.prepare.step4')}</li>
-              </ol>
-            </div>
-          )}
+          {!noRoom && kind === 'company' && companyPrepare(false)}
         </>
       ) : (
-        <small className="muted">
-          {inputCount < PRELIMINARY_BELOW
-            ? t('prefs.fewRecords', { n: inputCount, min: PRELIMINARY_BELOW })
-            : t('prefs.offlineHint', { n: inputCount })}
-          {onlyNameCount > 0 && ` ${t('prefs.someOnlyNames', { n: onlyNameCount })}`}
-        </small>
+        <>
+          <small className="muted">
+            {inputCount < PRELIMINARY_BELOW
+              ? t('prefs.fewRecords', { n: inputCount, min: PRELIMINARY_BELOW })
+              : t('prefs.offlineHint', { n: inputCount })}
+            {onlyNameCount > 0 && ` ${t('prefs.someOnlyNames', { n: onlyNameCount })}`}
+          </small>
+          {/* Plan 7.15: the hint stays once the build is possible, as advice on the other companies. */}
+          {kind === 'company' && companyPrepare(true)}
+        </>
       )}
       {message && <div className={message.ok ? 'ok-box' : 'warn-box'}>{message.text}</div>}
     </div>

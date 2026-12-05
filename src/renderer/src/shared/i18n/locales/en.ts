@@ -59,7 +59,7 @@ export const en = {
     'One run is one request to the model: your resume, preferences, company exclusion list and already found jobs go into the prompt; the answer is checked against the schema and saved to the database.',
   'search.start': 'Start search',
   'search.stop': 'Stop',
-  'search.needSignIn': 'Sign in with ChatGPT first (bottom left).',
+  'search.needSignIn': 'Sign in to an AI account first (bottom left).',
   'search.demo': 'DEMO: test adapter, Codex is not called',
   'search.running': 'Searching… this can take several minutes.',
   'search.badge': 'Search in progress',
@@ -153,9 +153,9 @@ export const en = {
   'ai.kind.job_verify': 'Verifying a vacancy',
   'ai.kind.chat': 'Chat is answering',
   'ai.progress': '{done} of {n} done',
-  'ai.chipHint': 'ChatGPT is working on this. Click to open its page.',
-  'ai.busyHint': 'ChatGPT is busy: {what}. Wait for it to finish or stop it.',
-  'errors.aiBusy': 'ChatGPT is already working on another request. Wait for it to finish or stop it.',
+  'ai.chipHint': 'The AI is working on this. Click to open its page.',
+  'ai.busyHint': 'The AI is busy: {what}. Wait for it to finish or stop it.',
+  'errors.aiBusy': 'The AI is already working on another request. Wait for it to finish or stop it.',
   'job.details': 'Details',
   'job.hideDetails': 'Hide details',
   'job.clearDate': 'Clear date',
@@ -332,10 +332,10 @@ export const en = {
   'errors.schemaFailedTwice': 'The model answer failed schema validation twice',
   'errors.cancelled': 'Stopped by you.',
   'errors.timeout': 'The search took too long (30 minutes).',
-  'errors.usageLimit': 'ChatGPT plan usage limit reached. Try again later.',
-  'errors.notLoggedIn': 'Codex is not signed in. Sign in with ChatGPT.',
+  'errors.usageLimit': 'The plan usage limit of the AI account this task used is reached. Try again later.',
+  'errors.notLoggedIn': 'The AI account this task used is not signed in. Check it at the bottom of the menu.',
   'errors.network': 'Network error.',
-  'errors.noAnswer': 'Codex finished without an answer.',
+  'errors.noAnswer': 'The AI finished without an answer.',
   'errors.unknownCurrency': 'Unknown currency.',
   'errors.unknownStatus': 'Unknown status.',
   'errors.badId': 'Invalid job id.',
@@ -402,7 +402,7 @@ export const en = {
   'schedule.off': 'Off',
   'schedule.last': 'Last time ({time}): {result}',
   'schedule.result.started': 'search started',
-  'schedule.result.skipped_running': 'skipped, another ChatGPT request was running',
+  'schedule.result.skipped_running': 'skipped, another AI request was running',
   'schedule.result.skipped': 'skipped: {reason}',
 
   'nav.companies': 'Companies',
@@ -565,7 +565,7 @@ export const en = {
   'prefs.building': 'Building…',
   'prefs.cancel': 'Cancel',
   'prefs.tabTip.company':
-    'Company preferences are a summary of what kind of companies interest you, built by AI from two things: the basic information about companies (what they make, industry, product) and your star ratings. To prepare: open the company list, tick companies with the checkboxes and click “Fill Basic Information”. Then rate the companies that have basic information with stars: more stars for those you like, fewer for those that interest you less. After that, build company preferences here.',
+    'Company preferences are a summary of what kind of companies interest you, built by AI from two things: the basic information about companies (what they make, industry, product) and your star ratings. A company counts only when it has both. To prepare: open the company list and rate the companies with stars (more stars for those you like, fewer for those that interest you less). Then tick the companies whose information is missing and click “Fill Basic Information”. After that, build company preferences here.',
   'prefs.prepare.company.fill':
     'No company has basic information yet, so there is nothing to build company preferences from.',
   'prefs.prepare.company.rate':
@@ -573,9 +573,9 @@ export const en = {
   'prefs.prepare.openList': 'Open the company list',
   'prefs.prepare.stepsTitle': 'How to prepare',
   'prefs.prepare.step1': 'Go to the company list.',
-  'prefs.prepare.step2': 'Tick the companies you are interested in.',
-  'prefs.prepare.step3': 'Click “Fill Basic Information”.',
-  'prefs.prepare.step4': 'Rate the companies with stars to show your interest in them.',
+  'prefs.prepare.step2': 'Rate the companies with stars to show your interest in them.',
+  'prefs.prepare.step3': 'Select the companies whose information needs to be filled in.',
+  'prefs.prepare.step4': 'Click “Fill Basic Information”.',
   'prefs.noInput.company':
     'No rated companies yet. Rate companies 1–4 stars (or leave notes) on the Companies page, then build.',
   'prefs.noInput.job': 'No rated jobs yet. Rate jobs 1–5 stars (or leave notes) on Found jobs, then build.',
@@ -653,7 +653,7 @@ export const en = {
   'prefs.custom.direction': 'Effect on the search',
   'prefs.custom.placeholder': 'For example: Developer tools for engineering teams',
   'prefs.custom.hint':
-    'Saved right away, without ChatGPT and without ratings. Rebuilds keep it. “Lower priority” is not a ban: the blacklist and hard rules do not change.',
+    'Saved right away, without the AI and without ratings. Rebuilds keep it. “Lower priority” is not a ban: the blacklist and hard rules do not change.',
   'prefs.custom.full':
     'The profile has {max} preferences, the most it can hold (switched-off ones count). Delete one to add your own: switching off does not free a place.',
   'prefs.noRoom':
@@ -764,7 +764,7 @@ export const en = {
   'data.keeps.resume': 'Wishes and search rules stay.',
   'data.keeps.wishes': 'The currency, resume and search rules stay.',
   'data.keeps.rules': 'Resume and wishes stay. With no rules, nothing is excluded by them.',
-  'data.keeps.all': 'Stays: ChatGPT sign-in, interface language, theme and model choice.',
+  'data.keeps.all': 'Stays: AI account sign-ins, interface language, theme and model choice.',
   'data.keeps.company': 'Its {n} found job(s) stay and keep the company name.',
   'data.keeps.job': 'The company stays. If the job came from “Dropped jobs”, it can be added again.',
   'data.warn.blacklist':
@@ -781,7 +781,7 @@ export const en = {
   'data.deleteCompanyTitle': 'Delete “{name}”?',
   'data.deleteJob': 'Delete job',
   'data.deleteJobTitle': 'Delete “{title}” at {company}?',
-  'errors.dataBusy': 'Not available while ChatGPT is working with this data. Wait for it to finish or stop it.',
+  'errors.dataBusy': 'Not available while the AI is working with this data. Wait for it to finish or stop it.',
   'errors.preferencesBusy': 'A preference profile is already being built. Wait for it or cancel it.',
 
   'validity.not_found': 'does not exist',
@@ -869,7 +869,7 @@ export const en = {
   'launch.suggestAgain': 'Suggest again',
   'launch.suggesting': 'Suggesting…',
   'launch.suggestHint':
-    'One ChatGPT request without web search, from the parameters in this form (uses plan usage). No jobs are searched until you start.',
+    'One AI request (on this run’s account) without web search, from the parameters in this form (uses plan usage). No jobs are searched until you start.',
   'launch.optionsOutdated':
     'The parameters changed after these options were made. Suggest again or check that they still fit.',
   'launch.noOptions':
@@ -1039,7 +1039,7 @@ export const en = {
   'run.plan.paths':
     'Two discovery paths: job posts → their employers, and companies with a matching product → their open roles',
   'run.plan.queries': 'Example queries (the model picks its own): {list}',
-  'run.plan.sources': 'Source: only the web search of the Codex session',
+  'run.plan.sources': 'Source: only the web search of the AI session',
   'run.plan.budget': 'At most {batches} batches; limit {jobs} jobs',
   'run.plan.previous': 'Earlier runs: {list}',
   'run.plan.previousItem': '{date}: {directions}',
@@ -1338,7 +1338,8 @@ export const en = {
   'summary.dialog.title': 'Create a resume summary',
   'summary.dialog.what':
     'The model turns your saved resume into a compact set of facts for the job search, grouped by meaning: roles and specialization, industries and products, technologies, practical work. Dates, employer names, repetition and self-presentation are left out. It works only with the resume text: web search is off. It may rephrase and merge, but is told to add nothing; check the result before using it.',
-  'summary.dialog.sent': 'Sent to ChatGPT: your saved resume ({n} characters). Wishes and search rules are not sent.',
+  'summary.dialog.sent':
+    'Sent to {provider}: your saved resume ({n} characters). Wishes and search rules are not sent.',
   'summary.dialog.stronger':
     'A stronger model or a higher reasoning effort may keep more facts while staying compact. That is not guaranteed, and it uses more of your plan. The choice applies to this summary only.',
   'summary.dialog.useStronger': 'Use {model} · {effort}',
@@ -1413,7 +1414,71 @@ export const en = {
   'roles.import.failed': '{text} Your rules were not changed.',
   'roles.import.applied':
     'Added {roles} role(s) and {stack} technolog(ies) to “Role search rules”. Not saved yet: press Save.',
-  'roles.import.saveResumeFirst': 'Save your resume edits first: the roles are read from the saved resume.'
+  'roles.import.saveResumeFirst': 'Save your resume edits first: the roles are read from the saved resume.',
+  // Plan 7.15: the company preparation hint stays, with the count of unrated companies.
+  'prefs.prepare.moreTitle': 'To build from more companies',
+  'prefs.prepare.bothNeeded':
+    'A company counts in the build only when it has both your star rating and its basic information.',
+  'prefs.unrated.count': 'Unrated companies: {n}.',
+  'prefs.unrated.why':
+    'These companies take no part in building preferences, so fewer companies are used to form them.',
+  'prefs.unrated.none': 'All companies are rated.',
+  'prefs.unrated.noCompanies': 'No companies saved yet.',
+  'prefs.unrated.noInfo':
+    'Rated but without basic information: {n}. Select them in the list and click “Fill Basic Information”.',
+  // Plan 8.2 (technical part): ChatGPT and Claude accounts, the test chat through either.
+  'provider.label': 'AI account',
+  'provider.openai': 'ChatGPT',
+  'provider.claude': 'Claude',
+  'provider.ready': 'ready',
+  'provider.notReady': 'not ready',
+  'claude.check': 'Check',
+  'claude.checking': 'Checking Claude…',
+  'claude.checkHint': 'Runs “claude --version” and “claude auth status” of your Claude Code. Sends no request.',
+  'claude.signedIn': 'Claude: signed in with claude.ai ({plan})',
+  'claude.planUnknown': 'plan unknown',
+  'claude.version': 'Claude Code {v}',
+  'claude.signedOut': 'Claude: not signed in',
+  'claude.howToSignIn':
+    'Press “Sign in” (Claude’s own sign-in opens in the browser) or sign in in the Claude app, then press Check. The app never sees your credentials.',
+  'claude.rejected': 'Claude is signed in with “{method}”, not a claude.ai subscription: not used.',
+  'claude.notFound': 'Claude Code not found. Install the Claude app or Claude Code, then press Check.',
+  'claude.error': 'Claude check failed: {detail}',
+  'models.claudeDefault': 'Claude default',
+  'models.changedWith': '{provider} · model: {name}, reasoning: {effort}. A new chat has started.',
+  'chat.provider': 'Account: {provider}',
+  'chat.providerHint': 'Change it at the bottom of the menu.',
+  'chat.emptyClaude':
+    'Type a message. Answers come through your Claude Code with your claude.ai subscription (web search allowed, no files or commands).',
+  'chat.emptyClaudeUnavailable': 'Claude is not ready: see its status at the bottom of the menu.',
+  'chat.placeholderClaude': 'Claude is not ready',
+  'chat.hint.claude.not_logged_in': 'Claude is not ready: check its status at the bottom of the menu.',
+  'chat.hint.claude.usage_limit': 'Claude plan usage limit reached. Try again later.',
+  'errors.claudeUnavailable': 'Claude Code is not found or not signed in with a claude.ai subscription.',
+  'claude.model.sonnet': 'Newest Sonnet: fast and capable for everyday work.',
+  'claude.model.opus': 'Newest Opus: for complex reasoning.',
+  'claude.model.haiku': 'Newest Haiku: the fastest and lightest.',
+  'claude.model.fable': 'Most capable; may not be available on every plan.',
+  'chat.usageClaude': 'tokens: input {input} (cached {cached}), output {output}',
+  'limits.claude.asOf': 'Claude plan, as reported with the last answer ({time})',
+  'limits.claude.lowTip': 'Only {left}% of this Claude limit is left.',
+  'limits.claude.exhaustedTip': 'This Claude limit is used up until it resets ({time}).',
+  // Plan 8.2: the account for every AI task, its picker in task dialogs, Claude sign-in and connection.
+  'provider.scope': 'Used by search, chat and every AI task. A task’s dialog can choose another account for that task.',
+  'provider.account': 'AI account',
+  'provider.notReadyOption': '{name} (not ready)',
+  'provider.chosenNotReady': '{name} is not ready: check it at the bottom of the menu, or choose another account.',
+  'provider.sentTo': 'Sent to: {provider}',
+  'claude.signIn': 'Sign in',
+  'claude.signInHint': 'Starts Claude’s own sign-in (claude auth login) in the browser.',
+  'claude.waiting': 'Waiting for the Claude sign-in in the browser…',
+  'claude.disconnect': 'Disconnect from this app',
+  'claude.disconnectHint':
+    'This app stops using Claude. Your Claude sign-in stays, so the Claude app and Claude Code keep working.',
+  'claude.disconnected': 'Claude is disconnected from this app. Your Claude sign-in is not changed.',
+  'claude.connect': 'Connect',
+  'run.account': ', account {account}',
+  'launch.brief.modelAccount': 'AI account and model:'
 } as const
 
 export type MessageKey = keyof typeof en

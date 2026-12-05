@@ -1,3 +1,4 @@
+import type { AiProvider } from '@contract/types'
 import type { SalaryPlan, SalaryRunState } from '@contract/search/salary-constants'
 import { onAppEvent } from '@/shared/api'
 import { createStore, useStore } from '@/shared/lib'
@@ -26,9 +27,11 @@ export async function startSalary(
   ids: number[],
   model: string | null,
   effort: string | null,
-  refresh: boolean
+  refresh: boolean,
+  /** Plan 8.2: missing = the account selected in the menu. */
+  provider?: AiProvider
 ): Promise<void> {
-  store.set(await window.api.salary.fill(ids, model, effort, refresh))
+  store.set(await window.api.salary.fill(ids, model, effort, refresh, provider))
 }
 
 export function cancelSalary(): Promise<void> {

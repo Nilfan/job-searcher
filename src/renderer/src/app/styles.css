@@ -1318,6 +1318,10 @@ button.icon.small {
 .prepare-steps li {
   margin: 2px 0;
 }
+/* Plan 7.15: the counter and the "both are needed" note under the steps. */
+.prepare-steps p {
+  margin: 4px 0 0;
+}
 .insights {
   list-style: none;
   padding: 0;
@@ -3080,4 +3084,47 @@ button.need-resume:focus-visible .need-resume-arrow {
 .role-import-quote {
   flex-basis: 100%;
   padding-left: 24px;
+}
+
+/* Plan 8.2: the account switch at the bottom of the menu. */
+.provider-switch {
+  display: grid;
+  gap: 4px;
+}
+.provider-switch-label {
+  font-size: 12px;
+  opacity: 0.75;
+}
+.provider-options {
+  display: flex;
+  gap: 4px;
+}
+.provider-option {
+  flex: 1 1 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 13px;
+}
+.provider-option.active {
+  border-color: var(--accent);
+  background: var(--soft);
+  font-weight: 600;
+}
+.provider-option input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+}
+.provider-option:focus-within {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.claude-account small {
+  display: block;
 }

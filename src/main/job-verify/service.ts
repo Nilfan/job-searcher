@@ -16,6 +16,7 @@ const DEFAULT_TIMEOUT_MS = 10 * 60_000
 export interface JobVerifyServiceDeps {
   db: AppDb
   adapter: ResearchAdapter
+  /** Sign-in check of the account selected in the menu. */
   canUse: () => Promise<boolean>
   language?: () => Language
   timezone?: string
@@ -68,7 +69,7 @@ export class JobVerifyService {
     this.deps.onState?.(jobId)
     const timer = setTimeout(() => controller.abort('timeout'), this.deps.timeoutMs ?? DEFAULT_TIMEOUT_MS)
     try {
-      if (adapter.name === 'codex' && !(await this.deps.canUse())) throw appError('signInFirst')
+      if (adapter.name !== 'fake' && !(await this.deps.canUse())) throw appError('signInFirst')
       const prompt = buildJobVerifyPrompt(
         { resume: db.getResume(), preferences: profile.preferences, criteria: db.getCriteria() },
         {
