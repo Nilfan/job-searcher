@@ -1,5 +1,6 @@
 export {
   addCompany,
+  chooseCompanyCandidate,
   setCompanyBasicInfo,
   setCompanyListStatus,
   setCompanyNameAmbiguous,

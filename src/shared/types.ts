@@ -791,6 +791,8 @@ export interface AppApi {
     setListStatus(id: number, status: CompanyListStatus): Promise<CompanyRecord[]>
     /** Marks the name as ambiguous (never merged with similar names) or clears the mark. */
     setNameAmbiguous(id: number, ambiguous: boolean): Promise<CompanyRecord[]>
+    /** Plan 7.17: picks which organisation an ambiguous name means: one of the last lookup's candidates, by index. */
+    chooseCandidate(id: number, index: number): Promise<CompanyRecord[]>
     /** Basic information typed in by the user; an empty value clears the field. */
     setBasicInfo(id: number, values: Partial<BasicValues>): Promise<CompanyRecord[]>
   }

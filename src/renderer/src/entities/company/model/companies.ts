@@ -54,6 +54,11 @@ export async function setCompanyNameAmbiguous(id: number, ambiguous: boolean): P
   apply(await window.api.companies.setNameAmbiguous(id, ambiguous))
 }
 
+/** Plan 7.17: the organisation an ambiguous name means, by its index among the last lookup's candidates. */
+export async function chooseCompanyCandidate(id: number, index: number): Promise<void> {
+  apply(await window.api.companies.chooseCandidate(id, index))
+}
+
 /** Basic information typed in by the user; an empty value clears the field. */
 export async function setCompanyBasicInfo(id: number, values: Partial<BasicValues>): Promise<void> {
   apply(await window.api.companies.setBasicInfo(id, values))

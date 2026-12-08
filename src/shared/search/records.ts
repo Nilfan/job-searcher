@@ -36,7 +36,14 @@ export const CompanyFacts = z.strictObject({
         origin: z.enum(['research', 'user'])
       })
     )
-    .default([])
+    .default([]),
+  /**
+   * Plan 7.17: the organisation the user picked among the candidates of an ambiguous lookup. Later lookups research
+   * this one only. Missing = never picked.
+   */
+  identity: z
+    .strictObject({ name: z.string(), website: z.string().nullable(), note: z.string(), chosenAt: z.string() })
+    .optional()
 })
 export type CompanyFacts = z.infer<typeof CompanyFacts>
 export const EMPTY_COMPANY_FACTS: CompanyFacts = {

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { needsClarification } from '@contract/search/company-info-constants'
 import { COMPANY_LIST_STATUSES, type CompanyListStatus } from '@contract/search/request'
 import type { CompanyRecord } from '@contract/types'
 import { CompletenessBadge, useCompanies, useCompanyFocus } from '@/entities/company'
@@ -16,10 +17,13 @@ import { translateError, useI18n } from '@/shared/i18n'
 import { useIncrementalList } from '@/shared/lib'
 import { CompanyCard, CompanyCardSkeleton } from '@/widgets/company-card'
 import { PreferenceCard } from '@/widgets/preference-card'
-import { PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
+import { FieldInfo, PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
 
-/** "watched": kept by a search for watching (Stage 8): fitting, but without a matching open role. */
-type Filter = 'all' | 'rated' | 'unrated' | 'watched'
+/**
+ * "watched": kept by a search for watching (Stage 8): fitting, but without a matching open role.
+ * "clarify": the last lookup found several organisations with the name and none was picked (plan 7.17).
+ */
+type Filter = 'all' | 'rated' | 'unrated' | 'watched' | 'clarify'
 
 /** Clicks on these inside a row do their own thing and do not open the company. */
 const ROW_CONTROLS = 'input, select, textarea, button, a, label, .stars-wrap'
@@ -28,7 +32,14 @@ const ROW_CONTROLS = 'input, select, textarea, button, a, label, .stars-wrap'
 const PAGE = 50
 
 const matches = (c: CompanyRecord, f: Filter) =>
-  f === 'all' || (f === 'rated' ? c.rating !== null : f === 'unrated' ? c.rating === null : c.watch !== null)
+  f === 'all' ||
+  (f === 'rated'
+    ? c.rating !== null
+    : f === 'unrated'
+      ? c.rating === null
+      : f === 'clarify'
+        ? needsClarification(c)
+        : c.watch !== null)
 
 /** The page's two tabs (plan 7.4): the company list, and the company preference profile built from it. */
 export type CompaniesTab = 'list' | 'preferences'
@@ -131,11 +142,14 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
 
         <div className="toolbar">
           <div className="tabs">
-            {(['all', 'rated', 'unrated', 'watched'] as Filter[]).map((f) => (
-              <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
-                {t(`companies.filter.${f}`, { n: companies.filter((c) => matches(c, f)).length })}
-              </button>
-            ))}
+            {/* "Needs clarification" is offered only while some company needs it (or it is the current filter). */}
+            {(['all', 'rated', 'unrated', 'watched', 'clarify'] as Filter[])
+              .filter((f) => f !== 'clarify' || filter === 'clarify' || companies.some((c) => needsClarification(c)))
+              .map((f) => (
+                <button key={f} className={filter === f ? 'active' : ''} onClick={() => setFilter(f)}>
+                  {t(`companies.filter.${f}`, { n: companies.filter((c) => matches(c, f)).length })}
+                </button>
+              ))}
           </div>
           <select
             aria-label={t('companies.filterStatus')}
@@ -206,20 +220,30 @@ export function CompaniesPage(props: { tab: CompaniesTab; onTab(tab: CompaniesTa
                       />
                     </td>
                     <td>
-                      <button
-                        className="link company-name"
-                        title={c.name}
-                        aria-pressed={c.id === selected}
-                        onClick={() => setSelected(c.id)}
-                      >
-                        {c.name}
-                      </button>
-                      {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
-                      {c.watch && (
-                        <span className="badge" title={c.watch.reason || t('companies.watchingHint')}>
-                          {t('companies.watching')}
-                        </span>
-                      )}
+                      {/* Plan 7.17: marks sit right of the name, or wrap under it when the column is narrow. */}
+                      <div className="company-name-cell">
+                        <button
+                          className="link company-name"
+                          title={c.name}
+                          aria-pressed={c.id === selected}
+                          onClick={() => setSelected(c.id)}
+                        >
+                          {c.name}
+                        </button>
+                        {c.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
+                        {/* Shown here only while the completeness column is hidden (a narrow list). */}
+                        {needsClarification(c) && (
+                          <span className="name-clarify">
+                            <CompletenessBadge company={c} />
+                          </span>
+                        )}
+                        {c.watch && (
+                          <span className="watch-mark">
+                            <span className="badge watch">{t('companies.watching')}</span>
+                            <FieldInfo field={t('companies.watching')} text={t('companies.watchingInfo')} />
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td>
                       <CompanyRatingStars company={c} onResult={setActionError} />

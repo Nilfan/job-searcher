@@ -24,7 +24,7 @@ import {
 } from '@/entities/search-run'
 import { useSession } from '@/entities/session'
 import { translateError, useI18n } from '@/shared/i18n'
-import { ConfirmDialog, useModalDialog } from '@/shared/ui'
+import { ConfirmDialog, ErrorTriangleIcon, useModalDialog } from '@/shared/ui'
 import { changesOf, directionTouched, resetBlock, takeSavedBlock, withSavedSummary } from '../model/draft'
 import {
   AreaFields,
@@ -434,23 +434,38 @@ export function LaunchSearchButton(props: {
 
             <div className="launch-foot">
               {needsDirection(draft) && (
-                <div className="warn-box small launch-cold" role="note">
-                  <p>{t('launch.cold.text')}</p>
-                  <div className="toolbar">
-                    <button onClick={() => leave(() => props.onOpenProfile())}>{t('launch.cold.suggestAreas')}</button>
-                    <button
-                      onClick={() => {
-                        const el = areasRef.current?.querySelector('details')
-                        if (el) el.open = true
-                        areasRef.current?.scrollIntoView({ block: 'start' })
-                        areasRef.current?.querySelector<HTMLInputElement>('.toolbar input')?.focus()
-                      }}
-                    >
-                      {t('launch.cold.addArea')}
-                    </button>
-                    <button onClick={() => setDraft((d) => ({ ...d, direction: { ...d.direction, mode: 'custom' } }))}>
-                      {t('launch.cold.ownDirection')}
-                    </button>
+                // Plan 7.17: a blocking error (red, with the sign on the left): only in the automatic mode, where
+                // nothing gives the search a direction. A free search or an own direction is valid and never shown it.
+                <div className="blocking-box small launch-cold" role="alert">
+                  <ErrorTriangleIcon />
+                  <div className="blocking-body">
+                    <p>
+                      <b>{t('launch.cold.title')}</b>
+                    </p>
+                    <p>{t('launch.cold.text')}</p>
+                    <div className="toolbar">
+                      <button onClick={() => leave(() => props.onOpenProfile())}>
+                        {t('launch.cold.suggestAreas')}
+                      </button>
+                      <button
+                        onClick={() => {
+                          const el = areasRef.current?.querySelector('details')
+                          if (el) el.open = true
+                          areasRef.current?.scrollIntoView({ block: 'start' })
+                          areasRef.current?.querySelector<HTMLInputElement>('.toolbar input')?.focus()
+                        }}
+                      >
+                        {t('launch.cold.addArea')}
+                      </button>
+                      <button
+                        onClick={() => setDraft((d) => ({ ...d, direction: { ...d.direction, mode: 'custom' } }))}
+                      >
+                        {t('launch.cold.ownDirection')}
+                      </button>
+                      <button onClick={() => setDraft((d) => ({ ...d, direction: { ...d.direction, mode: 'free' } }))}>
+                        {t('launch.cold.free')}
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -488,7 +503,7 @@ export function LaunchSearchButton(props: {
                   disabled={checking || needsDirection(draft) || resumeMissing(draft) || summaryMissing(draft)}
                   title={
                     needsDirection(draft)
-                      ? t('launch.cold.text')
+                      ? t('launch.cold.title')
                       : resumeMissing(draft)
                         ? t('launch.resumeEmpty')
                         : summaryMissing(draft)

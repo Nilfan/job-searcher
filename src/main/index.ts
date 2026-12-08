@@ -900,6 +900,10 @@ app.whenReady().then(() => {
     db.setCompanyNameAmbiguous(id(companyId), ambiguous === true)
     return companiesChanged()
   })
+  ipcMain.handle('companies:chooseCandidate', (_event, companyId: unknown, index: unknown) => {
+    db.chooseCompanyCandidate(id(companyId), Number(index))
+    return companiesChanged()
+  })
 
   ipcMain.handle('chat:send', async (event, text: unknown) => {
     if (typeof text !== 'string' || !text.trim()) return

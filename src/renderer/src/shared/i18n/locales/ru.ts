@@ -493,6 +493,15 @@ export const ru: Record<MessageKey, string> = {
   'completeness.partial': 'Частично',
   'completeness.basic': 'Базовая информация',
   'completeness.basicHint': 'Известны сайт, продукт, индустрия, тип продукта и описание.',
+  // Plan 7.17: an ambiguous name, the pick of the organisation and the watching mark.
+  'completeness.needs_clarification': 'Нужно уточнение',
+  'completeness.needs_clarificationHint':
+    'Название относится к нескольким организациям: выберите нужную в карточке компании.',
+  'fill.clarify.explain':
+    'Название «{name}» относится к нескольким организациям. Контекста для выбора одной из них недостаточно.',
+  'fill.clarify.instruction': 'Нажмите галочку рядом с компанией, которую вы имели в виду.',
+  'fill.clarify.pick': 'Выбрать эту компанию',
+  'fill.clarify.chosen': 'Выбранная организация:',
   'fill.button': 'Заполнить базовую информацию',
   'fill.queue.add': 'В очередь заполнения',
   'fill.queue.remove': 'Убрать из очереди',
@@ -1010,10 +1019,12 @@ export const ru: Record<MessageKey, string> = {
   'launch.change.historyOff': 'Недавние направления не передаются',
   'run.launch': 'Лимит {n} · направление: {mode}',
   'launch.cold.text':
-    'Пока ничто не задаёт поиску направление: не включены ни предпочтения, ни интересующие области, а направление — автоматическое. Выберите один из путей:',
+    'В автоматическом режиме поиску нужна хотя бы одна включённая интересующая область или предпочтение, а сейчас ни одной нет. Чтобы продолжить, выберите один из путей:',
   'launch.cold.suggestAreas': 'Предложить области по резюме',
   'launch.cold.addArea': 'Добавить область вручную',
   'launch.cold.ownDirection': 'Указать направление для этого поиска',
+  'launch.cold.title': 'Поиск не запустится: у него нет направления',
+  'launch.cold.free': 'Перейти к свободному поиску (без направления)',
   'launch.restored': 'Прежние параметры восстановлены; интересующие области и предпочтения взяты заново из настроек.',
   'launch.companiesHint':
     'Отмеченные компании не будут участвовать в этом поиске. Снимите отметку, чтобы разрешить поиск их вакансий.',
@@ -1306,8 +1317,11 @@ export const ru: Record<MessageKey, string> = {
   'jobs.sort.newest': 'Сначала новые',
   'jobs.sort.best': 'Сначала лучшие совпадения',
   'companies.filter.watched': 'Наблюдение ({n})',
+  'companies.filter.clarify': 'Нужно уточнение ({n})',
   'companies.watching': 'Наблюдение',
   'companies.watchingHint': 'Поиск счёл компанию подходящей, но подходящей открытой вакансии не было.',
+  'companies.watchingInfo':
+    'Компания отмечена как интересная, но вакансии в ней не найдены. Они могут появиться в будущем, однако подтверждений этому нет.',
   // Plan 8.1: search page status, logs and results heading.
   'progress.focus.direction': 'Сейчас проверяется: {detail}',
   'progress.focus.next': 'Сейчас проверяется (предложено прошлой порцией): {detail}',

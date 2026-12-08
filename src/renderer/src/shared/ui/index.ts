@@ -1,4 +1,14 @@
-export { AlertIcon, CheckIcon, ChevronDownIcon, CloseIcon, GearIcon, InfoIcon, PencilIcon, StopIcon } from './icons'
+export {
+  AlertIcon,
+  CheckIcon,
+  ErrorTriangleIcon,
+  ChevronDownIcon,
+  CloseIcon,
+  GearIcon,
+  InfoIcon,
+  PencilIcon,
+  StopIcon
+} from './icons'
 export { CollapsibleCard } from './CollapsibleCard'
 export { ownClose, useModalDialog } from './useModalDialog'
 export { StarRating } from './StarRating'

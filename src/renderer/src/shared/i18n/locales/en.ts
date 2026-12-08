@@ -488,6 +488,15 @@ export const en = {
   'completeness.partial': 'Partial',
   'completeness.basic': 'Basic information',
   'completeness.basicHint': 'Website, product, industry, product type and description are known.',
+  // Plan 7.17: an ambiguous name, the pick of the organisation and the watching mark.
+  'completeness.needs_clarification': 'Needs clarification',
+  'completeness.needs_clarificationHint':
+    'The name matches several organisations: choose the one you mean in the company card.',
+  'fill.clarify.explain':
+    'The name “{name}” refers to several organisations. There is not enough context to choose one of them.',
+  'fill.clarify.instruction': 'Press the check mark next to the company you meant.',
+  'fill.clarify.pick': 'Choose this company',
+  'fill.clarify.chosen': 'Chosen organisation:',
   'fill.button': 'Fill Basic Information',
   'fill.queue.add': 'Queue basic info',
   'fill.queue.remove': 'Remove from queue',
@@ -1000,10 +1009,12 @@ export const en = {
   'launch.change.historyOff': 'Recent directions not sent',
   'run.launch': 'Limit {n} · direction: {mode}',
   'launch.cold.text':
-    'Nothing gives this search a direction yet: no preference or interest area is switched on, and the direction is automatic. Choose one way:',
+    'In the automatic mode a search needs at least one switched-on interest area or preference, and none is switched on. To continue, do one of these:',
   'launch.cold.suggestAreas': 'Suggest areas from my resume',
   'launch.cold.addArea': 'Add an area by hand',
   'launch.cold.ownDirection': 'Set a direction for this run',
+  'launch.cold.title': 'The search cannot start: it has no direction',
+  'launch.cold.free': 'Switch to a free search (no direction)',
   'launch.restored':
     'Your earlier parameters are back; interest areas and preferences are taken fresh from your settings.',
   'launch.companiesHint':
@@ -1295,8 +1306,11 @@ export const en = {
   'jobs.sort.newest': 'Newest first',
   'jobs.sort.best': 'Best match first',
   'companies.filter.watched': 'Watching ({n})',
+  'companies.filter.clarify': 'Needs clarification ({n})',
   'companies.watching': 'Watching',
   'companies.watchingHint': 'A search found it fitting, but without a matching open role.',
+  'companies.watchingInfo':
+    'The company is marked as interesting, but no jobs were found there. They may appear in the future, but nothing confirms that.',
   // Plan 8.1: search page status, logs and results heading.
   'progress.focus.direction': 'Checking now: {detail}',
   'progress.focus.next': 'Checking now (suggested by the last batch): {detail}',

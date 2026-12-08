@@ -34,6 +34,7 @@ import {
   BASIC_FIELDS,
   DESCRIPTION_MAX,
   missingBasicFields,
+  needsClarification,
   stackKey,
   type BasicField,
   type BasicValues,
@@ -1219,6 +1220,45 @@ export class AppDb {
         .run()
       if (filled.length && (row.rating !== null || row.note !== null)) this.bumpRevision(tx, 'company')
       return { outcome, filled, kept, message }
+    })
+  }
+
+  /**
+   * Plan 7.17: the user picks which organisation an ambiguous name means (one of the last lookup's candidates).
+   * The pick is stored as the company's identity and its website becomes the card's website (marked as the user's);
+   * nothing else of the candidate, and nothing of the other candidates, is saved. Completeness is still counted from
+   * the stored fields, so a website alone is "partial". Rating, note, list status and job links are not touched.
+   */
+  chooseCompanyCandidate(id: number, index: number, now = new Date()): void {
+    this.orm.transaction((tx) => {
+      const row = tx.select().from(companies).where(eq(companies.id, id)).get()
+      if (!row) throw appError('notFound')
+      const facts = parseWith(CompanyFacts, row.facts) ?? EMPTY_COMPANY_FACTS
+      const lastFill = parseWith(LastFill, row.basicInfo)
+      if (!lastFill || !needsClarification({ lastFill, facts })) throw appError('notFound')
+      const pick = Number.isInteger(index) ? lastFill.candidates[index] : undefined
+      if (!pick) throw appError('notFound')
+      const t = now.toISOString()
+      const website = pick.website && /^https?:\/\//i.test(pick.website) ? pick.website.slice(0, 500) : null
+      const changes: Partial<typeof companies.$inferInsert> = {
+        facts: {
+          ...facts,
+          identity: { name: pick.name.slice(0, 300), website, note: pick.note.slice(0, 300), chosenAt: t },
+          ...(website && website !== row.website
+            ? {
+                fieldSources: [
+                  ...facts.fieldSources.filter((s) => s.field !== 'website'),
+                  { field: 'website' as const, urls: [], origin: 'user' as const }
+                ]
+              }
+            : {})
+        },
+        factsUpdatedAt: t,
+        updatedAt: t
+      }
+      if (website) changes.website = website
+      tx.update(companies).set(changes).where(eq(companies.id, id)).run()
+      if (row.rating !== null || row.note !== null) this.bumpRevision(tx, 'company')
     })
   }
 

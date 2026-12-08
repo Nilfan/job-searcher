@@ -1,6 +1,6 @@
 /**
  * DEMO answer for the test adapter (no Codex call, no web). Clearly marked, with demo.invalid sources.
- * A name containing "ambig" gives an ambiguous answer, "unknown" a not-found one, to show those paths.
+ * A name containing "ambig" gives an ambiguous answer (until a candidate is picked), "unknown" a not-found one, to show those paths.
  */
 export function demoCompanyInfoAnswer(prompt: string): string {
   const name = /"name": "([^"]*)"/.exec(prompt)?.[1] ?? 'Company'
@@ -14,7 +14,8 @@ export function demoCompanyInfoAnswer(prompt: string): string {
     stack: [],
     sources: []
   }
-  if (/ambig/i.test(name))
+  // Once the user picked one of the candidates (plan 7.17), the lookup finds that one.
+  if (/ambig/i.test(name) && !prompt.includes('"chosenIdentity"'))
     return JSON.stringify({
       identity: {
         status: 'ambiguous',

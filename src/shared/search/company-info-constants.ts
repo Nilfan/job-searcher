@@ -26,6 +26,30 @@ export function companyCompleteness(c: BasicValues): Completeness {
   return missing === 0 ? 'basic' : missing === BASIC_FIELDS.length ? 'empty' : 'partial'
 }
 
+/**
+ * Plan 7.17: what the list, the card and the filter show as "completeness". "needs_clarification" = the last lookup
+ * found several organisations with this name and the user has not picked one since; otherwise the stored fields
+ * decide. Separate from the list status, the rating and `companyCompleteness` (which only counts stored data).
+ */
+export const FILL_STATUSES = ['needs_clarification', ...COMPLETENESS] as const
+export type FillStatus = (typeof FILL_STATUSES)[number]
+
+export interface ClarifiableCompany extends BasicValues {
+  lastFill: { outcome: string; at: string } | null
+  facts: { identity?: { chosenAt: string } }
+}
+
+/** True while the last lookup was ambiguous and no organisation was picked after it. */
+export function needsClarification(c: Pick<ClarifiableCompany, 'lastFill' | 'facts'>): boolean {
+  if (c.lastFill?.outcome !== 'needs_clarification') return false
+  const chosen = c.facts.identity?.chosenAt
+  return !chosen || chosen < c.lastFill.at
+}
+
+export function companyFillStatus(c: ClarifiableCompany): FillStatus {
+  return needsClarification(c) ? 'needs_clarification' : companyCompleteness(c)
+}
+
 /** Outcome of the last fill of one company. Kept apart from completeness: an error does not empty a card. */
 export const FILL_OUTCOMES = ['filled', 'partial', 'needs_clarification', 'not_found', 'error'] as const
 export type FillOutcome = (typeof FILL_OUTCOMES)[number]

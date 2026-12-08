@@ -35,6 +35,20 @@ export function AlertIcon() {
   )
 }
 
+/**
+ * Plan 7.17: the sign of a blocking error: a red triangle with a white "!", the same in light and dark themes
+ * (the white mark keeps its contrast on the red).
+ */
+export function ErrorTriangleIcon() {
+  return (
+    <svg className="error-triangle" viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
+      <path d="M10 1.8 19 17.6H1L10 1.8Z" fill="#c62828" strokeLinejoin="round" />
+      <path d="M10 7.2v5" stroke="#fff" strokeWidth="2" strokeLinecap="round" />
+      <circle cx="10" cy="15" r="1.1" fill="#fff" />
+    </svg>
+  )
+}
+
 /** "i" in a circle, in the current text colour. */
 export function InfoIcon() {
   return (

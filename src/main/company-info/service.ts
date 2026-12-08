@@ -202,7 +202,21 @@ export class CompanyInfoService {
       })
       const schema = companyInfoJsonSchema()
       const prompt = buildCompanyInfoPrompt(
-        { name: company.name, known, missing, update: updateExisting },
+        {
+          name: company.name,
+          known,
+          missing,
+          update: updateExisting,
+          ...(company.facts.identity
+            ? {
+                chosenIdentity: {
+                  name: company.facts.identity.name,
+                  website: company.facts.identity.website,
+                  note: company.facts.identity.note
+                }
+              }
+            : {})
+        },
         this.deps.language?.() ?? 'en'
       )
       const noop = () => {}

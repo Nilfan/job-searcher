@@ -8,6 +8,7 @@ import { CompanyInfoService } from '../src/main/company-info/service'
 import { parseCompanyInfoOutput } from '../src/main/company-info/validate'
 import { FakeResearchAdapter, sessionThreadOptions } from '../src/main/search/adapters'
 import { companyCompleteness } from '../src/shared/search/company-info'
+import { companyFillStatus, needsClarification } from '../src/shared/search/company-info-constants'
 
 let dir: string
 let db: AppDb
@@ -156,6 +157,67 @@ describe('filling basic information', () => {
     expect(companyCompleteness(c)).toBe('empty')
     expect(c.lastFill?.outcome).toBe('needs_clarification')
     expect(c.lastFill?.candidates.map((x) => x.name)).toEqual(['Mercury (bank)', 'Mercury (devtool)'])
+  })
+
+  // Plan 7.17: "Needs clarification" instead of "Empty", the pick of one organisation, and later lookups.
+  it('shows "needs clarification" until the user picks one candidate, then counts the stored fields', async () => {
+    const id = db.addCompany('Mercury')
+    db.setCompanyRating(id, 3)
+    db.setCompanyNote(id, 'my note')
+    db.setCompanyListStatusById(id, 'interview')
+    const ambiguous = JSON.stringify({
+      identity: {
+        status: 'ambiguous',
+        matchedName: null,
+        explanation: 'A bank and a dev tool',
+        candidates: [
+          { name: 'Mercury (bank)', website: 'https://mercury.com', note: 'banking' },
+          { name: 'Mercury (devtool)', website: 'https://mercury.dev', note: 'dev tool' }
+        ]
+      },
+      website: null,
+      product: null,
+      industry: null,
+      productType: null,
+      description: null,
+      stack: [],
+      sources: [],
+      unknowns: []
+    })
+    let answer = ambiguous
+    const adapter = new FakeResearchAdapter(() => answer)
+    await service(adapter).fill([id], { model: null, effort: null })
+    let c = db.getCompany(id)!
+    expect(companyFillStatus(c)).toBe('needs_clarification')
+    expect(companyCompleteness(c)).toBe('empty')
+
+    expect(() => db.chooseCompanyCandidate(id, 5)).toThrow()
+    db.chooseCompanyCandidate(id, 1)
+    c = db.getCompany(id)!
+    expect(needsClarification(c)).toBe(false)
+    // Only the picked organisation is kept: its website, nothing of the other one.
+    expect(c.website).toBe('https://mercury.dev')
+    expect(c.facts.identity).toMatchObject({ name: 'Mercury (devtool)', website: 'https://mercury.dev' })
+    expect(c.facts.fieldSources).toEqual([{ field: 'website', urls: [], origin: 'user' }])
+    expect(JSON.stringify({ ...c, lastFill: null })).not.toContain('mercury.com')
+    // A website alone is not basic information.
+    expect(companyFillStatus(c)).toBe('partial')
+    expect(c).toMatchObject({ rating: 3, note: 'my note', status: 'interview' })
+    // Nothing left to pick.
+    expect(() => db.chooseCompanyCandidate(id, 0)).toThrow()
+
+    // The next lookup researches the picked organisation only.
+    answer = found({ website: 'https://mercury.dev' })
+    await service(adapter).fill([id], { model: null, effort: null })
+    expect(adapter.prompts.at(-1)).toContain('"chosenIdentity"')
+    expect(adapter.prompts.at(-1)).toContain('Mercury (devtool)')
+    expect(companyFillStatus(db.getCompany(id)!)).toBe('basic')
+
+    // A new ambiguous answer after the pick needs clarification again.
+    answer = ambiguous
+    await new Promise((r) => setTimeout(r, 5))
+    await service(adapter).fill([id], { model: null, effort: null }, true)
+    expect(needsClarification(db.getCompany(id)!)).toBe(true)
   })
 
   it('a value typed in during the lookup wins over the answer', async () => {

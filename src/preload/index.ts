@@ -130,6 +130,7 @@ const api: AppApi = {
     setNote: (id, note) => ipcRenderer.invoke('companies:setNote', id, note),
     setListStatus: (id, status) => ipcRenderer.invoke('companies:setListStatus', id, status),
     setNameAmbiguous: (id, ambiguous) => ipcRenderer.invoke('companies:setNameAmbiguous', id, ambiguous),
+    chooseCandidate: (id, index) => ipcRenderer.invoke('companies:chooseCandidate', id, index),
     setBasicInfo: (id, values) => ipcRenderer.invoke('companies:setBasicInfo', id, values)
   },
   notifications: {

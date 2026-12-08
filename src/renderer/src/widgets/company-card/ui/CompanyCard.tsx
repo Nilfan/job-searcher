@@ -1,6 +1,8 @@
+import { useState } from 'react'
+import { needsClarification } from '@contract/search/company-info-constants'
 import { isBlacklisted } from '@contract/search/request'
 import type { CompanyRecord } from '@contract/types'
-import { CompletenessBadge } from '@/entities/company'
+import { chooseCompanyCandidate, CompletenessBadge } from '@/entities/company'
 import { useJobs } from '@/entities/job'
 import { DeleteCompanyButton } from '@/features/delete-record'
 import { EditBasicInfo } from '@/features/edit-company-info'
@@ -10,7 +12,7 @@ import { JobRatingStars } from '@/features/rate-job'
 import { CompanyListStatusEditor } from '@/features/set-company-list-status'
 import { translateError, useI18n, type MessageKey } from '@/shared/i18n'
 import { formatDateTime } from '@/shared/lib'
-import { FieldInfo } from '@/shared/ui'
+import { CheckIcon, FieldInfo } from '@/shared/ui'
 
 /**
  * One company: my rating and note, what is known (with sources) and what is not, its status,
@@ -37,6 +39,20 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
     ))
   }
   const last = c.lastFill
+  const clarify = needsClarification(c)
+  const identity = c.facts.identity ?? null
+  const [choosing, setChoosing] = useState(false)
+  const choose = async (index: number) => {
+    setChoosing(true)
+    try {
+      await chooseCompanyCandidate(c.id, index)
+      props.onResult(null)
+    } catch (error) {
+      props.onResult(error)
+    } finally {
+      setChoosing(false)
+    }
+  }
 
   return (
     <div className="card company-card">
@@ -57,7 +73,9 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
       {c.watch && (
         // Stage 8: kept for watching by a search: it fits, but had no matching open role.
         <div className="watch-box small">
-          <b>{t('companies.watching')}</b> — {c.watch.reason || t('companies.watchingHint')}{' '}
+          <b>{t('companies.watching')}</b>
+          <FieldInfo field={t('companies.watching')} text={t('companies.watchingInfo')} /> —{' '}
+          {c.watch.reason || t('companies.watchingHint')}{' '}
           <span className="muted">({formatDateTime(c.watch.at, locale)})</span>
         </div>
       )}
@@ -77,7 +95,49 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
           {t('companies.facts')} <CompletenessBadge company={c} />
         </h4>
         {nothingKnown && <p className="muted">{t('companies.nothingKnown')}</p>}
-        {last && last.outcome !== 'filled' && (
+        {last && clarify && (
+          // Plan 7.17: several organisations share the name: the user picks one with the check button.
+          <div className="warn-box clarify-box" role="group" aria-labelledby={`clarify-${c.id}`}>
+            <div id={`clarify-${c.id}`}>
+              <b>{t('fill.state.needs_clarification')}</b> · {formatDateTime(last.at, locale)}
+            </div>
+            <p className="small">{t('fill.clarify.explain', { name: c.name })}</p>
+            {last.candidates.length > 0 ? (
+              <>
+                <p className="small">{t('fill.clarify.instruction')}</p>
+                <ul className="candidates">
+                  {last.candidates.map((x, i) => (
+                    <li key={`${i}:${x.name}`}>
+                      <button
+                        type="button"
+                        className="icon candidate-pick"
+                        title={t('fill.clarify.pick')}
+                        aria-label={`${t('fill.clarify.pick')}: ${x.name}`}
+                        disabled={choosing}
+                        onClick={() => void choose(i)}
+                      >
+                        <CheckIcon />
+                      </button>
+                      <div className="candidate-text">
+                        <b>{x.name}</b>
+                        {x.website && (
+                          <a href={x.website} target="_blank" rel="noreferrer" className="candidate-url">
+                            {x.website}
+                          </a>
+                        )}
+                        {x.note && <span className="muted">{x.note}</span>}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </>
+            ) : (
+              <p className="small">{t('fill.clarifyHint')}</p>
+            )}
+            {last.message && <p className="small muted">{last.message}</p>}
+          </div>
+        )}
+        {last && last.outcome !== 'filled' && last.outcome !== 'needs_clarification' && (
           <div className={last.outcome === 'error' ? 'error-box' : 'warn-box'}>
             <div>
               {t(`fill.state.${last.outcome}` as MessageKey)} · {formatDateTime(last.at, locale)}
@@ -87,26 +147,22 @@ export function CompanyCard(props: { company: CompanyRecord; onResult(error: unk
             ) : (
               last.outcome !== 'partial' && last.message && <div className="small">{last.message}</div>
             )}
-            {last.candidates.length > 0 && (
-              <ul className="small">
-                {last.candidates.map((x) => (
-                  <li key={x.name}>
-                    {x.name}
-                    {x.website && (
-                      <>
-                        {' — '}
-                        <a href={x.website} target="_blank" rel="noreferrer">
-                          {x.website}
-                        </a>
-                      </>
-                    )}
-                    {x.note && <span className="muted"> — {x.note}</span>}
-                  </li>
-                ))}
-              </ul>
-            )}
-            {last.outcome === 'needs_clarification' && <div className="small">{t('fill.clarifyHint')}</div>}
           </div>
+        )}
+        {identity && !clarify && (
+          // Plan 7.17: the organisation the user picked; later lookups research only this one.
+          <p className="small chosen-identity" role="note">
+            <CheckIcon /> {t('fill.clarify.chosen')} <b>{identity.name}</b>
+            {identity.website && (
+              <>
+                {' — '}
+                <a href={identity.website} target="_blank" rel="noreferrer" className="candidate-url">
+                  {identity.website}
+                </a>
+              </>
+            )}
+            {identity.note && <span className="muted"> — {identity.note}</span>}
+          </p>
         )}
         <dl className="facts">
           <dt>{t('companies.field.website')}</dt>

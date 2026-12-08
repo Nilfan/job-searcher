@@ -1992,10 +1992,17 @@ dialog.fill-dialog h4 {
 .companies-page .table-scroll {
   container: companies-table / inline-size;
 }
+.companies-table .name-clarify {
+  display: none;
+}
 /* Completeness is also in the card ("What is known"). */
 @container companies-table (max-width: 640px) {
   .companies-table .completeness-col {
     display: none;
+  }
+  /* Plan 7.17: "Needs clarification" moves next to the name, so the list still shows it. */
+  .companies-table .name-clarify {
+    display: inline-flex;
   }
 }
 /* Stacked: table and card share the height in two scrolling halves; with no company chosen the card's
@@ -3306,4 +3313,111 @@ ul.notice-body {
 }
 .salary-approx button.link {
   padding: 0;
+}
+
+/* Plan 7.17: a blocking error box (e.g. a search with no direction): red, with the triangle sign on the left. */
+.blocking-box {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  padding: 10px 12px;
+  margin: 8px 0;
+  border: 1px solid #d3333366;
+  border-left: 4px solid var(--bad);
+  border-radius: 8px;
+  background: #d333221a;
+  color: CanvasText;
+}
+.blocking-box .error-triangle {
+  flex: none;
+  margin-top: 1px;
+}
+.blocking-box .blocking-body {
+  min-width: 0;
+}
+.blocking-box .blocking-body > p:first-child {
+  color: var(--bad);
+}
+
+/* Plan 7.17: an ambiguous company name: candidates with a check button on the left, the URL as its own link. */
+.clarify-box p {
+  margin: 4px 0;
+}
+.clarify-box .candidates {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: CanvasText;
+}
+.clarify-box .candidates li {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+}
+.candidate-pick {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ok);
+  background: Canvas;
+}
+.candidate-pick:hover:not(:disabled) {
+  border-color: var(--ok);
+}
+.candidate-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.9em;
+}
+.candidate-url {
+  overflow-wrap: anywhere;
+}
+.chosen-identity {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.chosen-identity svg {
+  color: var(--ok);
+  vertical-align: -2px;
+}
+.badge.completeness.needs_clarification {
+  color: var(--warn);
+  border-style: dashed;
+}
+
+/* Plan 7.17: the company name with its marks: right of the name, or wrapped under it in a narrow column. */
+.company-name-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 6px;
+  min-width: 0;
+}
+.company-name-cell .company-name {
+  min-width: 0;
+}
+.watch-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  white-space: nowrap;
+}
+.watch-mark .badge {
+  margin: 0;
+}
+/* The explanation wraps (the mark itself does not) and stays narrow next to the company card. */
+.watch-mark .info-tip-text {
+  white-space: normal;
+  width: max-content;
+  max-width: min(300px, 70vw);
 }
