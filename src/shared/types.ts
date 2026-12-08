@@ -18,6 +18,7 @@ import type { LastFill } from './search/records'
 import type { JobAssessment } from './search/assessment'
 import type { JobImportCheck, JobImportOrigin, JobImportResult, JobImportRunning } from './search/job-import-constants'
 import type { AppNotification } from './notifications'
+import type { RatesState } from './search/currencies'
 import type { SalaryBasisNote, SalaryPlan, SalaryResearch, SalaryRunState } from './search/salary-constants'
 import type {
   DirectionOption,
@@ -610,6 +611,10 @@ export interface AppApi {
   limits: {
     /** Plan usage limits; `refresh` asks Codex again instead of returning the cached value. */
     get(refresh?: boolean): Promise<LimitsState>
+  }
+  rates: {
+    /** Plan 7.16: exchange rates for the approximate salary hint; cached, `force` retries a failed or stale request. */
+    get(force?: boolean): Promise<RatesState>
   }
   settings: {
     get(): Promise<ChatSettings>

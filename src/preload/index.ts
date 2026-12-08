@@ -24,6 +24,9 @@ const api: AppApi = {
   limits: {
     get: (refresh) => ipcRenderer.invoke('limits:get', refresh === true)
   },
+  rates: {
+    get: (force) => ipcRenderer.invoke('rates:get', force === true)
+  },
   settings: {
     get: () => ipcRenderer.invoke('settings:get'),
     set: (settings) => ipcRenderer.invoke('settings:set', settings),

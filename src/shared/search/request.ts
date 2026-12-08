@@ -3,8 +3,10 @@
  * (resume, preferences, criteria, company list, history); Codex keeps no memory between runs.
  */
 
-export const CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF', 'PLN', 'SEK', 'AMD'] as const
-export type Currency = (typeof CURRENCIES)[number]
+import type { Currency } from './currencies'
+
+/** Plan 7.16: the currency list lives in `currencies.ts` (codes, EN/RU names, approximate conversion). */
+export { CURRENCIES, isCurrency, type Currency } from './currencies'
 
 /** What the user fills in on the "Обо мне" page. */
 export interface Preferences {

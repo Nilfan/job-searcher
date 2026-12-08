@@ -3290,3 +3290,20 @@ ul.notice-body {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* Plan 7.16: approximate USD/EUR amount under a desired salary in another currency. */
+.salary-approx {
+  display: block;
+  margin-top: 4px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.salary-approx-value {
+  font-weight: 500;
+}
+.row-fields select {
+  max-width: 100%;
+}
+.salary-approx button.link {
+  padding: 0;
+}

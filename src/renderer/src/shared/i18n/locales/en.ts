@@ -256,7 +256,18 @@ export const en = {
     'Where you can work from. Every job is checked for each country separately: office, hybrid or remote from there; “Remote Europe” alone does not count as a country.',
   'info.salary':
     'A wish, not a rule: it helps rank jobs, and a job without a stated salary is not dropped. Example: 90000.',
-  'info.currency': 'The currency of the desired salary above.',
+  'info.currency':
+    'The currency of the desired salary above. Other than USD and EUR, an approximate amount in USD and EUR is shown under the salary.',
+  // Plan 7.16: currency names and the approximate USD/EUR hint under the desired salary.
+  'currency.unsupported': '{code} — unsupported currency',
+  'salaryApprox.value': 'Approximately ≈ {usd} USD · ≈ {eur} EUR per year.',
+  'salaryApprox.rateOf': 'Rate of {date},',
+  'salaryApprox.reference': 'For reference only: the search uses the amount in {currency}.',
+  'salaryApprox.loading': 'Getting the exchange rate…',
+  'salaryApprox.unavailable': 'Exchange rate unavailable, so no USD/EUR estimate. The salary is saved as usual.',
+  'salaryApprox.stale': 'The latest exchange rate (of {date}) is outdated, so no USD/EUR estimate.',
+  'salaryApprox.missing': 'No exchange rate for {currency}.',
+  'salaryApprox.retry': 'Try again',
   'info.wishes':
     'Anything else in your own words: roles, products, work mode. The search reads it as a wish; put required conditions into Role search rules.',
   'info.requiredFrameworksAnyOf':

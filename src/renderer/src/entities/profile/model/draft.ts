@@ -1,5 +1,5 @@
 import { parseErrorMessage } from '@contract/errors'
-import { CURRENCIES, HARD_RULE_LISTS, type Preferences, type SearchCriteria } from '@contract/search/request'
+import { isCurrency, HARD_RULE_LISTS, type Preferences, type SearchCriteria } from '@contract/search/request'
 import { RESUME_MAX_CHARS, RESUME_SUMMARY_MAX_CHARS, type ProfileChanges, type ProfileData } from '@contract/types'
 import type { MessageKey } from '@/shared/i18n'
 
@@ -114,7 +114,7 @@ export function validateChanges(changes: ProfileChanges): DraftErrors {
   if (p) {
     if (p.minSalary !== null && (!Number.isFinite(p.minSalary) || p.minSalary < 0))
       errors.minSalary = { key: 'profile.errorSalary' }
-    if (!CURRENCIES.includes(p.currency)) errors.currency = { key: 'errors.unknownCurrency' }
+    if (!isCurrency(p.currency)) errors.currency = { key: 'errors.unknownCurrency' }
   }
   return errors
 }

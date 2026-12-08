@@ -18,9 +18,12 @@ export interface UiApp {
   close(): Promise<void>
 }
 
-export async function openApp(options: { width?: number; height?: number; keepData?: boolean } = {}): Promise<UiApp> {
+export async function openApp(
+  options: { width?: number; height?: number; keepData?: boolean; dataDir?: string } = {}
+): Promise<UiApp> {
   const root = resolve(import.meta.dirname, '../..')
-  const dataDir = mkdtempSync(join(tmpdir(), 'job-searcher-ui-'))
+  // `dataDir` reopens the folder of an earlier run (pass `keepData` to that run).
+  const dataDir = options.dataDir ?? mkdtempSync(join(tmpdir(), 'job-searcher-ui-'))
   const app = await electron.launch({
     args: [root],
     cwd: root,

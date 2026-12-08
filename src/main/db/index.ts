@@ -8,7 +8,8 @@ import type { JobImportOrigin } from '../../shared/search/job-import-constants'
 import { normalizeGeography } from '../../shared/search/countries'
 import {
   COMPANY_LIST_STATUSES,
-  CURRENCIES,
+  isCurrency,
+  type Currency,
   type CompanyListEntry,
   type CompanyListStatus,
   type Preferences,
@@ -282,7 +283,9 @@ export class AppDb {
         // Codes; names saved before the country picker are converted when clear, kept otherwise (plan 7.5).
         countries: normalizeGeography(r.countries),
         minSalary: r.minSalary,
-        currency: CURRENCIES.find((c) => c === r.currency) ?? 'EUR',
+        // Plan 7.16: a stored code outside the list is kept as is, never silently replaced by EUR/USD. The form marks
+        // it as unsupported and saving or launching asks for a supported one (errors.unknownCurrency).
+        currency: r.currency as Currency,
         wishes: r.wishes
       },
       criteria: normalizeCriteria(r.criteria),
@@ -439,7 +442,7 @@ export class AppDb {
     }
     if (changes.preferences !== undefined) {
       const p = changes.preferences
-      if (!CURRENCIES.includes(p?.currency)) throw appError('unknownCurrency')
+      if (!isCurrency(p?.currency)) throw appError('unknownCurrency')
       const minSalary =
         typeof p.minSalary === 'number' && Number.isFinite(p.minSalary) && p.minSalary > 0 ? p.minSalary : null
       Object.assign(values, {

@@ -34,6 +34,7 @@ import { codexEnv } from './codex-cli'
 import { AppDb } from './db'
 import { listModels } from './models'
 import { demoLimits, readRateLimits } from './rate-limits'
+import { DEMO_SOURCE, ExchangeRatesService, demoRatesFetch } from './exchange-rates'
 import { readResume, RESUME_EXTENSIONS } from './resume'
 import { CodexResearchAdapter, FakeResearchAdapter } from './search/adapters'
 import { liftCompanyExclusion, restoreDropped } from './search/dropped'
@@ -197,6 +198,11 @@ app.whenReady().then(() => {
   db.markInterruptedRuns()
   const auth = new CodexAuth(codexHome)
   const settings = new SettingsStore(join(userData, 'settings.json'))
+  // Plan 7.16: exchange rates for the salary hint; no network in demo mode.
+  const exchangeRates = new ExchangeRatesService(
+    join(userData, 'exchange-rates.json'),
+    DEMO_MODE ? { fetch: demoRatesFetch(process.env.JOB_SEARCHER_DEMO_RATES), source: DEMO_SOURCE } : {}
+  )
   // Before the window exists, so a saved theme shows from the first frame.
   nativeTheme.themeSource = settings.getTheme()
   const codex = new Codex({ env: codexEnv(codexHome) })
@@ -392,6 +398,7 @@ app.whenReady().then(() => {
   ipcMain.handle('app:info', () => ({ demoMode: DEMO_MODE }))
 
   ipcMain.handle('auth:status', () => auth.status())
+  ipcMain.handle('rates:get', (_event, force: unknown) => exchangeRates.get(force === true))
   // Plan usage limits, read from Codex only when signed in; one request at a time.
   let limits: LimitsState = { state: 'none' }
   let limitsInFlight: Promise<LimitsState> | null = null

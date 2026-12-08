@@ -259,7 +259,19 @@ export const ru: Record<MessageKey, string> = {
     'Откуда вы можете работать. Каждая вакансия проверяется по каждой стране отдельно: офис, гибрид или удалёнка оттуда; просто «Remote Europe» страной не считается.',
   'info.salary':
     'Пожелание, а не правило: влияет на порядок, вакансия без указанной зарплаты не отбрасывается. Например: 90000.',
-  'info.currency': 'Валюта желаемой зарплаты выше.',
+  'info.currency':
+    'Валюта желаемой зарплаты выше. Для валют кроме USD и EUR под зарплатой показана примерная сумма в USD и EUR.',
+  // Plan 7.16: currency names and the approximate USD/EUR hint under the desired salary.
+  'currency.unsupported': '{code} — неподдерживаемая валюта',
+  'salaryApprox.value': 'Примерно ≈ {usd} USD · ≈ {eur} EUR в год.',
+  'salaryApprox.rateOf': 'Курс от {date},',
+  'salaryApprox.reference': 'Только для ориентира: поиск использует сумму в {currency}.',
+  'salaryApprox.loading': 'Получаем курс валют…',
+  'salaryApprox.unavailable':
+    'Курс валют недоступен, поэтому пересчёта в USD/EUR нет. Зарплата сохраняется как обычно.',
+  'salaryApprox.stale': 'Последний курс (от {date}) устарел, поэтому пересчёта в USD/EUR нет.',
+  'salaryApprox.missing': 'Нет курса для {currency}.',
+  'salaryApprox.retry': 'Повторить',
   'info.wishes':
     'Всё остальное своими словами: роли, продукты, формат работы. Поиск считает это пожеланием; обязательное — в «Правила поиска роли».',
   'info.requiredFrameworksAnyOf':

@@ -12,9 +12,10 @@ import {
   type LaunchPreferenceBlock,
   type ResumeVariant
 } from '@contract/search/launch'
-import { CURRENCIES, isBlacklisted, type Currency } from '@contract/search/request'
+import { isBlacklisted, type Currency } from '@contract/search/request'
 import { claudeDefaults, useAccountOptions, useAiProvider } from '@/entities/ai-provider'
 import { useChatSettings, useModels } from '@/entities/codex-model'
+import { CurrencyOptions, SalaryApprox } from '@/entities/currency'
 import { criteriaFromDraft, criteriaToDraft, type CriteriaDraft } from '@/entities/profile'
 import { SearchRulesForm } from '@/features/edit-search-rules'
 import { useI18n, type MessageKey } from '@/shared/i18n'
@@ -451,12 +452,11 @@ export function WishesFields({ draft, set }: { draft: LaunchParams; set: Set }) 
         <label className="field">
           <span>{t('profile.currency')}</span>
           <select value={draft.currency} onChange={(e) => set((d) => ({ ...d, currency: e.target.value as Currency }))}>
-            {CURRENCIES.map((c) => (
-              <option key={c}>{c}</option>
-            ))}
+            <CurrencyOptions value={draft.currency} />
           </select>
         </label>
       </div>
+      <SalaryApprox amount={draft.minSalary} currency={draft.currency} />
       <p className="muted small">{t('launch.salaryHint')}</p>
       <label className="field">
         <span>{t('profile.wishes')}</span>

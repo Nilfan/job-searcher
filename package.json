@@ -28,7 +28,8 @@
     "ui:check-summary": "electron-vite build && tsx scripts/ui-check-summary.ts",
     "ui:check-role-import": "electron-vite build && tsx scripts/ui-check-role-import.ts",
     "ui:check-claude": "electron-vite build && tsx scripts/ui-check-claude.ts",
-    "ui:check-job-import": "electron-vite build && tsx scripts/ui-check-job-import.ts"
+    "ui:check-job-import": "electron-vite build && tsx scripts/ui-check-job-import.ts",
+    "ui:check-currency": "electron-vite build && tsx scripts/ui-check-currency.ts"
   },
   "type": "module",
   "private": true,

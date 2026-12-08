@@ -1,5 +1,6 @@
-import { CURRENCIES, type Currency, type Preferences } from '@contract/search/request'
+import type { Currency, Preferences } from '@contract/search/request'
 import { WISHES_MAX_CHARS } from '@contract/types'
+import { CurrencyOptions, SalaryApprox } from '@/entities/currency'
 import type { DraftErrors } from '@/entities/profile'
 import { useI18n } from '@/shared/i18n'
 import { CountryMultiSelect, FieldInfo } from '@/shared/ui'
@@ -49,9 +50,12 @@ export function PreferencesForm(props: { value: Preferences; onChange(next: Pref
             onChange={(e) => setForm({ ...form, minSalary: e.target.value === '' ? null : Number(e.target.value) })}
             placeholder={t('profile.salaryPlaceholder')}
             aria-invalid={props.errors.minSalary ? true : undefined}
-            aria-describedby={props.errors.minSalary ? 'profile-salary-error' : undefined}
+            aria-describedby={[props.errors.minSalary ? 'profile-salary-error' : '', 'profile-salary-approx']
+              .filter(Boolean)
+              .join(' ')}
           />
           {fieldError('minSalary', 'profile-salary-error')}
+          <SalaryApprox amount={form.minSalary} currency={form.currency} id="profile-salary-approx" />
         </div>
         <div className="field">
           <div className="field-label">
@@ -66,11 +70,7 @@ export function PreferencesForm(props: { value: Preferences; onChange(next: Pref
             aria-invalid={props.errors.currency ? true : undefined}
             aria-describedby={props.errors.currency ? 'profile-currency-error' : undefined}
           >
-            {CURRENCIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
+            <CurrencyOptions value={form.currency} />
           </select>
           {fieldError('currency', 'profile-currency-error')}
         </div>
