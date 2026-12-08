@@ -16,6 +16,8 @@ import type {
 } from './search/records'
 import type { LastFill } from './search/records'
 import type { JobAssessment } from './search/assessment'
+import type { JobImportCheck, JobImportOrigin, JobImportResult, JobImportRunning } from './search/job-import-constants'
+import type { AppNotification } from './notifications'
 import type { SalaryBasisNote, SalaryPlan, SalaryResearch, SalaryRunState } from './search/salary-constants'
 import type {
   DirectionOption,
@@ -234,6 +236,8 @@ export interface JobRow {
    * assessment of that run. Null for jobs found before Stage 8 or added by hand.
    */
   assessment: JobAssessment | null
+  /** Plan 4.8: added (or last updated) by its URL through an AI check: the link, official page, account, model. */
+  importOrigin: JobImportOrigin | null
 }
 
 /** A company card. `status` is the interaction status (Known … Excluded, plan 3.10), separate from the rating. */
@@ -573,6 +577,12 @@ export type AppEvent =
   | { type: 'company_info_state'; state: FillRunState }
   /** Stage 7: progress of the current or last salary research. */
   | { type: 'salary_state'; state: SalaryRunState }
+  /** Plan 4.8: an import by URL started (its link) or ended (null). */
+  | { type: 'job_import_state'; running: JobImportRunning | null }
+  /** Plan 4.8: an import by URL ended; `saved` = a job was added or updated (the link field can be cleared). */
+  | { type: 'job_import_finished'; url: string; saved: boolean }
+  /** Plan 4.8: the notification center's history changed (an entry added). */
+  | { type: 'notifications_changed'; list: AppNotification[] }
 
 export type ChatEvent = Extract<AppEvent, { type: 'text' | 'web_search' | 'done' | 'error' }>
 
@@ -709,6 +719,19 @@ export interface AppApi {
     /** The job being verified now, or null. */
     verifyState(): Promise<number | null>
     cancelVerify(): Promise<void>
+    /** Plan 4.8: checks a job link (E:badJobUrl otherwise): the stored job it points to, what the profile lacks. */
+    checkImport(url: string): Promise<JobImportCheck>
+    /**
+     * Plan 4.8: starts adding (or updating) one job from its link with the chosen account and model. Resolves once the
+     * task is accepted; its result goes to the notification center and the jobs list.
+     */
+    import(
+      url: string,
+      choice: { provider: AiProvider; model: string | null; effort: string | null }
+    ): Promise<{ url: string }>
+    /** The import running now, or null. */
+    importState(): Promise<JobImportRunning | null>
+    cancelImport(): Promise<void>
   }
   preferences: {
     /** Both profiles: latest version, whether it is outdated, how many records are rated now. */
@@ -765,6 +788,12 @@ export interface AppApi {
     setNameAmbiguous(id: number, ambiguous: boolean): Promise<CompanyRecord[]>
     /** Basic information typed in by the user; an empty value clears the field. */
     setBasicInfo(id: number, values: Partial<BasicValues>): Promise<CompanyRecord[]>
+  }
+  /** Plan 4.8: warnings and errors of finished AI tasks in this run of the app, oldest first. */
+  notifications: {
+    list(): Promise<AppNotification[]>
+    /** Removes one entry from the history (its ×); returns what is left. */
+    dismiss(id: number): Promise<AppNotification[]>
   }
   ai: {
     /** The ChatGPT request running now (search, preferences, company fill, job check, chat), or null. */

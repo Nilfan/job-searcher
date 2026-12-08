@@ -3128,3 +3128,165 @@ button.need-resume:focus-visible .need-resume-arrow {
 .claude-account small {
   display: block;
 }
+
+/* Plan 4.8: "Job URL" + "Add with AI" first in the Jobs toolbar; groups wrap in a narrow window, never scroll. */
+.jobs-toolbar {
+  align-items: flex-end;
+}
+.add-job-url {
+  display: flex;
+  gap: 8px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.add-job-url .field {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+.add-job-url input {
+  width: 100%;
+  min-width: 0;
+}
+.add-job-url small.error {
+  flex-basis: 100%;
+}
+.jobs-toolbar .status-filter select {
+  min-width: 0;
+}
+.job-import-dialog .job-import-url {
+  overflow-wrap: anywhere;
+}
+.job-import-dialog ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+}
+.job-origin {
+  overflow-wrap: anywhere;
+}
+
+/* Plan 4.8 addendum: the badge stays with notifications after a task ends; the center opens upwards from it. */
+.running-badge.idle {
+  border-color: var(--line);
+}
+.running-badge .running-text {
+  min-width: 0;
+}
+.running-badge .notice-count {
+  flex-shrink: 0;
+  min-width: 22px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warn);
+  color: #fff;
+  font-size: 12px;
+  text-align: center;
+}
+.running-badge .notice-count.has-error {
+  background: var(--bad);
+}
+.notice-center {
+  position: fixed;
+  right: 20px;
+  bottom: 76px;
+  z-index: 1001;
+  display: flex;
+  flex-direction: column;
+  width: min(440px, calc(100vw - 40px));
+  max-height: min(70vh, calc(100vh - 110px));
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: Canvas;
+  color: CanvasText;
+  box-shadow: 0 10px 32px #0004;
+  font-size: 13px;
+}
+.notice-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.notice-head h3 {
+  margin: 0;
+  font-size: 14px;
+}
+.notice-running {
+  display: flex;
+  gap: 10px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+}
+.notice-running > div {
+  min-width: 0;
+  flex: 1;
+}
+.notice-running .toolbar {
+  margin: 6px 0 0;
+}
+.notice-empty {
+  padding: 12px 14px;
+  margin: 0;
+}
+.notice-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.notice {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.notice:last-child {
+  border-bottom: none;
+}
+.notice-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.notice-url {
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.notice-body p,
+.notice-body ul {
+  margin: 2px 0;
+}
+.notice-body ul,
+ul.notice-body {
+  padding-left: 18px;
+}
+.job-origin .mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+}
+/* Plan 4.8: each entry's × sits top right; the entry keeps room for it so no text is covered. */
+.notice {
+  position: relative;
+  padding-right: 40px;
+}
+.notice-dismiss {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.notice-dismiss:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}

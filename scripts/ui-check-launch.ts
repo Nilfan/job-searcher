@@ -2,7 +2,7 @@
  * End-to-end check of Stages 4–5 in the real app (demo mode: fake Codex, no plan usage, throwaway data).
  * Fails with a message when something is wrong; screenshots go to out/ui-check-launch/ (ignored by git).
  *
- * Covers plan 4.6 and 4.7: no resume → Start search disabled with the link to About me, Jobs disabled without
+ * Covers plan 4.6 and 4.7: no resume → Start search disabled with the link to About me, Jobs available without (plan 4.8; was disabled in 4.7) without
  * jobs; resume saved → suggestions → explicit pick → the search dialog with a directed brief; the closed Direction
  * block shows the actual choice; every known company is listed and ticked; area rows stay on one line; Russian and
  * a compact window.
@@ -52,8 +52,9 @@ try {
     `a long full-width button (${Math.round(box?.width ?? 0)} of ${Math.round(main?.width ?? 0)} px)`
   )
   check(!(await link.evaluate((el) => el.classList.contains('link'))), 'a button, not a link')
-  check(await menu('Jobs').isDisabled(), 'Jobs is disabled while there are no jobs')
-  check((await menu('Jobs').getAttribute('title')) === 'No jobs yet', 'Jobs explains why it is disabled')
+  // Plan 4.8 replaces the lock of 4.7: Jobs is available without jobs (the first one can be added by URL there).
+  check(!(await menu('Jobs').isDisabled()), 'Jobs is available while there are no jobs (plan 4.8)')
+  check((await menu('Jobs').getAttribute('title')) === null, 'Jobs has no "No jobs yet" hint')
   await shot(page, '01-search-no-resume')
 
   // The link leads to the resume on About me (opened with the keyboard); a typed resume is enough.

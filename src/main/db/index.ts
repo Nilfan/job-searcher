@@ -4,6 +4,7 @@ import { and, asc, count, desc, eq, inArray, isNotNull, max, ne, or, sql } from 
 import { drizzle, type NodeSQLiteDatabase } from 'drizzle-orm/node-sqlite'
 import { appError } from '../../shared/errors'
 import type { DataSummary } from '../../shared/data'
+import type { JobImportOrigin } from '../../shared/search/job-import-constants'
 import { normalizeGeography } from '../../shared/search/countries'
 import {
   COMPANY_LIST_STATUSES,
@@ -2252,6 +2253,54 @@ export class AppDb {
     return q ? write(q) : this.orm.transaction(write)
   }
 
+  /**
+   * Plan 4.8: the stored job a link points to, if any: the same normalized URL as a job's own URL or as the link it
+   * was once added by. Used before adding a job by URL, so the same link opens the stored job instead of a copy.
+   */
+  findJobByUrl(url: string): JobRow | null {
+    const key = normalizeUrl(url)
+    const r = this.orm
+      .select({ id: jobs.id })
+      .from(jobs)
+      .where(or(eq(jobs.normalizedUrl, key), eq(jobs.sourceNormalizedUrl, key)))
+      .orderBy(asc(jobs.id))
+      .get()
+    return r ? this.getJob(r.id) : null
+  }
+
+  /**
+   * Plan 4.8: saves a job the model verified at the link the user gave. The same job is found by its ATS id, its
+   * official URL or the given link (also when it was added by that link before), and updated: model-side fields are
+   * refreshed, the user's stars, note, application status, dates, company link and a validity set by hand are kept,
+   * as for a job a search finds again. Otherwise a new job is created. The company is linked by its exact normalized
+   * name only (no research). The origin (link, official page, account, model) is stored with the job. One
+   * transaction.
+   */
+  saveImportedJob(
+    finding: JobFinding,
+    origin: JobImportOrigin,
+    isDemo: boolean
+  ): { jobId: number; change: 'new' | 'seen' } {
+    return this.orm.transaction((tx) => {
+      const source = normalizeUrl(origin.sourceUrl)
+      const known = this.isStoredJob(finding, tx)
+      const bySource = known
+        ? undefined
+        : tx
+            .select({ id: jobs.id, url: jobs.url })
+            .from(jobs)
+            .where(or(eq(jobs.sourceNormalizedUrl, source), eq(jobs.normalizedUrl, source)))
+            .orderBy(asc(jobs.id))
+            .get()
+      // Found only by the given link: the stored record keeps its URL as its identity; the official page is kept in
+      // the origin. Otherwise the finding itself is matched (ATS id or official URL) or creates a new job.
+      const stored = bySource ? { ...finding, url: bySource.url } : finding
+      const { jobId, change } = this.upsertJob(null, stored, isDemo, false, tx)
+      tx.update(jobs).set({ importOrigin: origin, sourceNormalizedUrl: source }).where(eq(jobs.id, jobId)).run()
+      return { jobId, change }
+    })
+  }
+
   /** One stored job, as the jobs list shows it; null when there is no such job. */
   getJob(id: number): JobRow | null {
     const r = this.orm.select().from(jobs).where(eq(jobs.id, id)).get()
@@ -2628,8 +2677,36 @@ function toJobRow(
     brief: parseWith(JobBrief, r.brief),
     salaries,
     salaryResearch: parseWith(StoredSalaryResearch, r.salaryResearch),
-    assessment
+    assessment,
+    importOrigin: importOriginOf(r.importOrigin)
   }
+}
+
+/** Plan 4.8: the stored origin of a job added by URL; null when missing or not readable. */
+function importOriginOf(value: unknown): JobImportOrigin | null {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  const str = (x: unknown) => (typeof x === 'string' ? x : null)
+  if (!str(v.sourceUrl) || !str(v.importedAt)) return null
+  return {
+    sourceUrl: str(v.sourceUrl)!,
+    officialUrl: str(v.officialUrl) ?? str(v.sourceUrl)!,
+    pagesRead: Array.isArray(v.pagesRead) ? v.pagesRead.filter((x): x is string => typeof x === 'string') : [],
+    provider: v.provider === 'claude' ? 'claude' : 'openai',
+    model: str(v.model),
+    effort: str(v.effort),
+    importedAt: str(v.importedAt)!,
+    appSource: appSourceOf(v.appSource)
+  }
+}
+
+/** Plan 4.8 addendum: data the app fetched itself for an import; null when missing or not readable. */
+function appSourceOf(value: unknown): JobImportOrigin['appSource'] {
+  if (!value || typeof value !== 'object') return null
+  const v = value as Record<string, unknown>
+  if (v.kind !== 'ashby_api') return null
+  if (typeof v.apiUrl !== 'string' || typeof v.jobUrl !== 'string' || typeof v.fetchedAt !== 'string') return null
+  return { kind: 'ashby_api', apiUrl: v.apiUrl, jobUrl: v.jobUrl, fetchedAt: v.fetchedAt }
 }
 
 /** Stage 8: a stored assessment; null when it does not read as one (made by an older version). */

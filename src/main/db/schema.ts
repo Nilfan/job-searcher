@@ -202,9 +202,14 @@ export const jobs = sqliteTable(
     brief: json<unknown>('brief_json'),
     briefUpdatedAt: text('brief_updated_at'),
     /** Stage 7: outcome of the last salary research (SalaryResearch); null = never researched. Not a salary. */
-    salaryResearch: json<unknown>('salary_research_json')
+    salaryResearch: json<unknown>('salary_research_json'),
+    /** Plan 4.8: added by URL (JobImportOrigin: the given link, official page, account and model); null otherwise. */
+    importOrigin: json<unknown>('import_origin_json'),
+    /** Plan 4.8: normalized link the user gave, so adding the same link again finds this job. */
+    sourceNormalizedUrl: text('source_normalized_url')
   },
   (t) => [
+    index('jobs_source_url').on(t.sourceNormalizedUrl),
     uniqueIndex('jobs_ats')
       .on(t.atsProvider, t.atsJobId)
       .where(sql`${t.atsJobId} IS NOT NULL`),

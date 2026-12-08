@@ -89,7 +89,11 @@ const api: AppApi = {
     setValidity: (id, validity, reason) => ipcRenderer.invoke('jobs:setValidity', id, validity, reason),
     verify: (id) => ipcRenderer.invoke('jobs:verify', id),
     verifyState: () => ipcRenderer.invoke('jobs:verifyState'),
-    cancelVerify: () => ipcRenderer.invoke('jobs:cancelVerify')
+    cancelVerify: () => ipcRenderer.invoke('jobs:cancelVerify'),
+    checkImport: (url) => ipcRenderer.invoke('jobs:checkImport', url),
+    import: (url, choice) => ipcRenderer.invoke('jobs:import', url, choice),
+    importState: () => ipcRenderer.invoke('jobs:importState'),
+    cancelImport: () => ipcRenderer.invoke('jobs:cancelImport')
   },
   preferences: {
     state: () => ipcRenderer.invoke('preferences:state'),
@@ -124,6 +128,10 @@ const api: AppApi = {
     setListStatus: (id, status) => ipcRenderer.invoke('companies:setListStatus', id, status),
     setNameAmbiguous: (id, ambiguous) => ipcRenderer.invoke('companies:setNameAmbiguous', id, ambiguous),
     setBasicInfo: (id, values) => ipcRenderer.invoke('companies:setBasicInfo', id, values)
+  },
+  notifications: {
+    list: () => ipcRenderer.invoke('notifications:list'),
+    dismiss: (id) => ipcRenderer.invoke('notifications:dismiss', id)
   },
   ai: {
     current: () => ipcRenderer.invoke('ai:current')

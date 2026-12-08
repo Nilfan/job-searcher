@@ -1,4 +1,4 @@
-import { Fragment, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useState, type ReactNode } from 'react'
 import type { JobRow } from '@contract/types'
 import { AssessmentChips, isDimmed, JobDetails, SalarySummary } from '@/entities/job'
 import { useProfile } from '@/entities/profile'
@@ -30,6 +30,11 @@ export function JobsTable(props: {
    * nothing about the job: not its stars, validity or application status.
    */
   salaryQueue?: boolean
+  /**
+   * Plan 4.8: a request to show one job (e.g. right after it was added by URL): its details open, it is scrolled into
+   * view and its title gets the focus. Acted on once per `seq`, when the job is among the rows.
+   */
+  reveal?: { id: number; seq: number } | null
 }) {
   const showDates = Boolean(props.showDates)
   const columns = showDates ? 5 : 3
@@ -38,6 +43,20 @@ export function JobsTable(props: {
   // The minimum salary of About me, to compare known amounts with (information only).
   const wish = profile ? { minSalary: profile.preferences.minSalary, currency: profile.preferences.currency } : null
   const [open, setOpen] = useState<Set<number>>(new Set())
+  const reveal = props.reveal
+  const revealShown = reveal ? props.jobs.some((j) => j.id === reveal.id) : false
+  useEffect(() => {
+    if (!reveal || !revealShown) return
+    setOpen((s) => (s.has(reveal.id) ? s : new Set(s).add(reveal.id)))
+    // After the page's own effects (a changed filter scrolls the list to the top first).
+    const frame = requestAnimationFrame(() => {
+      const row = document.getElementById(`job-row-${reveal.id}`)
+      row?.scrollIntoView({ block: 'start' })
+      row?.querySelector<HTMLElement>('.job-title')?.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+    // Once per request (seq), and again when the job first appears among the rows.
+  }, [reveal?.seq, revealShown])
   const toggle = (id: number) =>
     setOpen((s) => {
       const next = new Set(s)
@@ -65,6 +84,7 @@ export function JobsTable(props: {
           return (
             <Fragment key={job.id}>
               <tr
+                id={`job-row-${job.id}`}
                 // Dimmed only with a reason the row names itself (plan 8.1): closed, does not exist, not suitable.
                 className={`${isDimmed(job) ? 'row unsuitable' : 'row'} toggles${props.salaryQueue ? ' with-queue' : ''}`}
                 onClick={(e) => {
@@ -81,6 +101,11 @@ export function JobsTable(props: {
                   {badge && <span className="badge">{t(badge)}</span>}
                   {job.isDemo && <span className="badge demo">{t('badge.demo')}</span>}
                   {job.addedManually && <span className="badge warn">{t('job.addedManually')}</span>}
+                  {job.importOrigin && (
+                    <span className="badge" title={job.importOrigin.sourceUrl}>
+                      {t('jobImport.badge')}
+                    </span>
+                  )}
                   {job.addedManually && <VerifyJobButton job={job} onResult={props.onResult} />}
 
                   <div className="job-company">

@@ -36,6 +36,37 @@ export function JobDetails({ job, wish }: { job: JobRow; wish: SalaryWish }) {
   return (
     <div className="details">
       <p className="summary">{f.summary}</p>
+      {/* Plan 4.8: where a job added by URL came from: the link given, the official page, the account and model. */}
+      {job.importOrigin && (
+        <p className="muted small job-origin">
+          {t('jobImport.origin', {
+            date: formatDateTime(job.importOrigin.importedAt, locale),
+            account: t(job.importOrigin.provider === 'claude' ? 'provider.claude' : 'provider.openai'),
+            model: job.importOrigin.model
+              ? `, ${job.importOrigin.model}${job.importOrigin.effort ? ` · ${job.importOrigin.effort}` : ''}`
+              : ''
+          })}{' '}
+          <a href={job.importOrigin.sourceUrl} target="_blank" rel="noreferrer">
+            {job.importOrigin.sourceUrl}
+          </a>
+          {job.importOrigin.appSource && (
+            <>
+              {' '}
+              {t('jobImport.originApi', { date: formatDateTime(job.importOrigin.appSource.fetchedAt, locale) })}{' '}
+              <span className="mono">{job.importOrigin.appSource.apiUrl}</span>
+            </>
+          )}
+          {job.importOrigin.officialUrl !== job.importOrigin.sourceUrl && (
+            <>
+              {' '}
+              {t('jobImport.official')}{' '}
+              <a href={job.importOrigin.officialUrl} target="_blank" rel="noreferrer">
+                {job.importOrigin.officialUrl}
+              </a>
+            </>
+          )}
+        </p>
+      )}
       <AssessmentDetails job={job} />
       {b && (
         <section className="job-brief">

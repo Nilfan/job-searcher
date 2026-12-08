@@ -61,6 +61,10 @@ export const ERROR_CODES = [
   'summaryEmpty',
   'summaryTooLong',
   'summaryNeedsResume',
+  // Plan 4.8: adding a job by URL. "badJobUrl|<problem>": empty, notUrl, scheme, tooLong. "importUnconfirmed": the
+  // answer claimed a posting without showing it was read.
+  'badJobUrl',
+  'importUnconfirmed',
   // Plan 8.2: Claude Code is not found, not signed in, or not signed in with a claude.ai subscription.
   'claudeUnavailable'
 ] as const

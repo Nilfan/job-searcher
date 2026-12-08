@@ -40,6 +40,9 @@ import { liftCompanyExclusion, restoreDropped } from './search/dropped'
 import { CompanyInfoService } from './company-info/service'
 import { demoJobVerifyAnswer } from './job-verify/demo'
 import { JobVerifyService } from './job-verify/service'
+import { demoAshbyFetch, demoJobImportResponder } from './job-import/demo'
+import { JobImportService } from './job-import/service'
+import { NotificationCenter, reported } from './notifications'
 import { demoCompanyInfoAnswer } from './company-info/demo'
 import { SalaryService } from './salary/service'
 import { demoSalaryAnswer } from './salary/demo'
@@ -206,6 +209,11 @@ app.whenReady().then(() => {
   }
   // One ChatGPT request at a time across the app; every window shows what is running.
   const gate = new AiGate((activity) => broadcast({ type: 'ai_activity', activity }))
+  // Plan 4.8: warnings and errors of finished AI tasks, for the current run of the app.
+  const notifications = new NotificationCenter((list) => broadcast({ type: 'notifications_changed', list }))
+  /** Runs a user-started AI task; its failure (not a refusal before it started, not a Stop) is a notification. */
+  const report = <T>(kind: Parameters<typeof reported>[2], run: () => Promise<T>, url: string | null = null) =>
+    reported(notifications, gate, kind, run, url)
   const chat = new CodexChat({ ...baseThread, ...threadOptionsFrom(settings.get()) }, codex, gate)
   // Plan 8.2 (technical part): the test chat through the user's own Claude Code and claude.ai subscription.
   const claude = new ClaudeAccount({
@@ -265,6 +273,8 @@ app.whenReady().then(() => {
     onStarted: (_runId, trigger) => broadcast({ type: 'search_started', trigger }),
     onFinished: (run) => {
       broadcast({ type: 'search_finished', run })
+      // Plan 4.8: a failed run (manual or scheduled) is an error of the notification center; a Stop is not.
+      if (run.status === 'failed') notifications.error('search', run.error ?? '')
       if (!DEMO_MODE) void refreshLimits() // a search spends plan usage
     }
   })
@@ -320,6 +330,29 @@ app.whenReady().then(() => {
     language: () => settings.getLanguage(),
     canUse: (provider?: AiProvider) => canUseAccount(provider),
     onState: (jobId) => broadcast({ type: 'job_verify_state', jobId })
+  })
+  // Plan 4.8: adding one job by its URL, a web check of that link with the account and model of its dialog.
+  const jobImport = new JobImportService({
+    db,
+    gate,
+    adapter: DEMO_MODE ? new FakeResearchAdapter(demoJobImportResponder(), 1500) : research,
+    language: () => settings.getLanguage(),
+    canUse: (provider?: AiProvider) => canUseAccount(provider),
+    isDemo: DEMO_MODE,
+    // Demo mode never calls Ashby's real API: a local stand-in serves a demo board.
+    fetch: DEMO_MODE ? demoAshbyFetch : undefined,
+    onChanged: () => {
+      broadcast({ type: 'jobs_changed' })
+      broadcast({ type: 'companies_changed' }) // the job's company may be new
+    },
+    onState: (running) => broadcast({ type: 'job_import_state', running }),
+    onFinished: (url, outcome) => {
+      const saved = 'result' in outcome && (outcome.result.status === 'added' || outcome.result.status === 'updated')
+      broadcast({ type: 'job_import_finished', url, saved })
+      if ('result' in outcome) notifications.jobImport(url, outcome.result)
+      else notifications.error('job_import', outcome.error, url)
+      if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
+    }
   })
   // Basic company information: a short web lookup per company, with a model the user picks for it.
   const companyInfo = new CompanyInfoService({
@@ -525,7 +558,7 @@ app.whenReady().then(() => {
       provider?: unknown
     }
     try {
-      return await resumeSummary.summarize(modelChoice(c.model, c.effort, c.provider))
+      return await report('resume_summary', () => resumeSummary.summarize(modelChoice(c.model, c.effort, c.provider)))
     } finally {
       if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
     }
@@ -533,7 +566,7 @@ app.whenReady().then(() => {
   ipcMain.handle('profile:cancelSummary', () => resumeSummary.cancel())
   ipcMain.handle('profile:importRoles', async () => {
     try {
-      return await roleImport.extract()
+      return await report('resume_roles', () => roleImport.extract())
     } finally {
       if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
     }
@@ -551,7 +584,7 @@ app.whenReady().then(() => {
   )
   ipcMain.handle('search:suggestDirections', async (_event, draft: unknown) => {
     const params = normalizeLaunchParams(draft, search.savedParams(), false)
-    const result = await directions.suggest(params)
+    const result = await report('directions', () => directions.suggest(params))
     if (!DEMO_MODE) void refreshLimits() // a model call spends plan usage
     return result
   })
@@ -652,11 +685,26 @@ app.whenReady().then(() => {
   ipcMain.handle('jobs:verifyState', () => jobVerify.verifying)
   ipcMain.handle('jobs:cancelVerify', () => jobVerify.cancel())
   ipcMain.handle('jobs:verify', async (_event, jobId: unknown) => {
-    const { notes } = await jobVerify.verify(id(jobId))
+    const { notes } = await report('job_verify', () => jobVerify.verify(id(jobId)))
     broadcast({ type: 'companies_changed' }) // the company website may have been filled
     if (!DEMO_MODE) void refreshLimits() // a check spends plan usage
     return { jobs: jobsChanged(), notes }
   })
+  // Plan 4.8: the link is checked here again (never only in the page); nothing is sent before jobs:import.
+  ipcMain.handle('jobs:checkImport', (_event, url: unknown) => jobImport.check(url))
+  // Plan 4.8: resolves once the task is accepted (the dialog closes); the result arrives as a notification.
+  ipcMain.handle('jobs:import', (_event, url: unknown, choice: unknown) => {
+    const c = (choice && typeof choice === 'object' ? choice : {}) as {
+      model?: unknown
+      effort?: unknown
+      provider?: unknown
+    }
+    return jobImport.start(url, modelChoice(c.model, c.effort, c.provider))
+  })
+  ipcMain.handle('jobs:importState', () => jobImport.current)
+  ipcMain.handle('notifications:list', () => notifications.all())
+  ipcMain.handle('notifications:dismiss', (_event, noticeId: unknown) => notifications.dismiss(id(noticeId)))
+  ipcMain.handle('jobs:cancelImport', () => jobImport.cancel())
   ipcMain.handle('jobs:setValidity', (_event, jobId: unknown, validity: unknown, reason: unknown) => {
     db.setJobValidity(id(jobId), validity as JobValidity, note(reason))
     return jobsChanged()
@@ -676,7 +724,7 @@ app.whenReady().then(() => {
   ipcMain.handle('preferences:state', () => preferences.state())
   ipcMain.handle('preferences:build', async (_event, kind: unknown) => {
     if (kind !== 'company' && kind !== 'job') throw appError('badId')
-    const result = await preferences.build(kind)
+    const result = await report('preferences', () => preferences.build(kind))
     if (!DEMO_MODE && result.status === 'built') void refreshLimits() // a build spends plan usage
     return result
   })
@@ -749,7 +797,7 @@ app.whenReady().then(() => {
   })
   ipcMain.handle('interestAreas:suggestState', () => areaSuggest.state())
   ipcMain.handle('interestAreas:suggest', async () => {
-    const result = await areaSuggest.suggest()
+    const result = await report('interest_areas', () => areaSuggest.suggest())
     if (!DEMO_MODE && result.status !== 'no_input') void refreshLimits() // a request spends plan usage
     return result
   })
@@ -779,7 +827,13 @@ app.whenReady().then(() => {
   ipcMain.handle(
     'companyInfo:fill',
     async (_event, ids: unknown, model: unknown, effort: unknown, update: unknown, provider: unknown) => {
-      const state = await companyInfo.fill(companyIds(ids), modelChoice(model, effort, provider), update === true)
+      const state = await report('company_info', () =>
+        companyInfo.fill(companyIds(ids), modelChoice(model, effort, provider), update === true)
+      )
+      notifications.failedItems(
+        'company_info',
+        state.items.filter((i) => i.state === 'error').map((i) => ({ name: i.name, message: i.message ?? '' }))
+      )
       if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // a fill spends plan usage
       return state
     }
@@ -805,7 +859,15 @@ app.whenReady().then(() => {
   ipcMain.handle(
     'salary:fill',
     async (_event, ids: unknown, model: unknown, effort: unknown, refresh: unknown, provider: unknown) => {
-      const state = await salary.fill(jobIds(ids), modelChoice(model, effort, provider), refresh === true)
+      const state = await report('salary', () =>
+        salary.fill(jobIds(ids), modelChoice(model, effort, provider), refresh === true)
+      )
+      notifications.failedItems(
+        'salary',
+        state.items
+          .filter((i) => i.state === 'error')
+          .map((i) => ({ name: `${i.title} — ${i.company}`, message: i.message ?? '' }))
+      )
       if (!DEMO_MODE && state.items.some((i) => i.state !== 'skipped')) void refreshLimits() // spends plan usage
       return state
     }
@@ -890,6 +952,7 @@ app.whenReady().then(() => {
     claudeChat.abort()
     search.cancel()
     preferences.cancel()
+    jobImport.cancel()
     auth.cancelLogin()
     db.close()
   })

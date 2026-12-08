@@ -91,7 +91,7 @@ try {
   await page.locator('nav.sidebar').waitFor()
 
   // ---- Jobs menu item ----
-  check(await until(() => jobsItem.isDisabled()), 'no jobs at all: Jobs disabled')
+  check(await until(async () => !(await jobsItem.isDisabled())), 'no jobs at all: Jobs available (plan 4.8)')
 
   // Jobs → Preferences by a direct link, without any job: from the search dialog.
   await ui.open('Search')
@@ -106,11 +106,11 @@ try {
   await settle()
   check(
     await page.locator('[role=tabpanel][id*=preferences]:not([hidden])').first().isVisible(),
-    'direct link opens Jobs → Preferences while the menu item is disabled'
+    'direct link opens Jobs → Preferences without any job'
   )
   await page.screenshot({ path: join(out, '01-preferences-without-jobs.png') })
 
-  // A demo search makes found and dropped jobs; the item turns on without a restart.
+  // A demo search makes found and dropped jobs; the item stays available.
   await ui.open('Search')
   await start.click()
   await dialog.waitFor()
@@ -128,7 +128,7 @@ try {
   // A filter that hides every row does not count.
   await ui.open('Jobs')
   await page.locator('[role=tab]', { hasText: 'Found jobs' }).click()
-  await page.locator('[role=tabpanel][id*=found] .tabs button', { hasText: /^Interview/ }).click()
+  await page.locator('[role=tabpanel][id*=found] .status-filter select').selectOption('interview')
   await settle()
   check(await until(async () => !(await jobsItem.isDisabled())), 'a filter hiding every row: Jobs stays enabled')
 
@@ -139,10 +139,10 @@ try {
   check((await api<unknown[]>('dropped.list')).length > 0, 'setup: dropped jobs remain')
   check(await until(async () => !(await jobsItem.isDisabled())), 'only dropped jobs: Jobs enabled')
 
-  // Deleting the last records: disabled, and the open page is not closed.
+  // Deleting the last records: still available, and the open page is not closed.
   await api('data.clear', 'dropped')
   await settle()
-  check(await until(() => jobsItem.isDisabled()), 'last job gone: Jobs disabled without a restart')
+  check(await until(async () => !(await jobsItem.isDisabled())), 'last job gone: Jobs stays available (plan 4.8)')
   check((await page.locator('[role=tabpanel][id*=found]').count()) > 0, 'the open Jobs page stays open')
   await page.screenshot({ path: join(out, '02-jobs-emptied-while-open.png') })
 

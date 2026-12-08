@@ -1,8 +1,9 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import type { JobRow } from '@contract/types'
-import { DEAD_VALIDITY } from '@contract/search/feedback'
+import { jobListTab } from '@contract/search/job-import-constants'
 import { rankJobs } from '@contract/search/assessment'
-import { useJobs } from '@/entities/job'
+import { useJobFocus, useJobs } from '@/entities/job'
+import { AddJobByUrl } from '@/features/add-job-by-url'
 import { clearSalaryQueue, FillSalary, SalaryProgress, useSalaryQueue } from '@/features/fill-salary'
 import { translateError, useI18n } from '@/shared/i18n'
 import { DroppedJobsList } from '@/widgets/dropped-jobs'
@@ -12,6 +13,8 @@ import { PageTitle, Tabs, tabId, tabPanelId } from '@/shared/ui'
 import { useIncrementalList } from '@/shared/lib'
 
 type Filter = 'all' | 'none' | 'applied' | 'interview' | 'rejected'
+/** Plan 4.8: the status filter's entries, in this order. */
+const FILTERS: readonly Filter[] = ['all', 'none', 'applied', 'interview', 'rejected']
 
 /** Rows added to the list per batch while scrolling. */
 const PAGE = 50
@@ -27,16 +30,20 @@ type ListTab = Extract<JobsTab, 'found' | 'unsuitable' | 'closed'>
 const LIST_TABS: readonly JobsTab[] = ['found', 'unsuitable', 'closed']
 const isListTab = (tab: JobsTab): tab is ListTab => LIST_TABS.includes(tab)
 
-const isDead = (j: JobRow) => (DEAD_VALIDITY as readonly string[]).includes(j.validity)
 /** Which job list a found job belongs to. */
-const groupOf = (j: JobRow): ListTab => (isDead(j) ? 'closed' : j.status === 'not_suitable' ? 'unsuitable' : 'found')
+const groupOf = (j: JobRow): ListTab => jobListTab(j)
 
 /**
  * Jobs: found jobs with statuses and dates, unsuitable and closed jobs in tabs of their own, dropped jobs with the
  * reason and "add to Found jobs", and job preferences. All tabs stay mounted, so switching keeps filters, opened
  * rows and running work; the salary lookup queue lives outside the page and survives every switch.
  */
-export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
+export function JobsPage(props: {
+  tab: JobsTab
+  onTab(tab: JobsTab): void
+  /** About me, to add what adding a job by URL needs (a resume, a country). */
+  onOpenProfile(): void
+}) {
   const { t } = useI18n()
   const { jobs, error: loadError } = useJobs()
   const [filter, setFilter] = useState<Filter>('all')
@@ -61,9 +68,28 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
   const filtered = pool.filter((j) => matches(j, statusFilter))
   // Stage 8: "Best match" orders by rule fit, then the model's interest estimate, then confirmation.
   const visible = sort === 'best' ? rankJobs(filtered) : filtered
-  const list = useIncrementalList(visible, PAGE, `${listTab}|${statusFilter}|${sort}`)
+
+  /**
+   * Plan 4.8: a request to show one job (e.g. right after adding it by URL): its own tab, and the status filter set
+   * to "All" only when it would hide that job, a change the user sees in the filter. The row is then opened.
+   */
+  const focus = useJobFocus()
+  const [reveal, setReveal] = useState<{ id: number; seq: number } | null>(null)
+  useEffect(() => {
+    if (!focus) return
+    const job = jobs.find((j) => j.id === focus.id)
+    if (!job) return
+    const tab = groupOf(job)
+    if (props.tab !== tab) props.onTab(tab)
+    if (tab !== 'unsuitable' && !matches(job, filter)) setFilter('all')
+    setReveal(focus)
+    // Once per request; the list is already loaded when a job is added.
+  }, [focus?.seq])
+  const revealAt = reveal ? visible.findIndex((j) => j.id === reveal.id) + 1 : 0
+  const list = useIncrementalList(visible, PAGE, `${listTab}|${statusFilter}|${sort}`, revealAt)
   // Only jobs that still exist count (a job may be deleted in another window).
   const queuedIds = jobs.filter((j) => queue.has(j.id)).map((j) => j.id)
+  /** Plan 4.8: counted over the current tab's jobs before the status filter; zero counts are shown too. */
   const label = (f: Filter) => {
     const n = pool.filter((j) => matches(j, f)).length
     if (f === 'all') return t('jobs.filterAll', { n })
@@ -95,20 +121,20 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
         aria-labelledby={tabId('jobs', listTab)}
         hidden={!isListTab(props.tab)}
       >
-        <div className="toolbar">
+        {/* Plan 4.8: adding one job by its URL comes first, then the list's own tools. */}
+        <div className="toolbar jobs-toolbar">
+          <AddJobByUrl onOpenProfile={props.onOpenProfile} />
           {listTab !== 'unsuitable' && (
-            <div className="tabs" role="group" aria-label={t('jobs.filterLabel')}>
-              {(['all', 'none', 'applied', 'interview', 'rejected'] as Filter[]).map((f) => (
-                <button
-                  key={f}
-                  className={filter === f ? 'active' : ''}
-                  aria-pressed={filter === f}
-                  onClick={() => setFilter(f)}
-                >
-                  {label(f)}
-                </button>
-              ))}
-            </div>
+            <label className="field inline status-filter">
+              <span>{t('jobs.filterLabel')}</span>
+              <select value={filter} onChange={(e) => setFilter(e.target.value as Filter)}>
+                {FILTERS.map((f) => (
+                  <option key={f} value={f}>
+                    {label(f)}
+                  </option>
+                ))}
+              </select>
+            </label>
           )}
           <select
             aria-label={t('jobs.sort.label')}
@@ -142,6 +168,7 @@ export function JobsPage(props: { tab: JobsTab; onTab(tab: JobsTab): void }) {
           <div className="list-scroll jobs-scroll" ref={list.rootRef}>
             <JobsTable
               jobs={list.shown}
+              reveal={reveal}
               showDates
               onResult={setActionError}
               salaryQueue

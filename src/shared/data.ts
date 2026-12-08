@@ -38,14 +38,14 @@ export interface DataSummary {
  * afterwards cannot bring the deleted data back. A chat reply touches no stored data.
  */
 export const BLOCKED_BY: Record<DataPart, readonly AiKind[]> = {
-  companies: ['search', 'preferences', 'company_info', 'job_verify'],
-  jobs: ['search', 'preferences', 'job_verify', 'company_info', 'salary'],
+  companies: ['search', 'preferences', 'company_info', 'job_verify', 'job_import'],
+  jobs: ['search', 'preferences', 'job_verify', 'company_info', 'salary', 'job_import'],
   dropped: ['search'],
   history: ['search'],
-  preferences: ['preferences', 'search', 'interest_areas'],
-  resume: ['search', 'job_verify', 'resume_summary', 'resume_roles'],
-  wishes: ['search', 'job_verify', 'salary'],
-  rules: ['search', 'job_verify'],
+  preferences: ['preferences', 'search', 'interest_areas', 'job_import'],
+  resume: ['search', 'job_verify', 'resume_summary', 'resume_roles', 'job_import'],
+  wishes: ['search', 'job_verify', 'salary', 'job_import'],
+  rules: ['search', 'job_verify', 'job_import'],
   schedules: ['search'],
   all: [
     'search',
@@ -55,6 +55,7 @@ export const BLOCKED_BY: Record<DataPart, readonly AiKind[]> = {
     'interest_areas',
     'salary',
     'resume_summary',
-    'resume_roles'
+    'resume_roles',
+    'job_import'
   ]
 }

@@ -9,7 +9,9 @@ export const AI_KINDS = [
   'directions',
   'salary',
   'resume_summary',
-  'resume_roles'
+  'resume_roles',
+  // Plan 4.8: adding one job by its URL.
+  'job_import'
 ] as const
 export type AiKind = (typeof AI_KINDS)[number]
 

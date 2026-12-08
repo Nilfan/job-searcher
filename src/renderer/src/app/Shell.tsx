@@ -6,10 +6,7 @@ import { JobsPage, type JobsTab } from '@/pages/jobs'
 import { ProfilePage, revealProfileBlock } from '@/pages/profile'
 import { SchedulePage } from '@/pages/schedule'
 import { SearchPage } from '@/pages/search'
-import { useAiActivity } from '@/entities/ai-activity'
-import { useDroppedJobs } from '@/entities/dropped-job'
-import { useJobs } from '@/entities/job'
-import { RunningBadge, type BadgeTarget } from '@/widgets/running-badge'
+import { NotificationCenter, useNotificationBadgeShown, type BadgeTarget } from '@/widgets/notification-center'
 import { SettingsDialog } from '@/widgets/settings-dialog'
 import { SidebarAccount } from '@/widgets/sidebar-account'
 import { useAppInfo } from '@/shared/config'
@@ -22,7 +19,8 @@ import { SECTIONS, UNAVAILABLE_SECTIONS, type SectionId } from './navigation'
 export function Shell(props: { onLanguage(language: Language): void }) {
   const { t } = useI18n()
   const { demoMode } = useAppInfo()
-  const aiRunning = useAiActivity() !== null
+  // The bottom-right badge is shown (a task runs, or there are notifications): pages keep room for it.
+  const badgeShown = useNotificationBadgeShown()
   const [section, setSection] = useState<SectionId>('search')
   const [settingsOpen, setSettingsOpen] = useState(false)
   // Plan 7.4: Companies has a list tab and Preferences; Jobs has Found jobs, Dropped jobs and Preferences. The first
@@ -42,12 +40,8 @@ export function Shell(props: { onLanguage(language: Language): void }) {
     else go()
   }
 
-  // Plan 4.7 (replaces "Jobs is always available" of 3.9/7.4): the Jobs menu item is disabled while the database
-  // holds neither found nor dropped jobs; table filters do not count. Links to Jobs → Preferences (openTarget)
-  // still work without jobs, and an open Jobs page is not closed when the last job goes.
-  const { jobs } = useJobs()
-  const dropped = useDroppedJobs()
-  const hasJobs = jobs.length > 0 || dropped.length > 0
+  // Plan 4.8 (replaces the lock of 4.7): Jobs is always available, also with an empty database, so the first job can
+  // be added there by its URL.
   function open(id: SectionId) {
     leaveTo(id, () => setSection(id))
   }
@@ -63,9 +57,34 @@ export function Shell(props: { onLanguage(language: Language): void }) {
     })
   }
 
+  /** About me, optionally at the resume or its summary (plan 4.7, 9.1); from Search and from Jobs (plan 4.8). */
+  function openProfile(part?: 'resume' | 'summary') {
+    openTarget({ section: 'profile' }, () => {
+      // To the resume block when asked (plan 4.7), once About me is shown.
+      if (part === 'resume') {
+        // Plan 7.10: the resume block may be collapsed; open it first, then focus inside it.
+        revealProfileBlock('resume')
+        requestAnimationFrame(() => {
+          // The text field when it is shown, otherwise the card's first action (upload or write).
+          const card = document.getElementById('profile-resume-card')
+          card?.scrollIntoView({ block: 'start' })
+          ;(document.getElementById('profile-resume') ?? card?.querySelector('button'))?.focus()
+        })
+      } else if (part === 'summary') {
+        // Plan 9.1: to the resume summary (from the search dialog): its text, else "Create summary".
+        revealProfileBlock('resume')
+        requestAnimationFrame(() => {
+          const card = document.getElementById('profile-summary-card')
+          card?.scrollIntoView({ block: 'start' })
+          ;(document.getElementById('profile-summary') ?? card?.querySelector('button'))?.focus()
+        })
+      }
+    })
+  }
+
   return (
     // While the floating badge is shown, pages keep a strip free at the bottom so it covers nothing.
-    <div className={aiRunning ? 'layout ai-running' : 'layout'}>
+    <div className={badgeShown ? 'layout ai-running' : 'layout'}>
       <nav className="sidebar">
         <div className="brand-row">
           <span className="brand">Job Searcher</span>
@@ -82,13 +101,12 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         <ul>
           {SECTIONS.map((s) => {
             const unavailable = UNAVAILABLE_SECTIONS[s.id]
-            const noJobs = s.id === 'jobs' && !hasJobs
             return (
               <li key={s.id}>
                 <button
                   className={section === s.id ? 'active' : ''}
-                  disabled={noJobs || Boolean(unavailable)}
-                  title={unavailable ? t(unavailable) : noJobs ? t('nav.noJobs') : undefined}
+                  disabled={Boolean(unavailable)}
+                  title={unavailable ? t(unavailable) : undefined}
                   onClick={() => open(s.id)}
                 >
                   {t(s.label)}
@@ -111,33 +129,11 @@ export function Shell(props: { onLanguage(language: Language): void }) {
             onOpenPreferences={(kind) =>
               openTarget({ section: kind === 'company' ? 'companies' : 'jobs', tab: 'preferences' })
             }
-            onOpenProfile={(part) =>
-              openTarget({ section: 'profile' }, () => {
-                // To the resume block when asked (plan 4.7), once About me is shown.
-                if (part === 'resume') {
-                  // Plan 7.10: the resume block may be collapsed; open it first, then focus inside it.
-                  revealProfileBlock('resume')
-                  requestAnimationFrame(() => {
-                    // The text field when it is shown, otherwise the card's first action (upload or write).
-                    const card = document.getElementById('profile-resume-card')
-                    card?.scrollIntoView({ block: 'start' })
-                    ;(document.getElementById('profile-resume') ?? card?.querySelector('button'))?.focus()
-                  })
-                } else if (part === 'summary') {
-                  // Plan 9.1: to the resume summary (from the search dialog): its text, else "Create summary".
-                  revealProfileBlock('resume')
-                  requestAnimationFrame(() => {
-                    const card = document.getElementById('profile-summary-card')
-                    card?.scrollIntoView({ block: 'start' })
-                    ;(document.getElementById('profile-summary') ?? card?.querySelector('button'))?.focus()
-                  })
-                }
-              })
-            }
+            onOpenProfile={openProfile}
           />
         </div>
         <div hidden={section !== 'jobs'} className="fill">
-          <JobsPage tab={jobsTab} onTab={setJobsTab} />
+          <JobsPage tab={jobsTab} onTab={setJobsTab} onOpenProfile={() => openProfile('resume')} />
         </div>
         <div hidden={section !== 'companies'} className="fill">
           <CompaniesPage tab={companiesTab} onTab={setCompaniesTab} />
@@ -153,7 +149,7 @@ export function Shell(props: { onLanguage(language: Language): void }) {
         </div>
       </main>
 
-      <RunningBadge onOpen={openTarget} />
+      <NotificationCenter onOpen={openTarget} />
       {/* Plan 7.6 via the shared confirmation (7.7): Stay is the cancel action and has the focus. */}
       <ConfirmDialog
         open={pendingLeave !== null}

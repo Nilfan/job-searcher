@@ -72,10 +72,10 @@ export function preferenceRefs(request: Pick<SearchRequest, 'signals' | 'areas'>
 }
 
 /**
- * Stage 5: what the user chose for this run: preferences of both profiles, interest areas, the direction and
- * recent directions. Only switched-on entries are here. None of them is a hard rule or a ban.
+ * The switched-on preferences of both profiles and the interest areas, with the ids "assessment.preferences" cites
+ * (same ids as `preferenceRefs`). Shared by the search and by adding one job by URL (plan 4.8).
  */
-function directionSections(request: SearchRequest): string {
+export function preferenceSections(request: Pick<SearchRequest, 'signals' | 'areas'>): string[] {
   const out: string[] = []
   const signals = (title: string, prefix: string, items: NonNullable<SearchRequest['signals']>['company']) => {
     if (!items.length) return
@@ -90,6 +90,15 @@ ${data(items.map((x, i) => ({ id: `${prefix}${i + 1}`, ...x })))}
     out.push(`# Interest areas (where to explore; not a ban on other areas)
 ${data(request.areas.map((a, i) => ({ id: `A${i + 1}`, ...a })))}
 `)
+  return out
+}
+
+/**
+ * Stage 5: what the user chose for this run: preferences of both profiles, interest areas, the direction and
+ * recent directions. Only switched-on entries are here. None of them is a hard rule or a ban.
+ */
+function directionSections(request: SearchRequest): string {
+  const out: string[] = preferenceSections(request)
   const d = request.direction
   if (d && d.text)
     out.push(`# Direction of this run (${d.mode === 'custom' ? "the candidate's own" : 'picked by the candidate'})
